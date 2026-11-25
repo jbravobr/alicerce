@@ -41,6 +41,34 @@ espera('git push -u origin feature-fix', guard(B('git push -u origin feature-fix
 espera('git push --follow-tags', guard(P('git push --follow-tags')), 'livre');
 espera('git status; rm -f x', guard(B('git status; rm -f x')), 'livre');
 espera('git push; rm -f x', guard(B('git push; rm -f x')), 'livre');
+// Escrita no log pelo shell: negada. Leitura e o script do log: livres.
+espera('sh: echo >> decisions.tsv', guard(B('echo x >> decisions.tsv')), 'deny');
+espera('sh: printf > ./decisions.tsv', guard(B('printf "a\\tb\\n" > ./decisions.tsv')), 'deny');
+espera('sh: echo >> .audit/t.tsv', guard(B('echo x >>.audit/tarefa.tsv')), 'deny');
+espera('sh: tee -a', guard(B('echo x | tee -a decisions.tsv')), 'deny');
+espera('sh: sed -i', guard(B("sed -i 's/a/b/' decisions.tsv")), 'deny');
+espera('sh: rm', guard(B('rm -f decisions.tsv')), 'deny');
+espera('sh: mv', guard(B('mv decisions.tsv old.tsv')), 'deny');
+espera('sh: cp para o log', guard(B('cp outro.tsv decisions.tsv')), 'deny');
+espera('sh: truncate', guard(B('truncate -s 0 decisions.tsv')), 'deny');
+espera('sh: git checkout --', guard(B('git checkout -- decisions.tsv')), 'deny');
+espera('sh: git restore', guard(B('git restore decisions.tsv')), 'deny');
+espera('ps: Add-Content', guard(P('Add-Content decisions.tsv "x"')), 'deny');
+espera('ps: Set-Content caminho', guard(P("Set-Content -Path 'C:\\r\\decisions.tsv' -Value x")), 'deny');
+espera('ps: Out-File -Append', guard(P('"x" | Out-File -Append decisions.tsv')), 'deny');
+espera('ps: Remove-Item', guard(P('Remove-Item .\\.audit\\t.tsv')), 'deny');
+espera('ps: Clear-Content', guard(P('Clear-Content decisions.tsv')), 'deny');
+espera('ps: redirect', guard(P('"x" >> decisions.tsv')), 'deny');
+espera('sh: cat', guard(B('cat decisions.tsv')), 'livre');
+espera('sh: tail', guard(B('tail -5 decisions.tsv | cut -c1-80')), 'livre');
+espera('sh: cat > outro', guard(B('cat decisions.tsv > /tmp/copia.tsv')), 'livre');
+espera('sh: cp do log', guard(B('cp decisions.tsv /tmp/copia.tsv')), 'livre');
+espera('sh: git add', guard(B('git add decisions.tsv .gitattributes')), 'livre');
+espera('sh: git diff', guard(B('git diff -- decisions.tsv')), 'livre');
+espera('ps: Get-Content', guard(P('Get-Content decisions.tsv -Tail 1')), 'livre');
+espera('ps: script do log', guard(P('pwsh -NoProfile -File C:\\a\\scripts\\log.ps1 decisions.tsv f d w e r')), 'livre');
+espera('sh: script do log em node', guard(B('node ~/.claude/alicerce/scripts/log.js decisions.tsv f d w e r')), 'livre');
+espera('sh: grep com > no texto', guard(B("grep -c '>' decisions.tsv")), 'livre');
 espera('stdin inválido', guard('não é json'), 'livre');
 espera('Read ignorado', guard({ tool_name: 'Read', tool_input: { file_path: 'decisions.tsv' } }), 'livre');
 
