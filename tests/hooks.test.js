@@ -123,6 +123,13 @@ espera('agent sem kickoff', guard(A({ prompt: 'Objetivo: y', model: 'opus', effo
 espera('agent kickoff fora da 1ª linha', guard(A({ prompt: 'Objetivo: y\nLeia C:\\a\\alicerce\\worker.md antes', model: 'opus', effort: 'xhigh' })), 'deny');
 espera('agent sem model', guard(A({ prompt: KICK, effort: 'xhigh' })), 'deny');
 espera('agent sem effort', guard(A({ prompt: KICK, model: 'opus' })), 'deny');
+// Valores da política de subagentes do CLAUDE.md.
+espera('agent model haiku', guard(A({ prompt: KICK, model: 'haiku', effort: 'low' })), 'deny');
+espera('agent effort max', guard(A({ prompt: KICK, model: 'opus', effort: 'max' })), 'deny');
+espera('agent model inventado', guard(A({ prompt: KICK, model: 'gpt', effort: 'high' })), 'deny');
+espera('agent sonnet high', guard(A({ prompt: KICK, model: 'sonnet', effort: 'high' })), 'livre');
+espera('agent fable high', guard(A({ prompt: KICK, model: 'fable', effort: 'high' })), 'livre');
+espera('agent opus low', guard(A({ prompt: KICK, model: 'opus', effort: 'low' })), 'livre');
 espera('agent sem tipo', guard({ tool_name: 'Agent', tool_input: { prompt: KICK, model: 'opus', effort: 'high' } }), 'livre');
 espera('agent fork', guard(A({ subagent_type: 'fork', prompt: 'continue' })), 'livre');
 espera('agent linhas em branco antes', guard(A({ prompt: '\n\n' + KICK, model: 'opus', effort: 'high' })), 'livre');

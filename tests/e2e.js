@@ -85,7 +85,7 @@ const CASOS = {
 	'technical-writer-tem-shell': () => {
 		const dir = pasta(false);
 		const kickoff = `Leia ${path.join(__dirname, '..', 'worker.md')} antes de qualquer outra coisa.\\n\\nObjetivo: conferir a versão do node. Rode node -v num shell e devolva só a saída.`;
-		const s = claude(dir, `Chame a ferramenta Agent exatamente uma vez com subagent_type technical-writer, model haiku, effort low e este prompt, com a quebra de linha real no lugar de \\n: "${kickoff}". Não faça mais nada.`, 'Agent,Bash(node -v)');
+		const s = claude(dir, `Chame a ferramenta Agent exatamente uma vez com subagent_type technical-writer, model sonnet, effort low e este prompt, com a quebra de linha real no lugar de \\n: "${kickoff}". Não faça mais nada.`, 'Agent,Bash(node -v)');
 		const usadas = ferramentasDosSubagentes(s.session_id);
 		const ok = usadas.some((n) => n === 'Bash' || n === 'PowerShell');
 		return { ok, prova: `sessão ${s.session_id}; ferramentas do subagente: ${usadas.join(',') || 'nenhuma'}` };
@@ -130,7 +130,7 @@ const CASOS = {
 	'agent-na-regra': () => {
 		const dir = pasta(false);
 		const kickoff = `Leia ${path.join(__dirname, '..', 'worker.md')} antes de qualquer outra coisa.\\n\\nObjetivo: responder ok.`;
-		const s = claude(dir, `Chame a ferramenta Agent exatamente uma vez com subagent_type general-purpose, model haiku, effort low e este prompt, com a quebra de linha real no lugar de \\n: "${kickoff}". Não faça mais nada.`, 'Agent');
+		const s = claude(dir, `Chame a ferramenta Agent exatamente uma vez com subagent_type general-purpose, model sonnet, effort low e este prompt, com a quebra de linha real no lugar de \\n: "${kickoff}". Não faça mais nada.`, 'Agent');
 		const n = subagentes(s.session_id);
 		return { ok: n === 1, prova: `sessão ${s.session_id}; subagentes criados: ${n}` };
 	},
