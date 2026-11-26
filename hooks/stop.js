@@ -49,8 +49,8 @@ function registrouDesde(raiz, inicio) {
 let evento;
 try {
 	evento = JSON.parse(fs.readFileSync(0, 'utf8'));
-} catch {
-	sai();
+} catch (erro) {
+	sai({ systemMessage: `alicerce stop: entrada ilegível, o registro desta sessão não foi conferido (${erro.message})` });
 }
 
 try {

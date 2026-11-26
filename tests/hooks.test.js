@@ -10,7 +10,8 @@ function guard(ev) {
 	const r = spawnSync('node', [path.join(HOOKS, 'guard.js')], { input: typeof ev === 'string' ? ev : JSON.stringify(ev), encoding: 'utf8' });
 	if (r.status !== 0) return `exit ${r.status}`;
 	if (!r.stdout) return 'livre';
-	return JSON.parse(r.stdout).hookSpecificOutput.permissionDecision;
+	const o = JSON.parse(r.stdout);
+	return o.hookSpecificOutput ? o.hookSpecificOutput.permissionDecision : 'livre';
 }
 function espera(nome, obtido, esperado) {
 	const ok = obtido === esperado;
@@ -277,8 +278,22 @@ espera('stop: editou fora do projeto', stop(), 'para');
 transcriptCom([['Write', 'src/relativo.js']]);
 espera('stop: caminho relativo conta como projeto', stop(), 'bloqueia');
 espera('stop: transcript ausente', stop({ transcript_path: path.join(proj, 'nao-existe.jsonl') }), 'para');
-espera('stop: stdin inválido', (() => { const r = spawnSync('node', [path.join(HOOKS, 'stop.js')], { input: 'x', encoding: 'utf8' }); return `${r.status}:${r.stdout}`; })(), '0:');
+espera('stop: stdin inválido não bloqueia', (() => { const r = spawnSync('node', [path.join(HOOKS, 'stop.js')], { input: 'x', encoding: 'utf8' }); return `${r.status}:${JSON.parse(r.stdout).decision || 'sem decisão'}`; })(), '0:sem decisão');
 fs.rmSync(proj, { recursive: true, force: true });
+
+// Entrada ilegível: o hook não bloqueia e avisa o usuário.
+for (const h of ['guard.js', 'integrity.js', 'stop.js']) {
+	const r2 = spawnSync('node', [path.join(HOOKS, h)], { input: 'não é json', encoding: 'utf8' });
+	let msg = '';
+	try {
+		const o = JSON.parse(r2.stdout);
+		msg = o.decision || o.hookSpecificOutput ? 'bloqueou' : o.systemMessage || '';
+	} catch {
+		msg = `saída: ${JSON.stringify(r2.stdout)}`;
+	}
+	espera(`ilegível: ${h} sai com 0`, String(r2.status), '0');
+	espera(`ilegível: ${h} avisa`, String(/entrada ilegível/.test(msg)), 'true');
+}
 
 // Raiz do projeto: numa subpasta de um repositório, o log é o da raiz.
 const repo = fs.mkdtempSync(path.join(os.tmpdir(), 'alicerce-repo-'));

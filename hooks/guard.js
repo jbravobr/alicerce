@@ -120,7 +120,8 @@ function checaAgente(entrada) {
 let evento;
 try {
 	evento = JSON.parse(fs.readFileSync(0, 'utf8'));
-} catch {
+} catch (erro) {
+	process.stdout.write(JSON.stringify({ systemMessage: `alicerce guard: entrada ilegível, nenhuma trava aplicada a esta chamada (${erro.message})` }));
 	process.exit(0);
 }
 

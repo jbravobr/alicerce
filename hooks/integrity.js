@@ -9,7 +9,8 @@ const { raizDoProjeto, restauraViolados, aviso } = require('./logs');
 let evento;
 try {
 	evento = JSON.parse(fs.readFileSync(0, 'utf8'));
-} catch {
+} catch (erro) {
+	process.stdout.write(JSON.stringify({ systemMessage: `alicerce integrity: entrada ilegível, o log não foi conferido depois deste comando (${erro.message})` }));
 	process.exit(0);
 }
 
