@@ -10,8 +10,12 @@ const fs = require('fs');
 const path = require('path');
 const { guardaCopias } = require('./logs');
 
+// Aviso ao usuário que acompanha a saída do hook, que é sempre um objeto só.
+let aviso = null;
+
 function decide(decisao, motivo) {
 	process.stdout.write(JSON.stringify({
+		...(aviso ? { systemMessage: aviso } : {}),
 		hookSpecificOutput: {
 			hookEventName: 'PreToolUse',
 			permissionDecision: decisao,
@@ -141,7 +145,8 @@ if (ferramenta === 'Bash' || ferramenta === 'PowerShell') {
 	if (escreveNoLog(comando)) decide('deny', SO_ACRESCIMO);
 	// O hook integrity.js compara o log com esta cópia depois do comando.
 	try {
-		guardaCopias(evento.cwd || process.cwd());
+		const restaurados = guardaCopias(evento.cwd || process.cwd());
+		if (restaurados.length) aviso = `alicerce: o log de decisões foi alterado fora de um comando e voltou à última cópia (${restaurados.join(', ')}).`;
 	} catch {
 		// Sem cópia, a checagem depois do comando não tem o que comparar.
 	}
@@ -153,4 +158,5 @@ if (ferramenta === 'Bash' || ferramenta === 'PowerShell') {
 
 if (ferramenta === 'Agent') checaAgente(entrada);
 
+if (aviso) process.stdout.write(JSON.stringify({ systemMessage: aviso }));
 process.exit(0);

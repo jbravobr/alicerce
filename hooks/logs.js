@@ -21,15 +21,19 @@ function pastaDasCopias(raiz) {
 	return path.join(os.tmpdir(), 'alicerce-copias', chave);
 }
 
-// Guarda a cópia de cada log que existe agora. A lista de cópias é a lista de
-// logs que o projeto já teve, e o log que some continua nela.
+// Guarda a cópia de cada log que existe agora. A cópia só avança: o log que
+// deixou de começar com ela é restaurado antes, e nunca vira a cópia nova.
+// A lista de cópias é a lista de logs que o projeto já teve, e o log que some
+// continua nela. Devolve os caminhos restaurados.
 function guardaCopias(raiz) {
+	const restaurados = restauraViolados(raiz);
 	const pasta = pastaDasCopias(raiz);
 	fs.mkdirSync(pasta, { recursive: true });
 	for (const log of logsDe(raiz)) {
 		const nome = encodeURIComponent(path.relative(raiz, log));
 		fs.writeFileSync(path.join(pasta, nome), fs.readFileSync(log));
 	}
+	return restaurados;
 }
 
 // Confere cada log contra a cópia. Restaura o que deixou de começar com ela e
