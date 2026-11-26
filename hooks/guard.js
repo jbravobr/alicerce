@@ -8,6 +8,7 @@
 
 const fs = require('fs');
 const path = require('path');
+const { guardaCopias } = require('./logs');
 
 function decide(decisao, motivo) {
 	process.stdout.write(JSON.stringify({
@@ -25,12 +26,18 @@ const SO_ACRESCIMO = `O log de decisões é só de acréscimo. Grave com: pwsh -
 
 // Um caminho de log: decisions.tsv ou .audit/<algo>.tsv, com barra de qualquer tipo.
 const NOME = String.raw`(?:decisions\.tsv|\.audit[\\/][^\\/\s"';|&()]+\.tsv)`;
-const CITA_LOG = new RegExp(String.raw`(?:^|[\\/\s"'=>(,])` + NOME + String.raw`(?=$|[\s"';|&)>,])`, 'i');
+// Cita o log quando o nome não está colado a outra letra, dígito, ponto ou hífen.
+const CITA_LOG = new RegExp(String.raw`(?<![\w.-])` + NOME + String.raw`(?![\w.-])`, 'i');
 const EH_LOG = new RegExp(String.raw`(?:^|[\\/])` + NOME + '$', 'i');
 
-// Comandos que só leem os argumentos.
-const LEITURA = new Set(['cat', 'head', 'tail', 'grep', 'egrep', 'fgrep', 'rg', 'wc', 'cut', 'sort', 'uniq', 'less', 'more', 'diff', 'cmp', 'sha256sum', 'md5sum', 'file', 'stat', 'ls', 'column', 'get-content', 'gc', 'type', 'select-string', 'sls', 'import-csv', 'measure-object', 'get-filehash', 'get-item', 'test-path', 'get-childitem', 'dir']);
-const GIT_LEITURA = new Set(['add', 'diff', 'log', 'show', 'status', 'blame', 'check-attr', 'ls-files']);
+// Comandos que só leem os argumentos e não escrevem em nenhum deles.
+const LEITURA = new Set(['cat', 'head', 'tail', 'grep', 'egrep', 'fgrep', 'wc', 'cut', 'less', 'more', 'diff', 'cmp', 'sha256sum', 'md5sum', 'file', 'stat', 'ls', 'column', 'get-content', 'gc', 'type', 'select-string', 'sls', 'import-csv', 'measure-object', 'get-filehash', 'get-item', 'test-path', 'get-childitem', 'dir']);
+// Subcomandos do git que não mexem no arquivo da pasta de trabalho.
+const GIT_LEITURA = new Set(['add', 'commit', 'diff', 'log', 'show', 'status', 'blame', 'check-attr', 'ls-files']);
+// Substituição de comando e de processo: o que roda dentro não passa pelo parser.
+const SUBSTITUI = /\$\(|`|<\(|>\(|\$\{/;
+const SCRIPTS = new Set(['log.ps1', 'log.js'].map((f) => path.resolve(__dirname, '..', 'scripts', f).toLowerCase()));
+const FLAGS_PWSH = new Set(['-noprofile', '-nologo', '-noninteractive']);
 const COPIA = new Set(['cp', 'copy', 'copy-item', 'cpi']);
 
 // Divide o comando em segmentos e cada segmento em palavras, respeitando aspas.
@@ -71,14 +78,15 @@ function segmentos(comando) {
 	return lista;
 }
 
+// O script do log desta instalação, pelo caminho resolvido, e mais nada.
 function chamaScriptDoLog(p) {
 	const programa = path.basename(p[0] || '').toLowerCase().replace(/\.exe$/, '');
-	const literal = (s) => s && !/[$%`]/.test(s);
+	const eh = (s) => Boolean(s) && SCRIPTS.has(path.resolve(s).toLowerCase());
 	if (programa === 'pwsh' || programa === 'powershell') {
 		const i = p.findIndex((x) => x.toLowerCase() === '-file');
-		return i > 0 && literal(p[i + 1]) && /[\\/]scripts[\\/]log\.ps1$/i.test(p[i + 1]);
+		return i > 0 && p.slice(1, i).every((x) => FLAGS_PWSH.has(x.toLowerCase())) && eh(p[i + 1]);
 	}
-	if (programa === 'node') return literal(p[1]) && /[\\/]scripts[\\/]log\.js$/i.test(p[1]);
+	if (programa === 'node') return eh(p[1]);
 	return false;
 }
 
@@ -88,12 +96,13 @@ function segmentoPermitido(s) {
 	const programa = (p[0] || '').toLowerCase();
 	if (chamaScriptDoLog(p)) return true;
 	if (LEITURA.has(programa)) return true;
-	if (programa === 'git') return GIT_LEITURA.has((p[1] || '').toLowerCase()) && !p.includes('--output');
+	if (programa === 'git') return GIT_LEITURA.has((p[1] || '').toLowerCase()) && !p.some((x) => x.startsWith('--output'));
 	if (COPIA.has(programa)) return !EH_LOG.test(p[p.length - 1] || '');
 	return false;
 }
 
 function escreveNoLog(comando) {
+	if (CITA_LOG.test(comando) && SUBSTITUI.test(comando)) return true;
 	return segmentos(comando).some((s) => {
 		const texto = [...s.palavras, ...s.alvos].join(' ');
 		return CITA_LOG.test(texto) && !segmentoPermitido(s);
@@ -130,6 +139,12 @@ if (ferramenta === 'Edit' || ferramenta === 'Write') {
 if (ferramenta === 'Bash' || ferramenta === 'PowerShell') {
 	const comando = String(entrada.command || '');
 	if (escreveNoLog(comando)) decide('deny', SO_ACRESCIMO);
+	// O hook integrity.js compara o log com esta cópia depois do comando.
+	try {
+		guardaCopias(evento.cwd || process.cwd());
+	} catch {
+		// Sem cópia, a checagem depois do comando não tem o que comparar.
+	}
 	const forcePush = /\bgit\b[^\n;|&]*\bpush\b[^\n;|&]*\s(--force(-with-lease|-if-includes)?(=\S+)?|-[A-Za-z]*f[A-Za-z]*|\+[\w./-]+)(\s|$)/;
 	if (forcePush.test(comando)) {
 		decide('ask', 'Force-push não se desfaz em branch compartilhada. Confirme antes de seguir.');

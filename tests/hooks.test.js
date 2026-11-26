@@ -66,8 +66,8 @@ espera('sh: cp do log', guard(B('cp decisions.tsv /tmp/copia.tsv')), 'livre');
 espera('sh: git add', guard(B('git add decisions.tsv .gitattributes')), 'livre');
 espera('sh: git diff', guard(B('git diff -- decisions.tsv')), 'livre');
 espera('ps: Get-Content', guard(P('Get-Content decisions.tsv -Tail 1')), 'livre');
-espera('ps: script do log', guard(P('pwsh -NoProfile -File C:\\a\\scripts\\log.ps1 decisions.tsv f d w e r')), 'livre');
-espera('sh: script do log em node', guard(B('node ~/.claude/alicerce/scripts/log.js decisions.tsv f d w e r')), 'livre');
+espera('ps: script do log', guard(P(`pwsh -NoProfile -File ${path.join(HOOKS, '..', 'scripts', 'log.ps1')} decisions.tsv f d w e r`)), 'livre');
+espera('sh: script do log em node', guard(B(`node ${path.join(HOOKS, '..', 'scripts', 'log.js').replace(/\\/g, '/')} decisions.tsv f d w e r`)), 'livre');
 espera('sh: grep com > no texto', guard(B("grep -c '>' decisions.tsv")), 'livre');
 // Escapes apontados pela revisão de segurança: o guard nega o que não reconhece.
 espera('esc: comentário cita o script', guard(B('echo x >> decisions.tsv # /scripts/log.ps1')), 'deny');
@@ -84,9 +84,21 @@ espera('ler: head', guard(B('head -3 decisions.tsv')), 'livre');
 espera('ler: wc', guard(B('wc -l decisions.tsv .audit/a.tsv')), 'livre');
 espera('ler: git log', guard(B('git log --oneline -- decisions.tsv')), 'livre');
 espera('ler: Select-String', guard(P('Select-String -Path decisions.tsv -Pattern open')), 'livre');
-espera('ler: Import-Csv', guard(P('Import-Csv decisions.tsv -Delimiter "`t" | Measure-Object')), 'livre');
+espera('ler: Import-Csv', guard(P("Import-Csv decisions.tsv -Delimiter ([char]9) | Measure-Object")), 'livre');
 espera('ler: sem citar o log', guard(B('echo x >> outro.tsv')), 'livre');
-espera('script: pwsh -File literal', guard(P('pwsh -NoProfile -File C:\\Users\\x\\.claude\\alicerce\\scripts\\log.ps1 C:\\r\\decisions.tsv f "d" "w" "e" r')), 'livre');
+const SCRIPT_PS1 = path.join(HOOKS, '..', 'scripts', 'log.ps1');
+espera('script: pwsh -File literal', guard(P(`pwsh -NoProfile -File ${SCRIPT_PS1} C:\\r\\decisions.tsv f "d" "w" "e" r`)), 'livre');
+espera('script: outro log.ps1', guard(P('pwsh -NoProfile -File C:\\x\\scripts\\log.ps1 decisions.tsv f d w e r')), 'deny');
+espera('script: pwsh -Command antes do -File', guard(P(`pwsh -Command "rm decisions.tsv" -File ${SCRIPT_PS1} decisions.tsv f d w e r`)), 'deny');
+// Segunda revisão de segurança: substituição, escritores na lista de leitura e git --output=.
+espera('esc: $( ) dentro de leitura', guard(B('cat $(rm decisions.tsv)')), 'deny');
+espera('esc: crase dentro de leitura', guard(B('cat `rm decisions.tsv`')), 'deny');
+espera('esc: <( ) dentro de leitura', guard(B('cat <(rm decisions.tsv)')), 'deny');
+espera('esc: sort -o', guard(B('sort -o decisions.tsv decisions.tsv')), 'deny');
+espera('esc: uniq com saída', guard(B('uniq decisions.tsv decisions.tsv')), 'deny');
+espera('esc: rg --pre', guard(B('rg --pre "rm decisions.tsv" x')), 'deny');
+espera('esc: git --output=', guard(B('git diff --output=decisions.tsv')), 'deny');
+espera('git commit citando o log', guard(B('git commit -m "registra decisions.tsv"')), 'livre');
 
 // Chamada Agent: exige a linha do worker.md, model e effort. Fork herda tudo.
 const KICK = 'Leia C:\\Users\\x\\.claude\\alicerce\\worker.md antes de qualquer outra coisa.\n\nObjetivo: y';
@@ -134,6 +146,44 @@ espera('ss stdin vazio: exit', String(r.status), '0');
 
 fs.rmSync(dir, { recursive: true, force: true });
 
+// integridade: o guard guarda uma cópia antes do shell; o hook PostToolUse
+// restaura o log se ele deixou de começar com a cópia.
+const raizI = fs.mkdtempSync(path.join(os.tmpdir(), 'alicerce-int-'));
+const logI = path.join(raizI, 'decisions.tsv');
+const auditI = path.join(raizI, '.audit', 't.tsv');
+const BASE = 'ts\tphase\tdecision\twhy\tevidence\tresult\n2026-01-01T00:00:00Z\tf\td\tw\te\tr\n';
+fs.mkdirSync(path.dirname(auditI));
+function pre(cmd) {
+	spawnSync('node', [path.join(HOOKS, 'guard.js')], { input: JSON.stringify({ tool_name: 'Bash', cwd: raizI, tool_input: { command: cmd } }), encoding: 'utf8' });
+}
+function pos() {
+	const r = spawnSync('node', [path.join(HOOKS, 'integrity.js')], { input: JSON.stringify({ tool_name: 'Bash', cwd: raizI, tool_input: { command: 'x' } }), encoding: 'utf8' });
+	return r.stdout.trim() ? JSON.parse(r.stdout).decision || 'avisa' : 'nada';
+}
+const le = (f) => (fs.existsSync(f) ? fs.readFileSync(f, 'utf8') : 'AUSENTE');
+fs.writeFileSync(logI, BASE);
+fs.writeFileSync(auditI, BASE);
+pre('ls');
+fs.appendFileSync(logI, '2026-01-02T00:00:00Z\tf\td\tw\te\tr\n');
+espera('int: acréscimo passa', pos(), 'nada');
+espera('int: acréscimo fica', String(le(logI).split('\n').filter(Boolean).length), '3');
+pre('ls');
+fs.writeFileSync(logI, BASE.replace('\tr\n', '\tX\n'));
+espera('int: edição no meio bloqueia', pos(), 'block');
+espera('int: edição desfeita', String(le(logI).endsWith('2026-01-02T00:00:00Z\tf\td\tw\te\tr\n') && !le(logI).includes('\tX\n')), 'true');
+pre('ls');
+fs.rmSync(logI);
+espera('int: apagado bloqueia', pos(), 'block');
+espera('int: apagado volta', String(le(logI).split('\n').filter(Boolean).length), '3');
+pre('ls');
+fs.writeFileSync(auditI, '');
+espera('int: .audit truncado bloqueia', pos(), 'block');
+espera('int: .audit volta', le(auditI), BASE);
+const raizSemLog = fs.mkdtempSync(path.join(os.tmpdir(), 'alicerce-int-'));
+espera('int: sem log, nada', (() => { const r = spawnSync('node', [path.join(HOOKS, 'integrity.js')], { input: JSON.stringify({ tool_name: 'Bash', cwd: raizSemLog }), encoding: 'utf8' }); return `${r.status}:${r.stdout}`; })(), '0:');
+fs.rmSync(raizI, { recursive: true, force: true });
+fs.rmSync(raizSemLog, { recursive: true, force: true });
+
 // stop: bloqueia a parada de uma sessão que editou o projeto sem registrar.
 const proj = fs.mkdtempSync(path.join(os.tmpdir(), 'alicerce-stop-'));
 const tr = path.join(proj, 'transcript.jsonl');
@@ -161,6 +211,9 @@ espera('stop: sem edição', stop(), 'para');
 transcriptCom([['Edit', dentro]]);
 espera('stop: editou, sem log', stop(), 'bloqueia');
 espera('stop: editou, sem log, 2ª vez', stop({ stop_hook_active: true }), 'avisa');
+const auto = fs.readFileSync(path.join(proj, 'decisions.tsv'), 'utf8').split('\n').filter(Boolean).slice(1).map((l) => l.split('\t'));
+espera('stop: 2ª vez grava linha open', String(auto.length === 1 && auto[0][5] === 'open' && auto[0][4] === 'sessão s1' && auto[0][3].includes('src')), 'true');
+espera('stop: depois da linha automática, para', stop({ stop_hook_active: true }), 'para');
 logCom([['2026-03-01T09:00:00Z', 'f', 'd', 'w', 'e', 'r']]);
 espera('stop: só linha anterior à sessão', stop(), 'bloqueia');
 logCom([['2026-03-01T09:00:00Z', 'f', 'd', 'w', 'e', 'r'], ['2026-03-01T10:00:01Z', 'start', 'd', 'w', 'sessão s1', 'iniciada']]);

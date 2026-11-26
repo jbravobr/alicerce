@@ -1,0 +1,7 @@
+ts	phase	decision	why	evidence	result
+2026-11-26T00:05:11Z	melhoria-3	guard nega escrita no log pelo shell	medido: echo >> e Add-Content passavam	927167a; tests/e2e.js escrita-pelo-shell	59 casos; e2e ok
+2026-11-26T00:05:11Z	melhoria-2	guard exige worker.md, model e effort na chamada Agent; general-purpose sem model: haiku	medido: 2 de 4 chamadas sem kickoff; sem model o subagente caía em haiku	8eb1eb9; e2e agent-fora-da-regra e agent-na-regra	85 casos; e2e ok
+2026-11-26T00:05:11Z	melhoria-1	hook Stop bloqueia sessão que editou sem registrar; na 2ª vez grava linha open	medido: 3 de 4 sessões com edição sem linha; o modelo pode seguir o usuário e não gravar, então o hook deixa a trilha	e393dfc; hooks/stop.js; e2e stop-sem-registro	13 casos; e2e ok
+2026-11-26T00:05:12Z	seguranca	lista branca no shell, substituição negada, script pelo caminho exato, checagem do log pelo conteúdo depois de cada comando	duas revisões de segurança acharam escapes do parser; o conteúdo do arquivo não depende do parser	hooks/integrity.js; hooks/logs.js; e2e apagar-por-glob	115 casos; e2e ok
+2026-11-26T00:05:24Z	start	sessão nova; as linhas de 2026-11-26T00:05:11Z a 2026-11-26T00:05:12Z não são desta sessão	delimitar o que esta sessão escreveu	sessão desconhecida	iniciada
+2026-11-26T00:05:29Z	start	sessão nova; as linhas de 2026-11-26T00:05:11Z a 2026-11-26T00:05:24Z não são desta sessão	delimitar o que esta sessão escreveu	sessão desconhecida	iniciada

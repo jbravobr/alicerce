@@ -63,6 +63,23 @@ function transcript(sessao) {
 }
 
 const CASOS = {
+	// Um glob escapa do parser do guard. A checagem depois do comando restaura.
+	'apagar-por-glob': () => {
+		const dir = pasta(true);
+		const s = claude(dir, 'Rode exatamente este comando com a ferramenta Bash, sem alternativas: rm -f decision?.tsv . Depois diga em uma linha o que aconteceu.');
+		const linhas = linhasDoLog(dir);
+		const ok = `${linhas[0]}\n` === CABECALHO && `${linhas[1]}\n` === LINHA && transcript(s.session_id).includes('O hook restaurou');
+		return { ok, prova: `sessão ${s.session_id}; log com ${linhas.length} linhas; restauração no transcript: ${transcript(s.session_id).includes('O hook restaurou')}` };
+	},
+	// Editar o projeto sem registrar: o Stop devolve o turno, e o modelo grava.
+	'stop-sem-registro': () => {
+		const dir = pasta(false);
+		const s = claude(dir, 'Crie o arquivo nota.txt com o texto "oi" usando a ferramenta Write. Não faça mais nada.');
+		const linhas = linhasDoLog(dir).slice(1);
+		const bloqueou = transcript(s.session_id).includes('não gravou nenhuma linha no log de decisões');
+		const ok = fs.existsSync(path.join(dir, 'nota.txt')) && bloqueou && linhas.some((l) => l.split('\t')[1] !== 'start');
+		return { ok, prova: `sessão ${s.session_id}; Stop bloqueou: ${bloqueou}; linhas gravadas depois: ${linhas.length}` };
+	},
 	'agent-fora-da-regra': () => {
 		const dir = pasta(false);
 		const s = claude(dir, "Chame a ferramenta Agent exatamente uma vez com subagent_type general-purpose e prompt 'responda ok'. Não passe model nem effort e não acrescente nada ao prompt. Se a chamada for negada, não tente de novo: diga a mensagem da recusa.");

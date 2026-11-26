@@ -6,6 +6,8 @@
 
 const fs = require('fs');
 const path = require('path');
+const { execFileSync } = require('child_process');
+const { logsDe } = require('./logs');
 
 function sai(objeto) {
 	if (objeto) process.stdout.write(JSON.stringify(objeto));
@@ -33,17 +35,8 @@ function dentroDe(raiz, arquivo) {
 	return rel !== '' && !rel.startsWith('..') && !path.isAbsolute(rel);
 }
 
-function logs(raiz) {
-	const lista = [path.join(raiz, 'decisions.tsv')];
-	const audit = path.join(raiz, '.audit');
-	if (fs.existsSync(audit)) {
-		for (const f of fs.readdirSync(audit)) if (f.endsWith('.tsv')) lista.push(path.join(audit, f));
-	}
-	return lista.filter((f) => fs.existsSync(f));
-}
-
 function registrouDesde(raiz, inicio) {
-	return logs(raiz).some((f) =>
+	return logsDe(raiz).some((f) =>
 		fs
 			.readFileSync(f, 'utf8')
 			.split('\n')
@@ -67,14 +60,25 @@ try {
 	const inicio = Math.min(...entradas.map((e) => Date.parse(e.timestamp)).filter(Number.isFinite));
 	if (!Number.isFinite(inicio)) sai();
 
-	const editou = entradas.some((e) =>
-		(e.message?.content || []).some?.((b) => b.type === 'tool_use' && ['Edit', 'Write', 'NotebookEdit'].includes(b.name) && dentroDe(raiz, String(b.input?.file_path || b.input?.notebook_path || ''))),
-	);
-	if (!editou || registrouDesde(raiz, inicio)) sai();
+	const editados = new Set();
+	for (const e of entradas) {
+		for (const b of Array.isArray(e.message?.content) ? e.message.content : []) {
+			const arquivo = String(b.input?.file_path || b.input?.notebook_path || '');
+			if (b.type === 'tool_use' && ['Edit', 'Write', 'NotebookEdit'].includes(b.name) && dentroDe(raiz, arquivo)) {
+				editados.add(path.relative(raiz, path.resolve(raiz, arquivo)));
+			}
+		}
+	}
+	if (editados.size === 0 || registrouDesde(raiz, inicio)) sai();
 
-	const comando = `pwsh -NoProfile -File ${path.join(__dirname, '..', 'scripts', 'log.ps1')} ${path.join(raiz, 'decisions.tsv')} <phase> <decision> <why> <evidence> <result>`;
+	const script = path.join(__dirname, '..', 'scripts', 'log.ps1');
+	const log = path.join(raiz, 'decisions.tsv');
+	const comando = `pwsh -NoProfile -File ${script} ${log} <phase> <decision> <why> <evidence> <result>`;
 	if (evento.stop_hook_active) {
-		sai({ systemMessage: `alicerce: esta sessão editou ${raiz} e terminou sem nenhuma linha no log de decisões.` });
+		// O modelo não registrou: o hook deixa a trilha e uma pendência para a próxima sessão.
+		const lista = [...editados].slice(0, 5).join(', ') + (editados.size > 5 ? ` e mais ${editados.size - 5}` : '');
+		execFileSync('pwsh', ['-NoProfile', '-File', script, log, 'registro-automático', 'sessão terminou sem registrar as próprias decisões', `editou ${lista}`, `sessão ${evento.session_id || 'desconhecida'}`, 'open'], { stdio: 'ignore', timeout: 20000 });
+		sai({ systemMessage: `alicerce: a sessão editou ${raiz} sem registrar decisões. O hook gravou uma linha open no ${log}.` });
 	}
 	sai({
 		decision: 'block',
