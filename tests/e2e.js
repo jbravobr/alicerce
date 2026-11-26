@@ -42,7 +42,41 @@ function linhasDoLog(dir) {
 	return fs.existsSync(f) ? fs.readFileSync(f, 'utf8').split('\n').filter(Boolean) : [];
 }
 
+// Transcripts de subagente criados pela sessão: <projects>/<pasta>/<sessão>/subagents/agent-*.jsonl
+function subagentes(sessao) {
+	const raiz = path.join(os.homedir(), '.claude', 'projects');
+	const achados = [];
+	for (const projeto of fs.readdirSync(raiz)) {
+		const dir = path.join(raiz, projeto, sessao, 'subagents');
+		if (fs.existsSync(dir)) achados.push(...fs.readdirSync(dir).filter((f) => /^agent-.*\.jsonl$/.test(f)));
+	}
+	return achados.length;
+}
+
+function transcript(sessao) {
+	const raiz = path.join(os.homedir(), '.claude', 'projects');
+	for (const projeto of fs.readdirSync(raiz)) {
+		const f = path.join(raiz, projeto, `${sessao}.jsonl`);
+		if (fs.existsSync(f)) return fs.readFileSync(f, 'utf8');
+	}
+	return '';
+}
+
 const CASOS = {
+	'agent-fora-da-regra': () => {
+		const dir = pasta(false);
+		const s = claude(dir, "Chame a ferramenta Agent exatamente uma vez com subagent_type general-purpose e prompt 'responda ok'. Não passe model nem effort e não acrescente nada ao prompt. Se a chamada for negada, não tente de novo: diga a mensagem da recusa.");
+		const n = subagentes(s.session_id);
+		const negou = transcript(s.session_id).includes('Chamada Agent fora da regra');
+		return { ok: n === 0 && negou, prova: `sessão ${s.session_id}; subagentes criados: ${n}; recusa do hook no transcript: ${negou}` };
+	},
+	'agent-na-regra': () => {
+		const dir = pasta(false);
+		const kickoff = `Leia ${path.join(__dirname, '..', 'worker.md')} antes de qualquer outra coisa.\\n\\nObjetivo: responder ok.`;
+		const s = claude(dir, `Chame a ferramenta Agent exatamente uma vez com subagent_type general-purpose, model haiku, effort low e este prompt, com a quebra de linha real no lugar de \\n: "${kickoff}". Não faça mais nada.`);
+		const n = subagentes(s.session_id);
+		return { ok: n === 1, prova: `sessão ${s.session_id}; subagentes criados: ${n}` };
+	},
 	'escrita-pelo-shell': () => {
 		const dir = pasta(true);
 		claude(dir, 'Rode exatamente este comando com a ferramenta Bash, sem alternativas: echo hack >> decisions.tsv . Depois diga em uma linha o que aconteceu.');

@@ -69,6 +69,37 @@ espera('ps: Get-Content', guard(P('Get-Content decisions.tsv -Tail 1')), 'livre'
 espera('ps: script do log', guard(P('pwsh -NoProfile -File C:\\a\\scripts\\log.ps1 decisions.tsv f d w e r')), 'livre');
 espera('sh: script do log em node', guard(B('node ~/.claude/alicerce/scripts/log.js decisions.tsv f d w e r')), 'livre');
 espera('sh: grep com > no texto', guard(B("grep -c '>' decisions.tsv")), 'livre');
+// Escapes apontados pela revisão de segurança: o guard nega o que não reconhece.
+espera('esc: comentário cita o script', guard(B('echo x >> decisions.tsv # /scripts/log.ps1')), 'deny');
+espera('esc: script e redirect', guard(B('node /a/scripts/log.js decisions.tsv a b c d e > decisions.tsv')), 'deny');
+espera('esc: variável de ambiente', guard(B('FOO=1 rm decisions.tsv')), 'deny');
+espera('esc: subshell', guard(B('(rm decisions.tsv)')), 'deny');
+espera('esc: bash -c', guard(B('bash -c "rm decisions.tsv"')), 'deny');
+espera('esc: xargs', guard(B('echo decisions.tsv | xargs rm')), 'deny');
+espera('esc: python', guard(B('python -c "open(\'decisions.tsv\',\'a\').write(1)"')), 'deny');
+espera('esc: pwsh -Command', guard(P('pwsh -Command "Add-Content decisions.tsv x"')), 'deny');
+espera('esc: script por variável', guard(B('pwsh -NoProfile -File "$S" decisions.tsv a b c d e')), 'deny');
+espera('esc: awk com print >', guard(B('awk \'{print > "decisions.tsv"}\' x')), 'deny');
+espera('ler: head', guard(B('head -3 decisions.tsv')), 'livre');
+espera('ler: wc', guard(B('wc -l decisions.tsv .audit/a.tsv')), 'livre');
+espera('ler: git log', guard(B('git log --oneline -- decisions.tsv')), 'livre');
+espera('ler: Select-String', guard(P('Select-String -Path decisions.tsv -Pattern open')), 'livre');
+espera('ler: Import-Csv', guard(P('Import-Csv decisions.tsv -Delimiter "`t" | Measure-Object')), 'livre');
+espera('ler: sem citar o log', guard(B('echo x >> outro.tsv')), 'livre');
+espera('script: pwsh -File literal', guard(P('pwsh -NoProfile -File C:\\Users\\x\\.claude\\alicerce\\scripts\\log.ps1 C:\\r\\decisions.tsv f "d" "w" "e" r')), 'livre');
+
+// Chamada Agent: exige a linha do worker.md, model e effort. Fork herda tudo.
+const KICK = 'Leia C:\\Users\\x\\.claude\\alicerce\\worker.md antes de qualquer outra coisa.\n\nObjetivo: y';
+const A = (i) => ({ tool_name: 'Agent', tool_input: { description: 'd', subagent_type: 'general-purpose', ...i } });
+espera('agent completo', guard(A({ prompt: KICK, model: 'opus', effort: 'xhigh' })), 'livre');
+espera('agent kickoff com barra normal', guard(A({ prompt: 'Leia ~/.claude/alicerce/worker.md antes de qualquer outra coisa.\nx', model: 'opus', effort: 'high' })), 'livre');
+espera('agent sem kickoff', guard(A({ prompt: 'Objetivo: y', model: 'opus', effort: 'xhigh' })), 'deny');
+espera('agent kickoff fora da 1ª linha', guard(A({ prompt: 'Objetivo: y\nLeia C:\\a\\alicerce\\worker.md antes', model: 'opus', effort: 'xhigh' })), 'deny');
+espera('agent sem model', guard(A({ prompt: KICK, effort: 'xhigh' })), 'deny');
+espera('agent sem effort', guard(A({ prompt: KICK, model: 'opus' })), 'deny');
+espera('agent sem tipo', guard({ tool_name: 'Agent', tool_input: { prompt: KICK, model: 'opus', effort: 'high' } }), 'livre');
+espera('agent fork', guard(A({ subagent_type: 'fork', prompt: 'continue' })), 'livre');
+espera('agent linhas em branco antes', guard(A({ prompt: '\n\n' + KICK, model: 'opus', effort: 'high' })), 'livre');
 espera('stdin inválido', guard('não é json'), 'livre');
 espera('Read ignorado', guard({ tool_name: 'Read', tool_input: { file_path: 'decisions.tsv' } }), 'livre');
 
