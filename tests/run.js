@@ -5,7 +5,7 @@
 const path = require('path');
 const { spawnSync } = require('child_process');
 
-const SUITES = ['hooks.test.js', 'install.test.js', 'log.test.js'].filter((f) => require('fs').existsSync(path.join(__dirname, f)));
+const SUITES = ['hooks.test.js', 'install.test.js', 'log.test.js', 'adesao.test.js'].filter((f) => require('fs').existsSync(path.join(__dirname, f)));
 let ok = 0;
 let falhas = 0;
 for (const suite of SUITES) {

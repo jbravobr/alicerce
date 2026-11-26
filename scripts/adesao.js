@@ -1,0 +1,114 @@
+// Mede, nos transcripts do Claude Code, quanto as regras do alicerce são
+// cumpridas e quanto os hooks precisaram agir. Só conta: não interpreta.
+// Uso: node scripts/adesao.js [--desde AAAA-MM-DD] [--projetos PASTA] [--json]
+
+const fs = require('fs');
+const os = require('os');
+const path = require('path');
+
+function argumento(nome, padrao) {
+	const i = process.argv.indexOf(nome);
+	return i > 0 ? process.argv[i + 1] : padrao;
+}
+
+const PROJETOS = argumento('--projetos', path.join(os.homedir(), '.claude', 'projects'));
+const DESDE = Date.parse(argumento('--desde', '1970-01-01'));
+
+const COM_TESTES = process.argv.includes('--com-testes');
+
+// O que os hooks deixam no transcript, no formato que o harness grava. Texto
+// que só cita estas frases, como a leitura de um arquivo, não casa.
+const NEGOU = /^PreToolUse:\w+ hook error: (Chamada Agent fora da regra|O log de decisões é só de acréscimo)/;
+function bloqueioDeHook(e, evento, frase) {
+	const a = e.attachment;
+	return e.type === 'attachment' && a?.type === 'hook_blocking_error' && a.hookEvent === evento && String(a.blockingError?.blockingError || '').includes(frase);
+}
+// Projetos criados por tests/e2e.js, que violam as regras de propósito.
+const DE_TESTE = /alicerce-e2e-/;
+const SCRIPT_DO_LOG = /[\\/]scripts[\\/]log\.(?:js|ps1)\b/;
+
+function transcripts(pasta) {
+	const lista = [];
+	(function anda(p) {
+		for (const e of fs.readdirSync(p, { withFileTypes: true })) {
+			const f = path.join(p, e.name);
+			if (e.isDirectory()) anda(f);
+			else if (f.endsWith('.jsonl')) lista.push(f);
+		}
+	})(pasta);
+	return lista;
+}
+
+function blocos(entrada) {
+	const c = entrada.message?.content;
+	return Array.isArray(c) ? c : typeof c === 'string' ? [{ type: 'text', text: c }] : [];
+}
+
+const m = {
+	sessoes: 0,
+	agente: { chamadas: 0, comKickoff: 0, comModel: 0, comEffort: 0, negadas: 0 },
+	sessoesQueEditaram: 0,
+	sessoesQueEditaramComLinha: 0,
+	escritasNegadas: 0,
+	logsRestaurados: 0,
+	paradasDevolvidas: 0,
+};
+
+for (const arquivo of transcripts(PROJETOS)) {
+	if (!COM_TESTES && DE_TESTE.test(path.relative(PROJETOS, arquivo))) continue;
+	const deSubagente = /[\\/]subagents[\\/]/.test(arquivo);
+	let editou = false;
+	let gravou = false;
+	let contou = false;
+	for (const linha of fs.readFileSync(arquivo, 'utf8').split('\n')) {
+		if (!linha) continue;
+		let e;
+		try {
+			e = JSON.parse(linha);
+		} catch {
+			continue;
+		}
+		if (!(Date.parse(e.timestamp) >= DESDE)) continue;
+		contou = true;
+		if (bloqueioDeHook(e, 'Stop', 'não gravou nenhuma linha no log de decisões')) m.paradasDevolvidas++;
+		if (bloqueioDeHook(e, 'PostToolUse', 'O hook restaurou')) m.logsRestaurados++;
+		for (const b of blocos(e)) {
+			if (b.type === 'tool_use') {
+				const i = b.input || {};
+				if (b.name === 'Agent' || b.name === 'Task') {
+					m.agente.chamadas++;
+					const primeira = String(i.prompt || '').split('\n').find((l) => l.trim()) || '';
+					if (/alicerce[\\/]worker\.md/i.test(primeira)) m.agente.comKickoff++;
+					if (i.model) m.agente.comModel++;
+					if (i.effort) m.agente.comEffort++;
+				}
+				if (['Edit', 'Write', 'NotebookEdit'].includes(b.name)) editou = true;
+				if (['Bash', 'PowerShell'].includes(b.name) && SCRIPT_DO_LOG.test(String(i.command || ''))) gravou = true;
+			}
+			if (b.type === 'tool_result') {
+				const r = typeof b.content === 'string' ? b.content : (Array.isArray(b.content) ? b.content.map((x) => x.text || '').join('') : '');
+				const negou = r.match(NEGOU);
+				if (negou && negou[1].startsWith('Chamada Agent')) m.agente.negadas++;
+				if (negou && negou[1].startsWith('O log')) m.escritasNegadas++;
+			}
+		}
+	}
+	// A regra de registro vale para a sessão principal; o subagente responde a ela.
+	if (!contou || deSubagente) continue;
+	m.sessoes++;
+	if (editou) {
+		m.sessoesQueEditaram++;
+		if (gravou) m.sessoesQueEditaramComLinha++;
+	}
+}
+
+if (process.argv.includes('--json')) {
+	process.stdout.write(JSON.stringify(m) + '\n');
+} else {
+	const pct = (a, b) => (b ? `${Math.round((100 * a) / b)}%` : 'n/a');
+	const a = m.agente;
+	console.log(`transcripts com atividade: ${m.sessoes}`);
+	console.log(`chamadas Agent: ${a.chamadas}; com kickoff ${a.comKickoff} (${pct(a.comKickoff, a.chamadas)}), com model ${a.comModel} (${pct(a.comModel, a.chamadas)}), com effort ${a.comEffort} (${pct(a.comEffort, a.chamadas)}); negadas pelo hook ${a.negadas}`);
+	console.log(`transcripts que editaram: ${m.sessoesQueEditaram}; com chamada ao script do log ${m.sessoesQueEditaramComLinha} (${pct(m.sessoesQueEditaramComLinha, m.sessoesQueEditaram)})`);
+	console.log(`escritas no log negadas: ${m.escritasNegadas}; logs restaurados: ${m.logsRestaurados}; paradas devolvidas pelo Stop: ${m.paradasDevolvidas}`);
+}
