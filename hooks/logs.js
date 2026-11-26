@@ -1,6 +1,8 @@
 // Onde ficam os logs de decisões de um projeto e a cópia de cada um.
 // A cópia é o estado do log antes de um comando de shell. O log só cresce:
 // depois do comando, ele precisa começar com a cópia.
+// Cada log é tratado em separado: a falha em um não impede os outros, e toda
+// falha volta em `erros` para o hook relatar.
 
 const fs = require('fs');
 const os = require('os');
@@ -10,10 +12,18 @@ const crypto = require('crypto');
 function logsDe(raiz) {
 	const lista = [path.join(raiz, 'decisions.tsv')];
 	const audit = path.join(raiz, '.audit');
-	if (fs.existsSync(audit)) {
+	try {
 		for (const f of fs.readdirSync(audit)) if (f.endsWith('.tsv')) lista.push(path.join(audit, f));
+	} catch {
+		// Sem .audit, só o decisions.tsv.
 	}
-	return lista.filter((f) => fs.existsSync(f));
+	return lista.filter((f) => {
+		try {
+			return fs.statSync(f).isFile();
+		} catch {
+			return false;
+		}
+	});
 }
 
 function pastaDasCopias(raiz) {
@@ -21,37 +31,61 @@ function pastaDasCopias(raiz) {
 	return path.join(os.tmpdir(), 'alicerce-copias', chave);
 }
 
-// Guarda a cópia de cada log que existe agora. A cópia só avança: o log que
-// deixou de começar com ela é restaurado antes, e nunca vira a cópia nova.
-// A lista de cópias é a lista de logs que o projeto já teve, e o log que some
-// continua nela. Devolve os caminhos restaurados.
-function guardaCopias(raiz) {
-	const restaurados = restauraViolados(raiz);
-	const pasta = pastaDasCopias(raiz);
-	fs.mkdirSync(pasta, { recursive: true });
-	for (const log of logsDe(raiz)) {
-		const nome = encodeURIComponent(path.relative(raiz, log));
-		fs.writeFileSync(path.join(pasta, nome), fs.readFileSync(log));
-	}
-	return restaurados;
-}
-
-// Confere cada log contra a cópia. Restaura o que deixou de começar com ela e
-// devolve os caminhos restaurados.
+// Confere cada log contra a cópia e restaura o que deixou de começar com ela.
 function restauraViolados(raiz) {
+	const resultado = { restaurados: [], erros: [] };
 	const pasta = pastaDasCopias(raiz);
-	if (!fs.existsSync(pasta)) return [];
-	const restaurados = [];
-	for (const nome of fs.readdirSync(pasta)) {
-		const log = path.join(raiz, decodeURIComponent(nome));
-		const copia = fs.readFileSync(path.join(pasta, nome));
-		const atual = fs.existsSync(log) ? fs.readFileSync(log) : null;
-		if (atual && atual.length >= copia.length && atual.subarray(0, copia.length).equals(copia)) continue;
-		fs.mkdirSync(path.dirname(log), { recursive: true });
-		fs.writeFileSync(log, copia);
-		restaurados.push(log);
+	let nomes = [];
+	try {
+		nomes = fs.readdirSync(pasta);
+	} catch {
+		return resultado;
 	}
-	return restaurados;
+	for (const nome of nomes) {
+		try {
+			const log = path.join(raiz, decodeURIComponent(nome));
+			const copia = fs.readFileSync(path.join(pasta, nome));
+			const atual = fs.existsSync(log) ? fs.readFileSync(log) : null;
+			if (atual && atual.length >= copia.length && atual.subarray(0, copia.length).equals(copia)) continue;
+			fs.mkdirSync(path.dirname(log), { recursive: true });
+			fs.writeFileSync(log, copia);
+			resultado.restaurados.push(log);
+		} catch (erro) {
+			resultado.erros.push(`${nome}: ${erro.message}`);
+		}
+	}
+	return resultado;
 }
 
-module.exports = { logsDe, guardaCopias, restauraViolados };
+// Restaura antes e só então guarda a cópia de cada log que existe agora, para
+// a cópia nunca adotar uma alteração. A lista de cópias é a lista de logs que o
+// projeto já teve, e o log que some continua nela.
+function guardaCopias(raiz) {
+	const resultado = restauraViolados(raiz);
+	const pasta = pastaDasCopias(raiz);
+	try {
+		fs.mkdirSync(pasta, { recursive: true });
+	} catch (erro) {
+		resultado.erros.push(`pasta das cópias: ${erro.message}`);
+		return resultado;
+	}
+	for (const log of logsDe(raiz)) {
+		try {
+			const nome = encodeURIComponent(path.relative(raiz, log));
+			fs.writeFileSync(path.join(pasta, nome), fs.readFileSync(log));
+		} catch (erro) {
+			resultado.erros.push(`${log}: ${erro.message}`);
+		}
+	}
+	return resultado;
+}
+
+// Texto único para o usuário, ou null quando não há nada a dizer.
+function aviso({ restaurados, erros }) {
+	const partes = [];
+	if (restaurados.length) partes.push(`log de decisões restaurado (${restaurados.join(', ')})`);
+	if (erros.length) partes.push(`não deu para conferir: ${erros.join('; ')}`);
+	return partes.length ? `alicerce: ${partes.join('. ')}.` : null;
+}
+
+module.exports = { logsDe, pastaDasCopias, guardaCopias, restauraViolados, aviso };

@@ -188,8 +188,22 @@ const saidaDupla = spawnSync('node', [path.join(HOOKS, 'guard.js')], { input: JS
 espera('int: restauração e push forçado num objeto só', (() => { try { const o = JSON.parse(saidaDupla); return `${o.hookSpecificOutput.permissionDecision}+${Boolean(o.systemMessage)}`; } catch { return 'JSON inválido'; } })(), 'ask+true');
 const saidaSo = spawnSync('node', [path.join(HOOKS, 'guard.js')], { input: JSON.stringify({ tool_name: 'Bash', cwd: raizI, tool_input: { command: 'ls' } }), encoding: 'utf8' }).stdout;
 espera('int: sem adulteração, saída vazia', saidaSo, '');
+// Uma entrada ruim não impede as outras, e a falha aparece.
+const { pastaDasCopias } = require(path.join(HOOKS, 'logs.js'));
+pre('ls');
+fs.writeFileSync(path.join(pastaDasCopias(raizI), '%E0%A4%A'), 'x');
+fs.rmSync(path.join(raizI, '.audit', 't.tsv'));
+fs.mkdirSync(path.join(raizI, '.audit', 't.tsv'));
+fs.writeFileSync(logI, 'adulterado com entradas ruins\n');
+const saidaRuim = spawnSync('node', [path.join(HOOKS, 'integrity.js')], { input: JSON.stringify({ tool_name: 'Bash', cwd: raizI }), encoding: 'utf8' }).stdout;
+espera('int: entrada ruim não impede restaurar o resto', String(le(logI).split('\n').filter(Boolean).length === 3), 'true');
+espera('int: falha relatada', String(/não deu para conferir/.test(saidaRuim)), 'true');
+fs.writeFileSync(logI, 'adulterado de novo com entradas ruins\n');
+const preRuim = spawnSync('node', [path.join(HOOKS, 'guard.js')], { input: JSON.stringify({ tool_name: 'Bash', cwd: raizI, tool_input: { command: 'ls' } }), encoding: 'utf8' }).stdout;
+espera('int: guard restaura e relata com entrada ruim', String(le(logI).split('\n').filter(Boolean).length === 3 && /não deu para conferir/.test(preRuim)), 'true');
 const raizSemLog = fs.mkdtempSync(path.join(os.tmpdir(), 'alicerce-int-'));
 espera('int: sem log, nada', (() => { const r = spawnSync('node', [path.join(HOOKS, 'integrity.js')], { input: JSON.stringify({ tool_name: 'Bash', cwd: raizSemLog }), encoding: 'utf8' }); return `${r.status}:${r.stdout}`; })(), '0:');
+fs.rmSync(pastaDasCopias(raizI), { recursive: true, force: true });
 fs.rmSync(raizI, { recursive: true, force: true });
 fs.rmSync(raizSemLog, { recursive: true, force: true });
 

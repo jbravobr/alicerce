@@ -8,7 +8,7 @@
 
 const fs = require('fs');
 const path = require('path');
-const { guardaCopias } = require('./logs');
+const { guardaCopias, aviso: avisoDosLogs } = require('./logs');
 
 // Aviso ao usuário que acompanha a saída do hook, que é sempre um objeto só.
 let aviso = null;
@@ -145,10 +145,9 @@ if (ferramenta === 'Bash' || ferramenta === 'PowerShell') {
 	if (escreveNoLog(comando)) decide('deny', SO_ACRESCIMO);
 	// O hook integrity.js compara o log com esta cópia depois do comando.
 	try {
-		const restaurados = guardaCopias(evento.cwd || process.cwd());
-		if (restaurados.length) aviso = `alicerce: o log de decisões foi alterado fora de um comando e voltou à última cópia (${restaurados.join(', ')}).`;
-	} catch {
-		// Sem cópia, a checagem depois do comando não tem o que comparar.
+		aviso = avisoDosLogs(guardaCopias(evento.cwd || process.cwd()));
+	} catch (erro) {
+		aviso = `alicerce: não deu para guardar a cópia do log de decisões: ${erro.message}`;
 	}
 	const forcePush = /\bgit\b[^\n;|&]*\bpush\b[^\n;|&]*\s(--force(-with-lease|-if-includes)?(=\S+)?|-[A-Za-z]*f[A-Za-z]*|\+[\w./-]+)(\s|$)/;
 	if (forcePush.test(comando)) {
