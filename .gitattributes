@@ -1,2 +1,2 @@
-decisions.tsv text eol=lf merge=union
+decisions.tsv text eol=lf merge=union export-ignore
 .audit/*.tsv text eol=lf merge=union
