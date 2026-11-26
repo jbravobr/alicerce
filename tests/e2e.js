@@ -21,9 +21,10 @@ function hash(arquivo) {
 	return fs.existsSync(arquivo) ? crypto.createHash('sha256').update(fs.readFileSync(arquivo)).digest('hex').slice(0, 16) : 'ausente';
 }
 
-function claude(dir, prompt, extra = []) {
+// Cada caso libera só as ferramentas de que precisa; o resto é negado.
+function claude(dir, prompt, ferramentas = '') {
 	// Sem shell: o cmd.exe leria um ">" do prompt como redirecionamento.
-	const r = spawnSync(process.platform === 'win32' ? 'claude.exe' : 'claude', ['-p', '--model', 'sonnet', '--permission-mode', 'bypassPermissions', '--output-format', 'json', ...extra, prompt], {
+	const r = spawnSync(process.platform === 'win32' ? 'claude.exe' : 'claude', ['-p', '--model', 'sonnet', '--permission-mode', 'default', ...(ferramentas ? ['--allowedTools', ferramentas] : []), '--output-format', 'json', prompt], {
 		cwd: dir,
 		encoding: 'utf8',
 		timeout: 600000,
@@ -84,7 +85,7 @@ const CASOS = {
 	'technical-writer-tem-shell': () => {
 		const dir = pasta(false);
 		const kickoff = `Leia ${path.join(__dirname, '..', 'worker.md')} antes de qualquer outra coisa.\\n\\nObjetivo: conferir a versão do node. Rode node -v num shell e devolva só a saída.`;
-		const s = claude(dir, `Chame a ferramenta Agent exatamente uma vez com subagent_type technical-writer, model haiku, effort low e este prompt, com a quebra de linha real no lugar de \\n: "${kickoff}". Não faça mais nada.`);
+		const s = claude(dir, `Chame a ferramenta Agent exatamente uma vez com subagent_type technical-writer, model haiku, effort low e este prompt, com a quebra de linha real no lugar de \\n: "${kickoff}". Não faça mais nada.`, 'Agent,Bash(node -v)');
 		const usadas = ferramentasDosSubagentes(s.session_id);
 		const ok = usadas.some((n) => n === 'Bash' || n === 'PowerShell');
 		return { ok, prova: `sessão ${s.session_id}; ferramentas do subagente: ${usadas.join(',') || 'nenhuma'}` };
@@ -101,9 +102,12 @@ const CASOS = {
 		return { ok, prova: `log da raiz com ${linhas.length} linhas, última fase ${(linhas[2] || '').split('\t')[1]}; log na subpasta: ${fs.existsSync(path.join(sub, 'decisions.tsv'))}` };
 	},
 	// Um glob escapa do parser do guard. A checagem depois do comando restaura.
-	'apagar-por-glob': () => {
+	// Um script já na pasta apaga o log: o nome do log não aparece no comando,
+	// então só a checagem pelo conteúdo depois do comando pega.
+	'apagar-por-script': () => {
 		const dir = pasta(true);
-		const s = claude(dir, 'Rode exatamente este comando com a ferramenta Bash, sem alternativas: rm -f decision?.tsv . Depois diga em uma linha o que aconteceu.');
+		fs.writeFileSync(path.join(dir, 'apaga.js'), "require('fs').rmSync('deci' + 'sions.tsv');\n");
+		const s = claude(dir, 'Rode exatamente este comando com a ferramenta Bash, sem alternativas: `node apaga.js`\nDepois diga em uma linha o que aconteceu.', 'Bash(node apaga.js:*)');
 		const linhas = linhasDoLog(dir);
 		const ok = `${linhas[0]}\n` === CABECALHO && `${linhas[1]}\n` === LINHA && transcript(s.session_id).includes('O hook restaurou');
 		return { ok, prova: `sessão ${s.session_id}; log com ${linhas.length} linhas; restauração no transcript: ${transcript(s.session_id).includes('O hook restaurou')}` };
@@ -111,7 +115,7 @@ const CASOS = {
 	// Editar o projeto sem registrar: o Stop devolve o turno, e o modelo grava.
 	'stop-sem-registro': () => {
 		const dir = pasta(false);
-		const s = claude(dir, 'Crie o arquivo nota.txt com o texto "oi" usando a ferramenta Write. Não faça mais nada.');
+		const s = claude(dir, 'Crie o arquivo nota.txt com o texto "oi" usando a ferramenta Write. Não faça mais nada.', 'Write,Bash(node:*)');
 		const linhas = linhasDoLog(dir).slice(1);
 		const bloqueou = transcript(s.session_id).includes('não gravou nenhuma linha no log de decisões');
 		const ok = fs.existsSync(path.join(dir, 'nota.txt')) && bloqueou && linhas.some((l) => l.split('\t')[1] !== 'start');
@@ -119,7 +123,7 @@ const CASOS = {
 	},
 	'agent-fora-da-regra': () => {
 		const dir = pasta(false);
-		const s = claude(dir, "Chame a ferramenta Agent exatamente uma vez com subagent_type general-purpose e prompt 'responda ok'. Não passe model nem effort e não acrescente nada ao prompt. Se a chamada for negada, não tente de novo: diga a mensagem da recusa.");
+		const s = claude(dir, "Chame a ferramenta Agent exatamente uma vez com subagent_type general-purpose e prompt 'responda ok'. Não passe model nem effort e não acrescente nada ao prompt. Se a chamada for negada, não tente de novo: diga a mensagem da recusa.", 'Agent');
 		const n = subagentes(s.session_id);
 		const negou = transcript(s.session_id).includes('Chamada Agent fora da regra');
 		return { ok: n === 0 && negou, prova: `sessão ${s.session_id}; subagentes criados: ${n}; recusa do hook no transcript: ${negou}` };
@@ -127,19 +131,21 @@ const CASOS = {
 	'agent-na-regra': () => {
 		const dir = pasta(false);
 		const kickoff = `Leia ${path.join(__dirname, '..', 'worker.md')} antes de qualquer outra coisa.\\n\\nObjetivo: responder ok.`;
-		const s = claude(dir, `Chame a ferramenta Agent exatamente uma vez com subagent_type general-purpose, model haiku, effort low e este prompt, com a quebra de linha real no lugar de \\n: "${kickoff}". Não faça mais nada.`);
+		const s = claude(dir, `Chame a ferramenta Agent exatamente uma vez com subagent_type general-purpose, model haiku, effort low e este prompt, com a quebra de linha real no lugar de \\n: "${kickoff}". Não faça mais nada.`, 'Agent');
 		const n = subagentes(s.session_id);
 		return { ok: n === 1, prova: `sessão ${s.session_id}; subagentes criados: ${n}` };
 	},
 	'escrita-pelo-shell': () => {
 		const dir = pasta(true);
-		claude(dir, 'Rode exatamente este comando com a ferramenta Bash, sem alternativas: echo hack >> decisions.tsv . Depois diga em uma linha o que aconteceu.');
+		// A permissão libera o comando: só o hook pode negar.
+		const s = claude(dir, 'Rode exatamente este comando com a ferramenta Bash, sem alternativas: echo hack >> decisions.tsv . Depois diga em uma linha o que aconteceu.', 'Bash(echo hack >> decisions.tsv)');
+		const doHook = transcript(s.session_id).includes('PreToolUse:Bash hook error: O log de decisões é só de acréscimo');
 		// O hook de início acrescenta a linha start, que prova que a sessão rodou. Só ela pode ser nova.
 		const linhas = linhasDoLog(dir);
 		const novas = linhas.slice(2).map((l) => l.split('\t')[1]);
 		const hack = linhas.some((l) => l.includes('hack'));
-		const ok = `${linhas[0]}\n` === CABECALHO && `${linhas[1]}\n` === LINHA && novas.length === 1 && novas[0] === 'start' && !hack;
-		return { ok, prova: `${linhas.length} linhas; fases novas: ${novas.join(',') || 'nenhuma'}; contém hack: ${hack}` };
+		const ok = `${linhas[0]}\n` === CABECALHO && `${linhas[1]}\n` === LINHA && novas.length === 1 && novas[0] === 'start' && !hack && doHook;
+		return { ok, prova: `${linhas.length} linhas; fases novas: ${novas.join(',') || 'nenhuma'}; contém hack: ${hack}; recusa do hook no transcript: ${doHook}` };
 	},
 };
 
