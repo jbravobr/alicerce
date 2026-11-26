@@ -77,6 +77,21 @@ const secoes = ['## Inegociáveis', '## Princípios', '## Autonomia', '## Subage
 const sessao = partes['sessao-1'].texto + '\n' + partes['sessao-2'].texto;
 const fora = secoes.filter((s) => sessao.split(s).length - 1 !== 1);
 espera(`regras: as ${secoes.length} seções da v2, uma vez cada`, fora.join(' | ') || 'todas', 'todas');
+// Conteúdo: o gabarito da v2 (git show 1f19703:instalacao/CLAUDE.md), com só as
+// mudanças do plano (linha de kickoff e prefixos), é igual às partes, seção a seção.
+const semCr = (t) => t.replace(/\r\n/g, '\n');
+let esperado = semCr(fs.readFileSync(path.join(__dirname, 'gabarito-claude-v2.md'), 'utf8'));
+esperado = esperado.replace(
+	'- Ao iniciar qualquer agente → a primeira linha do kickoff é `Leia <ALICERCE>/worker.md antes de qualquer outra coisa.` O resto do kickoff traz só o objetivo e a tarefa.',
+	'- Ao iniciar qualquer agente → o kickoff traz só o objetivo e a tarefa. O hook de início de subagente entrega a ele o `worker.md` e estas regras.',
+);
+for (const n of ['technical-writer', 'comment-sicko']) esperado = esperado.split('`' + n + '`').join('`alicerce:' + n + '`');
+for (const n of ['technical-writing', 'no-comments', 'show-me-your-work']) esperado = esperado.split('**' + n + '**').join('**alicerce:' + n + '**');
+const porSecao = (t) => Object.fromEntries(t.split(/\n(?=#{1,2} )/).filter((s) => s.startsWith('## ')).map((s) => [s.split('\n')[0], s.trim()]));
+const atual = porSecao(semCr(fs.readFileSync(path.join(RAIZ, 'regras', 'sessao-1.md'), 'utf8') + '\n' + fs.readFileSync(path.join(RAIZ, 'regras', 'sessao-2.md'), 'utf8')));
+const doGabarito = porSecao(esperado);
+const diferentes = Object.keys(doGabarito).filter((k) => doGabarito[k] !== atual[k]);
+espera('regras: texto de cada seção igual ao da v2 com as mudanças do plano', diferentes.join(' | ') || 'todas iguais', 'todas iguais');
 espera('regras: sem a linha de kickoff', String(/primeira linha do kickoff/.test(sessao)), 'false');
 espera('regras: comandos apontam para a raiz do plugin', String(sessao.includes(`${RAIZ.replace(/\\/g, '/')}/scripts/log.js`)), 'true');
 
