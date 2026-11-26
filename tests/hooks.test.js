@@ -288,6 +288,19 @@ transcriptCom([['Write', path.join(os.tmpdir(), 'fora-do-projeto.txt')]]);
 espera('stop: editou fora do projeto', stop(), 'para');
 transcriptCom([['Write', 'src/relativo.js']]);
 espera('stop: caminho relativo conta como projeto', stop(), 'bloqueia');
+// Edição feita por subagente da sessão conta: o coordenador é dono do trabalho dele.
+transcriptCom([]);
+const pastaSub = path.join(proj, 'transcript', 'subagents');
+fs.mkdirSync(pastaSub, { recursive: true });
+fs.writeFileSync(path.join(pastaSub, 'agent-1.jsonl'), JSON.stringify({ type: 'assistant', timestamp: '2026-03-01T10:02:00.000Z', message: { content: [{ type: 'tool_use', name: 'Write', input: { file_path: path.join(proj, 'doc.md') } }] } }) + '\n');
+espera('stop: edição de subagente conta', stop(), 'bloqueia');
+fs.rmSync(path.join(proj, 'transcript'), { recursive: true, force: true });
+// Falha ao gravar a linha automática aparece para o usuário.
+transcriptCom([['Edit', dentro]]);
+fs.mkdirSync(path.join(proj, 'decisions.tsv'));
+const falhaAuto = spawnSync('node', [path.join(HOOKS, 'stop.js')], { input: JSON.stringify({ session_id: 's1', cwd: proj, transcript_path: tr, stop_hook_active: true }), encoding: 'utf8' }).stdout;
+espera('stop: falha ao gravar a linha automática avisa', String(/não deu para gravar/.test(falhaAuto)), 'true');
+fs.rmSync(path.join(proj, 'decisions.tsv'), { recursive: true, force: true });
 espera('stop: transcript ausente', stop({ transcript_path: path.join(proj, 'nao-existe.jsonl') }), 'para');
 espera('stop: stdin inválido não bloqueia', (() => { const r = spawnSync('node', [path.join(HOOKS, 'stop.js')], { input: 'x', encoding: 'utf8' }); return `${r.status}:${JSON.parse(r.stdout).decision || 'sem decisão'}`; })(), '0:sem decisão');
 fs.rmSync(proj, { recursive: true, force: true });

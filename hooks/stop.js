@@ -60,8 +60,17 @@ try {
 	const inicio = Math.min(...entradas.map((e) => Date.parse(e.timestamp)).filter(Number.isFinite));
 	if (!Number.isFinite(inicio)) sai();
 
+	// O coordenador é dono do trabalho dos subagentes: as edições deles contam.
+	// Os transcripts ficam em <transcript sem .jsonl>/subagents/.
+	const pastaSub = path.join(evento.transcript_path.replace(/\.jsonl$/, ''), 'subagents');
+	let deSubagentes = [];
+	try {
+		deSubagentes = fs.readdirSync(pastaSub).filter((f) => f.endsWith('.jsonl')).flatMap((f) => linhasJson(path.join(pastaSub, f)));
+	} catch {
+		// Sessão sem subagentes.
+	}
 	const editados = new Set();
-	for (const e of entradas) {
+	for (const e of [...entradas, ...deSubagentes]) {
 		for (const b of Array.isArray(e.message?.content) ? e.message.content : []) {
 			const arquivo = String(b.input?.file_path || b.input?.notebook_path || '');
 			if (b.type === 'tool_use' && ['Edit', 'Write', 'NotebookEdit'].includes(b.name) && dentroDe(raiz, arquivo)) {
@@ -77,13 +86,17 @@ try {
 	if (evento.stop_hook_active) {
 		// O modelo não registrou: o hook deixa a trilha e uma pendência para a próxima sessão.
 		const lista = [...editados].slice(0, 5).join(', ') + (editados.size > 5 ? ` e mais ${editados.size - 5}` : '');
-		execFileSync(process.execPath, [script, log, 'registro-automático', 'sessão terminou sem registrar as próprias decisões', `editou ${lista}`, `sessão ${evento.session_id || 'desconhecida'}`, 'open'], { stdio: 'ignore', timeout: 20000 });
+		try {
+			execFileSync(process.execPath, [script, log, 'registro-automático', 'sessão terminou sem registrar as próprias decisões', `editou ${lista}`, `sessão ${evento.session_id || 'desconhecida'}`, 'open'], { stdio: 'pipe', timeout: 20000 });
+		} catch (erro) {
+			sai({ systemMessage: `alicerce: a sessão editou ${raiz} sem registrar decisões, e o hook não deu para gravar a linha open no ${log}: ${String(erro.stderr || erro.message).trim().split('\n')[0]}` });
+		}
 		sai({ systemMessage: `alicerce: a sessão editou ${raiz} sem registrar decisões. O hook gravou uma linha open no ${log}.` });
 	}
 	sai({
 		decision: 'block',
 		reason: `Esta sessão editou arquivos de ${raiz} e não gravou nenhuma linha no log de decisões. Registre as decisões e os checkpoints desta sessão antes de parar, com: ${comando}`,
 	});
-} catch {
-	sai();
+} catch (erro) {
+	sai({ systemMessage: `alicerce stop: o registro desta sessão não foi conferido (${erro.message})` });
 }

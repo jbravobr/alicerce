@@ -41,6 +41,9 @@ for (const [nome, args] of CASOS) {
 	const texto = fs.readFileSync(logJs, 'utf8');
 	espera(`${nome}: cabeçalho e uma linha`, texto.split('\n').filter(Boolean).length, 2);
 	espera(`${nome}: seis células`, texto.split('\n')[1].split('\t').length, 6);
+	// Gabarito: a saída do log.ps1 do commit a215139 para a mesma entrada, sem o carimbo.
+	const gabarito = fs.readFileSync(path.join(__dirname, 'gabarito-log-ps1', `${nome}.tsv`), 'utf8');
+	espera(`${nome}: mesmos bytes que o log.ps1 (gabarito)`, semTs(texto), gabarito);
 	if (temPs1) {
 		const logPs = path.join(pasta, `ps-${nome}`, 'decisions.tsv');
 		grava(PS1, logPs, args);
