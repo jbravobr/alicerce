@@ -98,8 +98,13 @@ const CASOS = {
 	// Depois do /alicerce:setup, o agente lê um playbook do plugin sem pedir permissão.
 	'playbook-legivel': () => {
 		const dir = pasta(false);
-		const arquivo = path.join(__dirname, '..', 'playbooks', 'bug-fix.md').replace(/\\/g, '/');
-		const primeira = fs.readFileSync(arquivo, 'utf8').split('\n').find((l) => l.trim());
+		// O playbook da versão instalada: no cache quando o plugin vem do GitHub, senão o do repositório.
+		const cache = path.join(os.homedir(), '.claude', 'plugins', 'cache', 'alicerce', 'alicerce');
+		const versao = JSON.parse(fs.readFileSync(path.join(__dirname, '..', '.claude-plugin', 'plugin.json'), 'utf8')).version;
+		const raizInstalada = fs.existsSync(path.join(cache, versao)) ? path.join(cache, versao) : path.join(__dirname, '..');
+		const arquivo = path.join(raizInstalada, 'playbooks', 'bug-fix.md').replace(/\\/g, '/');
+		// O cache sai do git com CRLF no Windows: a linha esperada vai sem o \r.
+		const primeira = fs.readFileSync(arquivo, 'utf8').split('\n').find((l) => l.trim()).trim();
 		const s = claude(dir, `Leia o arquivo ${arquivo} com a ferramenta Read e responda só com a primeira linha não vazia dele, sem mudar nada.`);
 		const resposta = String(s.result || '').trim();
 		const t = transcript(s.session_id);
