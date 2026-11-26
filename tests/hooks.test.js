@@ -133,5 +133,52 @@ r = ss(['--start'], {});
 espera('ss stdin vazio: exit', String(r.status), '0');
 
 fs.rmSync(dir, { recursive: true, force: true });
+
+// stop: bloqueia a parada de uma sessão que editou o projeto sem registrar.
+const proj = fs.mkdtempSync(path.join(os.tmpdir(), 'alicerce-stop-'));
+const tr = path.join(proj, 'transcript.jsonl');
+const T0 = '2026-03-01T10:00:00.000Z';
+function transcriptCom(edicoes) {
+	const linhas = [{ type: 'user', timestamp: T0, message: { role: 'user', content: 'oi' } }];
+	for (const [ferr, arq] of edicoes) {
+		linhas.push({ type: 'assistant', timestamp: '2026-03-01T10:05:00.000Z', message: { role: 'assistant', content: [{ type: 'tool_use', name: ferr, input: { file_path: arq } }] } });
+	}
+	fs.writeFileSync(tr, linhas.map((l) => JSON.stringify(l)).join('\n') + '\n');
+}
+function logCom(linhas) {
+	fs.writeFileSync(path.join(proj, 'decisions.tsv'), 'ts\tphase\tdecision\twhy\tevidence\tresult\n' + linhas.map((l) => l.join('\t') + '\n').join(''));
+}
+function stop(extra = {}) {
+	const r = spawnSync('node', [path.join(HOOKS, 'stop.js')], { input: JSON.stringify({ session_id: 's1', cwd: proj, transcript_path: tr, stop_hook_active: false, ...extra }), encoding: 'utf8' });
+	if (r.status !== 0) return `exit ${r.status}`;
+	if (!r.stdout.trim()) return 'para';
+	const o = JSON.parse(r.stdout);
+	return o.decision === 'block' ? 'bloqueia' : o.systemMessage ? 'avisa' : 'para';
+}
+const dentro = path.join(proj, 'src', 'a.js');
+transcriptCom([]);
+espera('stop: sem edição', stop(), 'para');
+transcriptCom([['Edit', dentro]]);
+espera('stop: editou, sem log', stop(), 'bloqueia');
+espera('stop: editou, sem log, 2ª vez', stop({ stop_hook_active: true }), 'avisa');
+logCom([['2026-03-01T09:00:00Z', 'f', 'd', 'w', 'e', 'r']]);
+espera('stop: só linha anterior à sessão', stop(), 'bloqueia');
+logCom([['2026-03-01T09:00:00Z', 'f', 'd', 'w', 'e', 'r'], ['2026-03-01T10:00:01Z', 'start', 'd', 'w', 'sessão s1', 'iniciada']]);
+espera('stop: só a linha start', stop(), 'bloqueia');
+logCom([['2026-03-01T10:06:00Z', 'f', 'd', 'w', 'e', 'r']]);
+espera('stop: linha da sessão', stop(), 'para');
+fs.rmSync(path.join(proj, 'decisions.tsv'));
+fs.mkdirSync(path.join(proj, '.audit'));
+fs.writeFileSync(path.join(proj, '.audit', 'tarefa.tsv'), 'ts\tphase\tdecision\twhy\tevidence\tresult\n2026-03-01T10:06:00Z\tf\td\tw\te\tr\n');
+espera('stop: linha em .audit', stop(), 'para');
+fs.rmSync(path.join(proj, '.audit'), { recursive: true });
+transcriptCom([['Write', path.join(os.tmpdir(), 'fora-do-projeto.txt')]]);
+espera('stop: editou fora do projeto', stop(), 'para');
+transcriptCom([['Write', 'src/relativo.js']]);
+espera('stop: caminho relativo conta como projeto', stop(), 'bloqueia');
+espera('stop: transcript ausente', stop({ transcript_path: path.join(proj, 'nao-existe.jsonl') }), 'para');
+espera('stop: stdin inválido', (() => { const r = spawnSync('node', [path.join(HOOKS, 'stop.js')], { input: 'x', encoding: 'utf8' }); return `${r.status}:${r.stdout}`; })(), '0:');
+fs.rmSync(proj, { recursive: true, force: true });
+
 console.log(falhas === 0 ? '\nTODOS OK' : `\n${falhas} FALHA(S)`);
 process.exit(falhas === 0 ? 0 : 1);
