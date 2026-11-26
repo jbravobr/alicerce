@@ -141,8 +141,13 @@ espera('ss --start: faixa de ts', String(cols[2].includes('2026-01-01T00:00:00Z'
 espera('ss --start: evidência com sessão', cols[4], 'sessão sess-3');
 espera('ss --start: avisa o modelo', String(r.out.includes('Não grave outra')), 'true');
 console.log(linhas[3]);
-r = ss(['--start'], {});
-espera('ss stdin vazio: exit', String(r.status), '0');
+// Sem session_id não há sessão a delimitar: nada é gravado, nem na pasta atual.
+const dirSemSessao = fs.mkdtempSync(path.join(os.tmpdir(), 'alicerce-ss-'));
+fs.writeFileSync(path.join(dirSemSessao, 'decisions.tsv'), 'ts\tphase\tdecision\twhy\tevidence\tresult\n2026-01-01T00:00:00Z\tf\td\tw\te\tr\n');
+const semSessao = spawnSync('node', [path.join(HOOKS, 'session-start.js'), '--start'], { input: '{}', encoding: 'utf8', cwd: dirSemSessao });
+espera('ss sem session_id: exit', String(semSessao.status), '0');
+espera('ss sem session_id: não grava', String(fs.readFileSync(path.join(dirSemSessao, 'decisions.tsv'), 'utf8').split('\n').filter(Boolean).length), '2');
+fs.rmSync(dirSemSessao, { recursive: true, force: true });
 
 fs.rmSync(dir, { recursive: true, force: true });
 
@@ -203,6 +208,23 @@ const preRuim = spawnSync('node', [path.join(HOOKS, 'guard.js')], { input: JSON.
 espera('int: guard restaura e relata com entrada ruim', String(le(logI).split('\n').filter(Boolean).length === 3 && /não deu para conferir/.test(preRuim)), 'true');
 const raizSemLog = fs.mkdtempSync(path.join(os.tmpdir(), 'alicerce-int-'));
 espera('int: sem log, nada', (() => { const r = spawnSync('node', [path.join(HOOKS, 'integrity.js')], { input: JSON.stringify({ tool_name: 'Bash', cwd: raizSemLog }), encoding: 'utf8' }); return `${r.status}:${r.stdout}`; })(), '0:');
+// Nome plantado na pasta de cópias não escreve fora do projeto.
+const fora = path.join(path.dirname(raizI), `alicerce-fora-${process.pid}.txt`);
+fs.writeFileSync(path.join(pastaDasCopias(raizI), encodeURIComponent(path.join('..', path.basename(fora)))), 'plantado');
+const saidaFora = spawnSync('node', [path.join(HOOKS, 'integrity.js')], { input: JSON.stringify({ tool_name: 'Bash', cwd: raizI }), encoding: 'utf8' }).stdout;
+espera('int: nome plantado não escreve fora', String(fs.existsSync(fora)), 'false');
+espera('int: nome plantado relatado', String(/nome fora do padrão/.test(saidaFora)), 'true');
+// Restauração que falha não deixa a cópia adotar o arquivo adulterado.
+fs.rmSync(pastaDasCopias(raizI), { recursive: true, force: true });
+fs.rmSync(path.join(raizI, '.audit'), { recursive: true, force: true });
+fs.writeFileSync(logI, BASE);
+pre('ls');
+fs.writeFileSync(logI, 'adulterado e somente leitura\n');
+fs.chmodSync(logI, 0o444);
+pre('ls');
+const copiaDepois = fs.readFileSync(path.join(pastaDasCopias(raizI), 'decisions.tsv'), 'utf8');
+fs.chmodSync(logI, 0o666);
+espera('int: restauração falhou, cópia antiga mantida', copiaDepois, BASE);
 fs.rmSync(pastaDasCopias(raizI), { recursive: true, force: true });
 fs.rmSync(raizI, { recursive: true, force: true });
 fs.rmSync(raizSemLog, { recursive: true, force: true });

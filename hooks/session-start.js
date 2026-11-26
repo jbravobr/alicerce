@@ -37,7 +37,8 @@ try {
 		const ultima = linhas[linhas.length - 1].split('\t')[0];
 		saida.push(`decisions.tsv: ${linhas.length} linhas, de ${primeira} a ${ultima}.`);
 
-		if (process.argv.includes('--start')) {
+		// Sem session_id não há execução a delimitar.
+		if (process.argv.includes('--start') && evento.session_id) {
 			execFileSync('pwsh', [
 				'-NoProfile', '-File', LOG_PS1, log, 'start',
 				`sessão nova; as linhas de ${primeira} a ${ultima} não são desta sessão`,

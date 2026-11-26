@@ -31,9 +31,13 @@ function pastaDasCopias(raiz) {
 	return path.join(os.tmpdir(), 'alicerce-copias', chave);
 }
 
+// O nome de uma cópia é o caminho do log relativo ao projeto, e só pode ser um log.
+const NOME_DE_LOG = /^(?:decisions\.tsv|\.audit[\\/][^\\/]+\.tsv)$/i;
+
 // Confere cada log contra a cópia e restaura o que deixou de começar com ela.
+// `falhou` lista os logs que estão diferentes da cópia e não voltaram a ela.
 function restauraViolados(raiz) {
-	const resultado = { restaurados: [], erros: [] };
+	const resultado = { restaurados: [], erros: [], falhou: new Set() };
 	const pasta = pastaDasCopias(raiz);
 	let nomes = [];
 	try {
@@ -42,8 +46,14 @@ function restauraViolados(raiz) {
 		return resultado;
 	}
 	for (const nome of nomes) {
+		let log = null;
 		try {
-			const log = path.join(raiz, decodeURIComponent(nome));
+			const relativo = decodeURIComponent(nome);
+			if (!NOME_DE_LOG.test(relativo)) {
+				resultado.erros.push(`${nome}: nome fora do padrão, ignorado`);
+				continue;
+			}
+			log = path.join(raiz, relativo);
 			const copia = fs.readFileSync(path.join(pasta, nome));
 			const atual = fs.existsSync(log) ? fs.readFileSync(log) : null;
 			if (atual && atual.length >= copia.length && atual.subarray(0, copia.length).equals(copia)) continue;
@@ -51,6 +61,7 @@ function restauraViolados(raiz) {
 			fs.writeFileSync(log, copia);
 			resultado.restaurados.push(log);
 		} catch (erro) {
+			if (log) resultado.falhou.add(path.resolve(log));
 			resultado.erros.push(`${nome}: ${erro.message}`);
 		}
 	}
@@ -70,6 +81,8 @@ function guardaCopias(raiz) {
 		return resultado;
 	}
 	for (const log of logsDe(raiz)) {
+		// Log que não voltou à cópia mantém a cópia antiga.
+		if (resultado.falhou.has(path.resolve(log))) continue;
 		try {
 			const nome = encodeURIComponent(path.relative(raiz, log));
 			fs.writeFileSync(path.join(pasta, nome), fs.readFileSync(log));
