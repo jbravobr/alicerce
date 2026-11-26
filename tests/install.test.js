@@ -111,6 +111,13 @@ espera('permissao: no cache vale para todas as versões', regraDeLeitura('C:\\Us
 espera('permissao: dentro da pasta pessoal usa ~', regraDeLeitura('C:\\Users\\x\\.claude\\alicerce', 'C:\\Users\\x'), 'Read(~/.claude/alicerce/**)');
 espera('permissao: fora da pasta pessoal usa o caminho', regraDeLeitura('D:\\repos\\alicerce', 'C:\\Users\\x'), 'Read(D:/repos/alicerce/**)');
 
+// Com CLAUDE_CONFIG_DIR, a configuração fica lá, não em ~/.claude.
+const config = fs.mkdtempSync(path.join(os.tmpdir(), 'alicerce-config-'));
+fs.writeFileSync(path.join(config, 'settings.json'), JSON.stringify({ permissions: { allow: [] } }));
+const comConfig = spawnSync('node', [INSTALL, '--permissao'], { encoding: 'utf8', env: { ...process.env, CLAUDE_CONFIG_DIR: config } });
+espera('CLAUDE_CONFIG_DIR: grava no settings de lá', `${comConfig.status}:${JSON.parse(fs.readFileSync(path.join(config, 'settings.json'), 'utf8')).permissions.allow.length}`, '0:1');
+fs.rmSync(config, { recursive: true, force: true });
+
 // Pasta pessoal sem nada do alicerce.
 h = casa();
 espera('vazia: check limpo', String(roda(h, '--check-plugin').status), '0');

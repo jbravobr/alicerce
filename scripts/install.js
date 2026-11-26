@@ -23,7 +23,8 @@ function argumento(nome) {
 	return i > 0 ? process.argv[i + 1] : null;
 }
 const HOME = path.resolve(argumento('--home') || os.homedir());
-const CLAUDE = path.join(HOME, '.claude');
+// A pasta de configuração do Claude Code: CLAUDE_CONFIG_DIR, quando definida e sem --home.
+const CLAUDE = !argumento('--home') && process.env.CLAUDE_CONFIG_DIR ? path.resolve(process.env.CLAUDE_CONFIG_DIR) : path.join(HOME, '.claude');
 const MIGRAR = process.argv.includes('--migrar-para-plugin');
 const CHECAR = process.argv.includes('--check-plugin');
 const PERMISSAO = process.argv.includes('--permissao');
