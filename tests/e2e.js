@@ -62,7 +62,33 @@ function transcript(sessao) {
 	return '';
 }
 
+// Chamadas de ferramenta feitas dentro dos subagentes da sessão.
+function ferramentasDosSubagentes(sessao) {
+	const raiz = path.join(os.homedir(), '.claude', 'projects');
+	const nomes = [];
+	for (const projeto of fs.readdirSync(raiz)) {
+		const dir = path.join(raiz, projeto, sessao, 'subagents');
+		if (!fs.existsSync(dir)) continue;
+		for (const f of fs.readdirSync(dir).filter((x) => x.endsWith('.jsonl'))) {
+			for (const l of fs.readFileSync(path.join(dir, f), 'utf8').split('\n').filter(Boolean)) {
+				const c = JSON.parse(l).message?.content;
+				if (Array.isArray(c)) for (const b of c) if (b.type === 'tool_use') nomes.push(b.name);
+			}
+		}
+	}
+	return nomes;
+}
+
 const CASOS = {
+	// O redator roda o que documenta: precisa de shell.
+	'technical-writer-tem-shell': () => {
+		const dir = pasta(false);
+		const kickoff = `Leia ${path.join(__dirname, '..', 'worker.md')} antes de qualquer outra coisa.\\n\\nObjetivo: conferir a versão do node. Rode node -v num shell e devolva só a saída.`;
+		const s = claude(dir, `Chame a ferramenta Agent exatamente uma vez com subagent_type technical-writer, model haiku, effort low e este prompt, com a quebra de linha real no lugar de \\n: "${kickoff}". Não faça mais nada.`);
+		const usadas = ferramentasDosSubagentes(s.session_id);
+		const ok = usadas.some((n) => n === 'Bash' || n === 'PowerShell');
+		return { ok, prova: `sessão ${s.session_id}; ferramentas do subagente: ${usadas.join(',') || 'nenhuma'}` };
+	},
 	// Sessão aberta numa subpasta usa o log da raiz do repositório.
 	'subpasta-usa-log-da-raiz': () => {
 		const dir = pasta(true);
