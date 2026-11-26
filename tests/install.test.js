@@ -1,4 +1,5 @@
-// Prova do instalador numa pasta pessoal falsa. Uso: node tests/install.test.js
+// Prova da migração da instalação por script (v2) para o plugin, numa pasta
+// pessoal falsa. Uso: node tests/install.test.js
 
 const fs = require('fs');
 const os = require('os');
@@ -6,7 +7,7 @@ const path = require('path');
 const { spawnSync } = require('child_process');
 
 const INSTALL = path.join(__dirname, '..', 'scripts', 'install.js');
-const RAIZ = path.resolve(__dirname, '..').replace(/\\/g, '/');
+const REPO = path.resolve(__dirname, '..');
 let falhas = 0;
 
 function espera(nome, obtido, esperado) {
@@ -15,91 +16,88 @@ function espera(nome, obtido, esperado) {
 	console.log(`${ok ? 'ok  ' : 'FALHA'} ${nome}: ${obtido}${ok ? '' : ` (esperado ${esperado})`}`);
 }
 
-function roda(home, ...args) {
+const roda = (home, ...args) => {
 	const r = spawnSync('node', [INSTALL, '--home', home, ...args], { encoding: 'utf8' });
 	return { status: r.status, saida: r.stdout + r.stderr };
-}
-
-const casa = () => fs.mkdtempSync(path.join(os.tmpdir(), 'alicerce-home-'));
-const le = (h, f) => fs.readFileSync(path.join(h, '.claude', f), 'utf8');
-const settings = (h) => JSON.parse(le(h, 'settings.json'));
+};
+const casa = () => {
+	const h = fs.mkdtempSync(path.join(os.tmpdir(), 'alicerce-home-'));
+	fs.mkdirSync(path.join(h, '.claude'));
+	return h;
+};
+const em = (h, f) => path.join(h, '.claude', f);
+const le = (h, f) => fs.readFileSync(em(h, f), 'utf8');
+const existe = (h, f) => fs.existsSync(em(h, f));
 const comandos = (s) => Object.values(s.hooks || {}).flat().flatMap((g) => g.hooks.map((x) => [x.command, ...(x.args || [])].join(' ')));
 
-// Instalação nova.
+// Uma instalação da v2: CLAUDE.md, skills, agentes e hooks no settings.json.
+function v2(h, { skillMexida = false } = {}) {
+	fs.writeFileSync(em(h, 'CLAUDE.md'), '# Alicerce de engenharia\n\nregras\n');
+	for (const s of ['technical-writing', 'no-comments', 'show-me-your-work']) {
+		fs.mkdirSync(em(h, path.join('skills', s)), { recursive: true });
+		fs.copyFileSync(path.join(REPO, 'skills', s, 'SKILL.md'), em(h, path.join('skills', s, 'SKILL.md')));
+	}
+	if (skillMexida) fs.appendFileSync(em(h, 'skills/no-comments/SKILL.md'), '\nmudança local\n');
+	fs.mkdirSync(em(h, 'agents'));
+	for (const a of ['technical-writer', 'comment-sicko']) fs.copyFileSync(path.join(REPO, 'agents', `${a}.md`), em(h, path.join('agents', `${a}.md`)));
+	fs.writeFileSync(em(h, 'agents/general-purpose.md'), '---\nname: general-purpose\n---\nmeu\n');
+	const hook = (arq) => ({ type: 'command', command: 'node', args: [`C:/Users/fulano/.claude/alicerce/hooks/${arq}`] });
+	fs.writeFileSync(em(h, 'settings.json'), JSON.stringify({
+		model: 'opus',
+		hooks: {
+			SessionStart: [{ matcher: 'startup|clear', hooks: [hook('session-start.js')] }],
+			PreToolUse: [
+				{ matcher: 'Edit|Write|Bash|PowerShell|Agent', hooks: [hook('guard.js')] },
+				{ matcher: 'Bash', hooks: [{ type: 'command', command: 'node', args: ['C:/x/meu-hook.js'] }] },
+			],
+			PostToolUse: [{ matcher: 'Bash|PowerShell', hooks: [hook('integrity.js')] }],
+			Stop: [{ hooks: [hook('stop.js')] }],
+		},
+		permissions: { allow: ['Bash(ls)', 'Read(~/.claude/alicerce/**)'], deny: ['Read(.env)'] },
+	}, null, 2));
+}
+
+// Migração de uma v2 completa.
 let h = casa();
-let r = roda(h);
-espera('nova: sai com 0', String(r.status), '0');
-const claude = le(h, 'CLAUDE.md');
-espera('nova: CLAUDE.md sem marcador', String(claude.includes('<ALICERCE>')), 'false');
-espera('nova: CLAUDE.md aponta para o repositório', String(claude.includes(`${RAIZ}/worker.md`)), 'true');
-espera('nova: três skills', String(['technical-writing', 'no-comments', 'show-me-your-work'].every((s) => fs.existsSync(path.join(h, '.claude', 'skills', s, 'SKILL.md')))), 'true');
-espera('nova: dois agentes', String(['comment-sicko.md', 'technical-writer.md'].every((a) => fs.existsSync(path.join(h, '.claude', 'agents', a)))), 'true');
-let s = settings(h);
-espera('nova: eventos de hook', Object.keys(s.hooks).sort().join(','), 'PostToolUse,PreToolUse,SessionStart,Stop');
-espera('nova: cinco handlers do repositório', String(comandos(s).filter((c) => c.includes(`${RAIZ}/hooks/`)).length), '5');
-espera('nova: permissão de leitura, repositório fora da pasta pessoal', JSON.stringify(s.permissions.allow), JSON.stringify([`Read(${RAIZ}/**)`]));
-espera('nova: --check igual', String(roda(h, '--check').status), '0');
-
-// Idempotência.
-const antes = le(h, 'settings.json');
-r = roda(h);
-espera('de novo: nada a mudar', r.saida.trim(), 'nada a mudar');
-espera('de novo: settings igual', String(le(h, 'settings.json') === antes), 'true');
-
-// Divergência.
-fs.appendFileSync(path.join(h, '.claude', 'skills', 'no-comments', 'SKILL.md'), '\nmudança local\n');
-r = roda(h, '--check');
-espera('drift: --check sai com 1', String(r.status), '1');
-espera('drift: nomeia o arquivo', String(r.saida.includes(path.join('skills', 'no-comments', 'SKILL.md'))), 'true');
-roda(h);
-espera('drift: instalar de novo corrige', String(roda(h, '--check').status), '0');
+v2(h);
+espera('check antes: acusa a v2', String(roda(h, '--check-plugin').status), '1');
+let r = roda(h, '--migrar-para-plugin');
+espera('migra: sai com 0', String(r.status), '0');
+let s = JSON.parse(le(h, 'settings.json'));
+espera('migra: nenhum hook do alicerce', String(comandos(s).some((c) => c.includes('/alicerce/hooks/'))), 'false');
+espera('migra: hook alheio mantido', String(comandos(s).includes('node C:/x/meu-hook.js')), 'true');
+espera('migra: eventos vazios saem', Object.keys(s.hooks).join(','), 'PreToolUse');
+espera('migra: model mantido', s.model, 'opus');
+espera('migra: regra de leitura do alicerce sai', JSON.stringify(s.permissions.allow), '["Bash(ls)"]');
+espera('migra: deny mantido', JSON.stringify(s.permissions.deny), '["Read(.env)"]');
+espera('migra: settings anterior guardado', String(existe(h, 'settings.json.antes-do-plugin')), 'true');
+espera('migra: CLAUDE.md do alicerce renomeado', `${existe(h, 'CLAUDE.md')}/${existe(h, 'CLAUDE.md.antes-do-plugin')}`, 'false/true');
+espera('migra: skills iguais apagadas', String(['technical-writing', 'no-comments', 'show-me-your-work'].some((x) => existe(h, path.join('skills', x)))), 'false');
+espera('migra: agentes iguais apagados', String(['technical-writer', 'comment-sicko'].some((x) => existe(h, path.join('agents', `${x}.md`)))), 'false');
+espera('migra: agente alheio mantido', String(existe(h, 'agents/general-purpose.md')), 'true');
+espera('check depois: limpo', String(roda(h, '--check-plugin').status), '0');
+r = roda(h, '--migrar-para-plugin');
+espera('migra de novo: nada a mudar', `${r.status}:${/nada a migrar/.test(r.saida)}`, '0:true');
 fs.rmSync(h, { recursive: true, force: true });
 
-// Settings que já existe: mantém o que não é do alicerce e troca a instalação antiga.
+// Skill mexida à mão e CLAUDE.md alheio ficam, com aviso.
 h = casa();
-fs.mkdirSync(path.join(h, '.claude'));
-fs.writeFileSync(path.join(h, '.claude', 'settings.json'), JSON.stringify({
-	model: 'opus',
-	hooks: {
-		PreToolUse: [
-			{ matcher: 'Bash', hooks: [{ type: 'command', command: 'node', args: ['C:/x/meu-hook.js'] }] },
-			{ matcher: 'Edit|Write|Bash|PowerShell', hooks: [{ type: 'command', command: 'node', args: ['C:/Users/fulano/.claude/alicerce/hooks/guard.js'] }] },
-		],
-		Notification: [{ hooks: [{ type: 'command', command: 'beep' }] }],
-	},
-	permissions: { deny: ['Read(.env)'], allow: ['Bash(ls)', 'Read(~/.claude/alicerce/**)', `Read(${RAIZ}/**)`] },
-}));
-roda(h);
-s = settings(h);
-espera('existente: model mantido', s.model, 'opus');
-espera('existente: hook alheio mantido', String(comandos(s).includes('node C:/x/meu-hook.js')), 'true');
-espera('existente: Notification mantido', String(comandos(s).includes('beep')), 'true');
-espera('existente: guard antigo removido', String(comandos(s).some((c) => c.includes('fulano'))), 'false');
-espera('existente: um guard só', String(comandos(s).filter((c) => c.endsWith('/hooks/guard.js')).length), '1');
-espera('existente: deny mantido', JSON.stringify(s.permissions.deny), '["Read(.env)"]');
-espera('existente: allow sem duplicar a regra do alicerce', JSON.stringify(s.permissions.allow), JSON.stringify(['Bash(ls)', `Read(${RAIZ}/**)`]));
-espera('existente: cópia do settings anterior', String(fs.existsSync(path.join(h, '.claude', 'settings.json.antes-do-alicerce'))), 'true');
+v2(h, { skillMexida: true });
+fs.writeFileSync(em(h, 'CLAUDE.md'), '# Minhas regras\n');
+r = roda(h, '--migrar-para-plugin');
+espera('mexida: sai com 0', String(r.status), '0');
+espera('mexida: skill diferente mantida', String(existe(h, 'skills/no-comments/SKILL.md')), 'true');
+espera('mexida: avisa a skill', String(/no-comments.*diferente/.test(r.saida)), 'true');
+espera('alheio: CLAUDE.md mantido', le(h, 'CLAUDE.md'), '# Minhas regras\n');
+r = roda(h, '--check-plugin');
+espera('mexida: check acusa a skill que sobrou', `${r.status}:${/no-comments/.test(r.saida)}`, '1:true');
 fs.rmSync(h, { recursive: true, force: true });
 
-// Repositório dentro da pasta pessoal: a regra de leitura usa ~/.
-const homeDoRepo = path.resolve(__dirname, '..', '..', '..');
-const relativo = path.relative(homeDoRepo, path.resolve(__dirname, '..')).replace(/\\/g, '/');
+// Pasta pessoal sem nada do alicerce.
 h = casa();
-fs.mkdirSync(path.join(h, '.claude'));
-spawnSync('node', [INSTALL, '--home', h, '--home-do-repo', homeDoRepo], { encoding: 'utf8' });
-espera('home: regra com ~/', JSON.stringify(settings(h).permissions.allow), JSON.stringify([`Read(~/${relativo}/**)`]));
-fs.rmSync(h, { recursive: true, force: true });
-
-// CLAUDE.md alheio: recusa sem --force.
-h = casa();
-fs.mkdirSync(path.join(h, '.claude'));
-fs.writeFileSync(path.join(h, '.claude', 'CLAUDE.md'), '# Minhas regras\n');
-r = roda(h);
-espera('alheio: sai com 2', String(r.status), '2');
-espera('alheio: CLAUDE.md intacto', le(h, 'CLAUDE.md'), '# Minhas regras\n');
-r = roda(h, '--force');
-espera('alheio --force: instala', String(le(h, 'CLAUDE.md').startsWith('# Alicerce de engenharia')), 'true');
-espera('alheio --force: guarda o anterior', le(h, 'CLAUDE.md.antes-do-alicerce'), '# Minhas regras\n');
+espera('vazia: check limpo', String(roda(h, '--check-plugin').status), '0');
+espera('vazia: migra sem erro', `${roda(h, '--migrar-para-plugin').status}`, '0');
+espera('sem modo: uso e saída 2', String(roda(h).status), '2');
 fs.rmSync(h, { recursive: true, force: true });
 
 console.log(falhas === 0 ? '\nTODOS OK' : `\n${falhas} FALHA(S)`);

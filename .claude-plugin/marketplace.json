@@ -1,0 +1,11 @@
+{
+  "name": "alicerce",
+  "owner": { "name": "jbravobr" },
+  "plugins": [
+    {
+      "name": "alicerce",
+      "source": "./",
+      "description": "Regras de engenharia, playbooks e guardrails para agentes de código."
+    }
+  ]
+}

@@ -1,0 +1,94 @@
+// Prova da estrutura do plugin. Uso: node tests/plugin.test.js
+
+const fs = require('fs');
+const path = require('path');
+const { spawnSync, execFileSync } = require('child_process');
+
+const RAIZ = path.resolve(__dirname, '..');
+let falhas = 0;
+function espera(nome, obtido, esperado) {
+	const ok = obtido === esperado;
+	if (!ok) falhas++;
+	console.log(`${ok ? 'ok  ' : 'FALHA'} ${nome}: ${obtido}${ok ? '' : ` (esperado ${esperado})`}`);
+}
+const json = (rel) => {
+	try {
+		return JSON.parse(fs.readFileSync(path.join(RAIZ, rel), 'utf8'));
+	} catch {
+		return null;
+	}
+};
+
+// Manifestos.
+const plugin = json('.claude-plugin/plugin.json');
+espera('plugin.json: nome', plugin?.name, 'alicerce');
+espera('plugin.json: versão semver', String(/^\d+\.\d+\.\d+$/.test(plugin?.version || '')), 'true');
+const mkt = json('.claude-plugin/marketplace.json');
+espera('marketplace.json: nome', mkt?.name, 'alicerce');
+espera('marketplace.json: plugin na raiz', JSON.stringify((mkt?.plugins || []).map((p) => [p.name, p.source])), JSON.stringify([['alicerce', './']]));
+
+// Hooks: todo arquivo citado existe, e os eventos são os do plano.
+const hooks = json('hooks/hooks.json')?.hooks || {};
+espera('hooks.json: eventos', Object.keys(hooks).sort().join(','), 'PostToolUse,PreToolUse,SessionStart,Stop,SubagentStart');
+const citados = Object.values(hooks).flat().flatMap((g) => (g.hooks || []).flatMap((h) => [h.command, ...(h.args || [])])).filter((s) => String(s).includes('${CLAUDE_PLUGIN_ROOT}'));
+const faltando = citados.filter((s) => !fs.existsSync(s.replace('${CLAUDE_PLUGIN_ROOT}', RAIZ)));
+espera('hooks.json: arquivos citados existem', `${citados.length - faltando.length}/${citados.length}${faltando.length ? ` faltam ${faltando}` : ''}`, `${citados.length}/${citados.length}`);
+espera('hooks.json: nenhum caminho absoluto fixo', String(JSON.stringify(hooks).includes(':/') || JSON.stringify(hooks).includes('/Users/')), 'false');
+
+// Regras: cada parte cabe no teto de 10.000 caracteres por saída de hook.
+const REGRAS = path.join(RAIZ, 'hooks', 'regras.js');
+function regras(parte, evento) {
+	const r = spawnSync('node', [REGRAS, parte], { input: JSON.stringify({ hook_event_name: evento, session_id: 's' }), encoding: 'utf8', env: { ...process.env, CLAUDE_PLUGIN_ROOT: RAIZ } });
+	if (r.status !== 0) return { texto: '', bruto: r.stderr };
+	if (evento === 'SubagentStart') {
+		try {
+			return { texto: JSON.parse(r.stdout).hookSpecificOutput.additionalContext, bruto: r.stdout };
+		} catch {
+			return { texto: '', bruto: r.stdout };
+		}
+	}
+	return { texto: r.stdout, bruto: r.stdout };
+}
+const partes = {
+	'sessao-1': regras('sessao-1', 'SessionStart'),
+	'sessao-2': regras('sessao-2', 'SessionStart'),
+	'subagente-1': regras('subagente-1', 'SubagentStart'),
+	'subagente-2': regras('subagente-2', 'SubagentStart'),
+};
+for (const [nome, { texto, bruto }] of Object.entries(partes)) {
+	espera(`regras ${nome}: tem texto`, String(texto.length > 500), 'true');
+	espera(`regras ${nome}: saída até 10.000`, String(bruto.length <= 10000), 'true');
+	espera(`regras ${nome}: sem marcador`, String(texto.includes('<ALICERCE>')), 'false');
+}
+espera('subagente-1 traz o worker.md', String(partes['subagente-1'].texto.includes('Você trabalha para o operador')), 'true');
+espera('SubagentStart com hookEventName', String(partes['subagente-1'].bruto.includes('"hookEventName":"SubagentStart"')), 'true');
+
+// Toda seção do CLAUDE.md da v2 aparece em exatamente uma parte de sessão.
+const v2 = execFileSync('git', ['-C', RAIZ, 'show', '1f19703:instalacao/CLAUDE.md'], { encoding: 'utf8' });
+const secoes = v2.match(/^## .+$/gm);
+const sessao = partes['sessao-1'].texto + '\n' + partes['sessao-2'].texto;
+const fora = secoes.filter((s) => sessao.split(s).length - 1 !== 1);
+espera(`regras: as ${secoes.length} seções da v2, uma vez cada`, fora.join(' | ') || 'todas', 'todas');
+espera('regras: sem a linha de kickoff', String(/primeira linha do kickoff/.test(sessao)), 'false');
+espera('regras: comandos apontam para a raiz do plugin', String(sessao.includes(`${RAIZ.replace(/\\/g, '/')}/scripts/log.js`)), 'true');
+
+// Agentes do plugin são citados com o prefixo do plugin.
+const textos = ['regras', 'skills', 'agents'].flatMap((d) => {
+	const lista = [];
+	(function anda(p) {
+		if (!fs.existsSync(p)) return;
+		for (const e of fs.readdirSync(p, { withFileTypes: true })) {
+			const f = path.join(p, e.name);
+			if (e.isDirectory()) anda(f);
+			else if (f.endsWith('.md')) lista.push(f);
+		}
+	})(path.join(RAIZ, d));
+	return lista;
+}).concat(path.join(RAIZ, 'worker.md'));
+const semPrefixo = textos.filter((f) => /(?<!alicerce:)`(technical-writer|comment-sicko)`/.test(fs.readFileSync(f, 'utf8')));
+espera('agentes citados com prefixo alicerce:', semPrefixo.map((f) => path.relative(RAIZ, f)).join(', ') || 'todos', 'todos');
+espera('skills na raiz do plugin', String(['technical-writing', 'no-comments', 'show-me-your-work'].every((s) => fs.existsSync(path.join(RAIZ, 'skills', s, 'SKILL.md')))), 'true');
+espera('agentes na raiz do plugin', String(['technical-writer', 'comment-sicko'].every((a) => fs.existsSync(path.join(RAIZ, 'agents', `${a}.md`)))), 'true');
+
+console.log(falhas === 0 ? '\nTODOS OK' : `\n${falhas} FALHA(S)`);
+process.exit(falhas === 0 ? 0 : 1);

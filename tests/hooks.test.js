@@ -103,24 +103,13 @@ espera('esc: rg --pre', guard(B('rg --pre "rm decisions.tsv" x')), 'deny');
 espera('esc: git --output=', guard(B('git diff --output=decisions.tsv')), 'deny');
 espera('git commit citando o log', guard(B('git commit -m "registra decisions.tsv"')), 'livre');
 
-// Chamada Agent: exige a linha do worker.md desta instalação, model e effort. Fork herda tudo.
-const WORKER = path.join(HOOKS, '..', 'worker.md');
-const KICK = `Leia ${WORKER} antes de qualquer outra coisa.\n\nObjetivo: y`;
-// O repositório pode estar numa pasta com qualquer nome, como kit/.
-const copiaKit = fs.mkdtempSync(path.join(os.tmpdir(), 'kit-'));
-fs.cpSync(path.join(HOOKS, '..', 'hooks'), path.join(copiaKit, 'hooks'), { recursive: true });
-const guardKit = (prompt) => {
-	const r = spawnSync('node', [path.join(copiaKit, 'hooks', 'guard.js')], { input: JSON.stringify(A({ prompt, model: 'opus', effort: 'high' })), encoding: 'utf8' });
-	return r.stdout ? JSON.parse(r.stdout).hookSpecificOutput?.permissionDecision || 'livre' : 'livre';
-};
+// Chamada Agent: exige model e effort da política. O worker.md chega pelo hook
+// SubagentStart, então o kickoff não precisa citá-lo. Fork herda tudo.
+const KICK = 'Objetivo: y';
 const A = (i) => ({ tool_name: 'Agent', tool_input: { description: 'd', subagent_type: 'general-purpose', ...i } });
 espera('agent completo', guard(A({ prompt: KICK, model: 'opus', effort: 'xhigh' })), 'livre');
-espera('agent kickoff com barra normal', guard(A({ prompt: `Leia ${WORKER.replace(/\\/g, '/')} antes de qualquer outra coisa.\nx`, model: 'opus', effort: 'high' })), 'livre');
-espera('agent kickoff de outra instalação', guard(A({ prompt: 'Leia C:\\x\\alicerce\\worker.md antes de qualquer outra coisa.\nx', model: 'opus', effort: 'high' })), 'deny');
-espera('kit: pasta com outro nome aceita o próprio worker.md', guardKit(`Leia ${path.join(copiaKit, 'worker.md')} antes de qualquer outra coisa.\nx`), 'livre');
-fs.rmSync(copiaKit, { recursive: true, force: true });
-espera('agent sem kickoff', guard(A({ prompt: 'Objetivo: y', model: 'opus', effort: 'xhigh' })), 'deny');
-espera('agent kickoff fora da 1ª linha', guard(A({ prompt: 'Objetivo: y\nLeia C:\\a\\alicerce\\worker.md antes', model: 'opus', effort: 'xhigh' })), 'deny');
+espera('agent sem a linha do worker.md passa', guard(A({ prompt: 'Objetivo: y', model: 'opus', effort: 'xhigh' })), 'livre');
+espera('agent com nome de plugin', guard(A({ subagent_type: 'alicerce:technical-writer', prompt: KICK, model: 'opus', effort: 'xhigh' })), 'livre');
 espera('agent sem model', guard(A({ prompt: KICK, effort: 'xhigh' })), 'deny');
 espera('agent sem effort', guard(A({ prompt: KICK, model: 'opus' })), 'deny');
 // Valores da política de subagentes do CLAUDE.md.
