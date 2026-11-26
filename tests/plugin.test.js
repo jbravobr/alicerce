@@ -2,7 +2,7 @@
 
 const fs = require('fs');
 const path = require('path');
-const { spawnSync, execFileSync } = require('child_process');
+const { spawnSync } = require('child_process');
 
 const RAIZ = path.resolve(__dirname, '..');
 let falhas = 0;
@@ -72,8 +72,8 @@ espera('subagente-2 traz o worker.md', String(partes['subagente-2'].texto.includ
 espera('SubagentStart com hookEventName', String(partes['subagente-1'].bruto.includes('"hookEventName":"SubagentStart"')), 'true');
 
 // Toda seção do CLAUDE.md da v2 aparece em exatamente uma parte de sessão.
-const v2 = execFileSync('git', ['-C', RAIZ, 'show', '1f19703:instalacao/CLAUDE.md'], { encoding: 'utf8' });
-const secoes = v2.match(/^## .+$/gm);
+// As seções de `git show 1f19703:instalacao/CLAUDE.md`, fixas para o teste não depender do histórico.
+const secoes = ['## Inegociáveis', '## Princípios', '## Autonomia', '## Subagentes', '## Resposta', '## Playbooks', '## Registro de decisões'];
 const sessao = partes['sessao-1'].texto + '\n' + partes['sessao-2'].texto;
 const fora = secoes.filter((s) => sessao.split(s).length - 1 !== 1);
 espera(`regras: as ${secoes.length} seções da v2, uma vez cada`, fora.join(' | ') || 'todas', 'todas');
