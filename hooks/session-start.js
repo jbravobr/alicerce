@@ -7,6 +7,7 @@
 const fs = require('fs');
 const path = require('path');
 const { execFileSync } = require('child_process');
+const { raizDoProjeto } = require('./logs');
 
 const LOG_PS1 = path.join(__dirname, '..', 'scripts', 'log.ps1');
 
@@ -18,11 +19,12 @@ try {
 		// Sem stdin legível, segue com os padrões.
 	}
 
-	const cwd = evento.cwd || process.cwd();
+	const cwd = raizDoProjeto(evento.cwd || process.cwd());
 	const sessao = evento.session_id || 'desconhecida';
 	const log = path.join(cwd, 'decisions.tsv');
 	const saida = [`alicerce: sessão ${sessao}`];
 	if (evento.transcript_path) saida.push(`transcript: ${evento.transcript_path}`);
+	saida.push(`log: ${log}`);
 
 	let linhas = [];
 	if (fs.existsSync(log)) {

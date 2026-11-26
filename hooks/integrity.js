@@ -4,7 +4,7 @@
 // Falha ao conferir um log aparece para o usuário. Sai sempre com código 0.
 
 const fs = require('fs');
-const { restauraViolados, aviso } = require('./logs');
+const { raizDoProjeto, restauraViolados, aviso } = require('./logs');
 
 let evento;
 try {
@@ -15,7 +15,7 @@ try {
 
 let saida = null;
 try {
-	const resultado = restauraViolados(evento.cwd || process.cwd());
+	const resultado = restauraViolados(raizDoProjeto(evento.cwd || process.cwd()));
 	const texto = aviso(resultado);
 	if (resultado.restaurados.length) {
 		saida = {

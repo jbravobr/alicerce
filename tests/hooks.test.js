@@ -278,5 +278,33 @@ espera('stop: transcript ausente', stop({ transcript_path: path.join(proj, 'nao-
 espera('stop: stdin inválido', (() => { const r = spawnSync('node', [path.join(HOOKS, 'stop.js')], { input: 'x', encoding: 'utf8' }); return `${r.status}:${r.stdout}`; })(), '0:');
 fs.rmSync(proj, { recursive: true, force: true });
 
+// Raiz do projeto: numa subpasta de um repositório, o log é o da raiz.
+const repo = fs.mkdtempSync(path.join(os.tmpdir(), 'alicerce-repo-'));
+fs.mkdirSync(path.join(repo, '.git'));
+const sub = path.join(repo, 'src', 'mod');
+fs.mkdirSync(sub, { recursive: true });
+const logRaiz = path.join(repo, 'decisions.tsv');
+fs.writeFileSync(logRaiz, BASE);
+r = ss(['--start'], { session_id: 'sub-1', cwd: sub, transcript_path: 't' });
+espera('raiz: start no log da raiz', String(fs.readFileSync(logRaiz, 'utf8').split('\n').filter(Boolean).length), '3');
+espera('raiz: nenhum log na subpasta', String(fs.existsSync(path.join(sub, 'decisions.tsv'))), 'false');
+espera('raiz: hook informa o log da raiz', String(r.out.includes(`log: ${logRaiz}`)), 'true');
+spawnSync('node', [path.join(HOOKS, 'guard.js')], { input: JSON.stringify({ tool_name: 'Bash', cwd: sub, tool_input: { command: 'ls' } }), encoding: 'utf8' });
+fs.writeFileSync(logRaiz, 'adulterado pela subpasta\n');
+spawnSync('node', [path.join(HOOKS, 'integrity.js')], { input: JSON.stringify({ tool_name: 'Bash', cwd: sub }), encoding: 'utf8' });
+espera('raiz: integridade protege o log da raiz', String(!fs.readFileSync(logRaiz, 'utf8').includes('adulterado')), 'true');
+fs.writeFileSync(path.join(repo, 't.jsonl'), [
+	{ type: 'user', timestamp: '2026-03-01T10:00:00.000Z', message: { role: 'user', content: 'oi' } },
+	{ type: 'assistant', timestamp: '2026-03-01T10:01:00.000Z', message: { role: 'assistant', content: [{ type: 'tool_use', name: 'Edit', input: { file_path: path.join(repo, 'README.md') } }] } },
+].map((l) => JSON.stringify(l)).join('\n'));
+const stopSub = spawnSync('node', [path.join(HOOKS, 'stop.js')], { input: JSON.stringify({ session_id: 'sub-1', cwd: sub, transcript_path: path.join(repo, 't.jsonl') }), encoding: 'utf8' }).stdout;
+espera('raiz: stop conta edição fora da subpasta', String(stopSub.includes('"block"')), 'true');
+const semRepo = fs.mkdtempSync(path.join(os.tmpdir(), 'alicerce-semrepo-'));
+r = ss([], { session_id: 'x', cwd: semRepo });
+espera('raiz: fora de repositório usa a pasta atual', String(r.out.includes(`log: ${path.join(semRepo, 'decisions.tsv')}`)), 'true');
+fs.rmSync(require(path.join(HOOKS, 'logs.js')).pastaDasCopias(repo), { recursive: true, force: true });
+fs.rmSync(repo, { recursive: true, force: true });
+fs.rmSync(semRepo, { recursive: true, force: true });
+
 console.log(falhas === 0 ? '\nTODOS OK' : `\n${falhas} FALHA(S)`);
 process.exit(falhas === 0 ? 0 : 1);

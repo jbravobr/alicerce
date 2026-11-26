@@ -7,7 +7,7 @@
 const fs = require('fs');
 const path = require('path');
 const { execFileSync } = require('child_process');
-const { logsDe } = require('./logs');
+const { raizDoProjeto, logsDe } = require('./logs');
 
 function sai(objeto) {
 	if (objeto) process.stdout.write(JSON.stringify(objeto));
@@ -54,7 +54,7 @@ try {
 }
 
 try {
-	const raiz = evento.cwd || process.cwd();
+	const raiz = raizDoProjeto(evento.cwd || process.cwd());
 	if (!evento.transcript_path || !fs.existsSync(evento.transcript_path)) sai();
 	const entradas = linhasJson(evento.transcript_path);
 	const inicio = Math.min(...entradas.map((e) => Date.parse(e.timestamp)).filter(Number.isFinite));

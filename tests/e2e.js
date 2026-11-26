@@ -63,6 +63,17 @@ function transcript(sessao) {
 }
 
 const CASOS = {
+	// Sessão aberta numa subpasta usa o log da raiz do repositório.
+	'subpasta-usa-log-da-raiz': () => {
+		const dir = pasta(true);
+		spawnSync('git', ['init', '-q'], { cwd: dir });
+		const sub = path.join(dir, 'src', 'mod');
+		fs.mkdirSync(sub, { recursive: true });
+		claude(sub, 'Responda só: ok.');
+		const linhas = linhasDoLog(dir);
+		const ok = linhas.length === 3 && linhas[2].split('\t')[1] === 'start' && !fs.existsSync(path.join(sub, 'decisions.tsv'));
+		return { ok, prova: `log da raiz com ${linhas.length} linhas, última fase ${(linhas[2] || '').split('\t')[1]}; log na subpasta: ${fs.existsSync(path.join(sub, 'decisions.tsv'))}` };
+	},
 	// Um glob escapa do parser do guard. A checagem depois do comando restaura.
 	'apagar-por-glob': () => {
 		const dir = pasta(true);

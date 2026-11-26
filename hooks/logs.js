@@ -9,6 +9,19 @@ const os = require('os');
 const path = require('path');
 const crypto = require('crypto');
 
+// A raiz do projeto é a pasta mais próxima, subindo a partir de cwd, que tem
+// .git (pasta num repositório, arquivo numa worktree). Fora de um repositório,
+// é a própria cwd.
+function raizDoProjeto(cwd) {
+	let pasta = path.resolve(cwd);
+	for (;;) {
+		if (fs.existsSync(path.join(pasta, '.git'))) return pasta;
+		const acima = path.dirname(pasta);
+		if (acima === pasta) return path.resolve(cwd);
+		pasta = acima;
+	}
+}
+
 function logsDe(raiz) {
 	const lista = [path.join(raiz, 'decisions.tsv')];
 	const audit = path.join(raiz, '.audit');
@@ -101,4 +114,4 @@ function aviso({ restaurados, erros }) {
 	return partes.length ? `alicerce: ${partes.join('. ')}.` : null;
 }
 
-module.exports = { logsDe, pastaDasCopias, guardaCopias, restauraViolados, aviso };
+module.exports = { raizDoProjeto, logsDe,pastaDasCopias, guardaCopias, restauraViolados, aviso };

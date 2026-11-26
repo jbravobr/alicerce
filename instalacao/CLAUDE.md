@@ -114,7 +114,7 @@ Case a tarefa com um playbook e abra os passos em `<ALICERCE>/playbooks/<arquivo
 
 ## Registro de decisões
 
-Registre em toda sessão de trabalho, não só nas longas. Mantenha um único log canônico: `decisions.tsv` no diretório de trabalho. Ele é o registro das sessões e substitui o diário de projeto. Com vários esforços ao mesmo tempo, use `.audit/<slug-da-tarefa>.tsv`. O log é versionado. No primeiro uso em um repositório, garanta estas duas linhas no `.gitattributes`, para que branches que acrescentam linhas se juntem sem conflito e o fim de linha fique em LF:
+Registre em toda sessão de trabalho, não só nas longas. Mantenha um único log canônico: `decisions.tsv` na raiz do repositório, ou no diretório de trabalho fora de um repositório. O hook de início de sessão informa o caminho. Ele é o registro das sessões e substitui o diário de projeto. Com vários esforços ao mesmo tempo, use `.audit/<slug-da-tarefa>.tsv`. O log é versionado. No primeiro uso em um repositório, garanta estas duas linhas no `.gitattributes`, para que branches que acrescentam linhas se juntem sem conflito e o fim de linha fique em LF:
 
 ```
 decisions.tsv text eol=lf merge=union
@@ -156,7 +156,9 @@ No `decisions.tsv`, o hook de início de sessão grava a linha `start` e avisa n
 
 ### Regras
 
-- Só acréscimo. Uma decisão errada recebe uma linha nova que a substitui. Nunca edite nem apague histórico. Um hook nega `Edit` e `Write` no log.
+- Só acréscimo. Uma decisão errada recebe uma linha nova que a substitui. Nunca edite nem apague histórico. Um hook nega `Edit`, `Write` e o comando de shell que cita o log sem ser leitura ou o script, e outro restaura o log que um comando alterou.
+- Chame o script com o caminho literal, sem variável. O hook nega outro caminho.
+- Uma sessão que editou o projeto não termina sem uma linha sua no log. O hook de parada devolve o turno uma vez; na segunda, grava ele mesmo uma linha `open`.
 - Prefira evidência produzida por scripts versionados a evidência feita à mão, de uso único.
 
 ### Fechamento

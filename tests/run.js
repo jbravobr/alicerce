@@ -1,0 +1,23 @@
+// Roda todas as suítes de unidade e imprime a contagem medida.
+// Uso: node tests/run.js        Sai com 1 se algum caso falhar.
+// Todo número de casos citado em commit ou no log sai desta saída.
+
+const path = require('path');
+const { spawnSync } = require('child_process');
+
+const SUITES = ['hooks.test.js', 'install.test.js', 'log.test.js'].filter((f) => require('fs').existsSync(path.join(__dirname, f)));
+let ok = 0;
+let falhas = 0;
+for (const suite of SUITES) {
+	const r = spawnSync('node', [path.join(__dirname, suite)], { encoding: 'utf8', cwd: require('os').tmpdir() });
+	const linhas = r.stdout.split('\n');
+	const nOk = linhas.filter((l) => l.startsWith('ok ')).length;
+	const nFalha = linhas.filter((l) => l.startsWith('FALHA')).length + (r.status !== 0 && !linhas.some((l) => l.startsWith('FALHA')) ? 1 : 0);
+	ok += nOk;
+	falhas += nFalha;
+	console.log(`${suite}: ${nOk} ok, ${nFalha} falha(s)`);
+	for (const l of linhas.filter((x) => x.startsWith('FALHA'))) console.log(`  ${l}`);
+	if (r.status !== 0 && nFalha === 1 && !linhas.some((l) => l.startsWith('FALHA'))) console.log(`  saiu com ${r.status}: ${r.stderr.split('\n')[0]}`);
+}
+console.log(`total: ${ok} ok, ${falhas} falha(s)`);
+process.exit(falhas ? 1 : 0);
