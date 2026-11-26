@@ -66,7 +66,8 @@ espera('sh: cp do log', guard(B('cp decisions.tsv /tmp/copia.tsv')), 'livre');
 espera('sh: git add', guard(B('git add decisions.tsv .gitattributes')), 'livre');
 espera('sh: git diff', guard(B('git diff -- decisions.tsv')), 'livre');
 espera('ps: Get-Content', guard(P('Get-Content decisions.tsv -Tail 1')), 'livre');
-espera('ps: script do log', guard(P(`pwsh -NoProfile -File ${path.join(HOOKS, '..', 'scripts', 'log.ps1')} decisions.tsv f d w e r`)), 'livre');
+espera('ps: script do log em node', guard(P(`node ${path.join(HOOKS, '..', 'scripts', 'log.js')} decisions.tsv f d w e r`)), 'livre');
+espera('ps: o antigo log.ps1 não é mais o script', guard(P(`pwsh -NoProfile -File ${path.join(HOOKS, '..', 'scripts', 'log.ps1')} decisions.tsv f d w e r`)), 'deny');
 espera('sh: script do log em node', guard(B(`node ${path.join(HOOKS, '..', 'scripts', 'log.js').replace(/\\/g, '/')} decisions.tsv f d w e r`)), 'livre');
 espera('sh: grep com > no texto', guard(B("grep -c '>' decisions.tsv")), 'livre');
 // Escapes apontados pela revisão de segurança: o guard nega o que não reconhece.
@@ -86,10 +87,11 @@ espera('ler: git log', guard(B('git log --oneline -- decisions.tsv')), 'livre');
 espera('ler: Select-String', guard(P('Select-String -Path decisions.tsv -Pattern open')), 'livre');
 espera('ler: Import-Csv', guard(P("Import-Csv decisions.tsv -Delimiter ([char]9) | Measure-Object")), 'livre');
 espera('ler: sem citar o log', guard(B('echo x >> outro.tsv')), 'livre');
-const SCRIPT_PS1 = path.join(HOOKS, '..', 'scripts', 'log.ps1');
-espera('script: pwsh -File literal', guard(P(`pwsh -NoProfile -File ${SCRIPT_PS1} C:\\r\\decisions.tsv f "d" "w" "e" r`)), 'livre');
-espera('script: outro log.ps1', guard(P('pwsh -NoProfile -File C:\\x\\scripts\\log.ps1 decisions.tsv f d w e r')), 'deny');
-espera('script: pwsh -Command antes do -File', guard(P(`pwsh -Command "rm decisions.tsv" -File ${SCRIPT_PS1} decisions.tsv f d w e r`)), 'deny');
+const SCRIPT_JS = path.join(HOOKS, '..', 'scripts', 'log.js');
+espera('script: node literal com aspas', guard(P(`node "${SCRIPT_JS}" C:\\r\\decisions.tsv f "d" "w" "e" r`)), 'livre');
+espera('script: node.exe literal', guard(B(`node.exe ${SCRIPT_JS.replace(/\\/g, '/')} decisions.tsv f d w e r`)), 'livre');
+espera('script: outro log.js', guard(B('node C:/x/scripts/log.js decisions.tsv f d w e r')), 'deny');
+espera('script: node -e antes do script', guard(B(`node -e "require('fs').rmSync('decisions.tsv')" ${SCRIPT_JS.replace(/\\/g, '/')} decisions.tsv f d w e r`)), 'deny');
 // Segunda revisão de segurança: substituição, escritores na lista de leitura e git --output=.
 espera('esc: $( ) dentro de leitura', guard(B('cat $(rm decisions.tsv)')), 'deny');
 espera('esc: crase dentro de leitura', guard(B('cat `rm decisions.tsv`')), 'deny');

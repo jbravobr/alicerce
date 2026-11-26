@@ -25,8 +25,8 @@ function decide(decisao, motivo) {
 	process.exit(0);
 }
 
-const SCRIPT = path.join(__dirname, '..', 'scripts', 'log.ps1');
-const SO_ACRESCIMO = `O log de decisões é só de acréscimo. Grave com: pwsh -NoProfile -File ${SCRIPT} <logfile> <phase> <decision> <why> <evidence> <result>, com o caminho literal. Para ler, use cat, head, tail, grep, wc, Get-Content ou Select-String. Uma decisão errada recebe uma linha nova que a substitui.`;
+const SCRIPT = path.join(__dirname, '..', 'scripts', 'log.js');
+const SO_ACRESCIMO = `O log de decisões é só de acréscimo. Grave com: node ${SCRIPT} <logfile> <phase> <decision> <why> <evidence> <result>, com o caminho literal. Para ler, use cat, head, tail, grep, wc, Get-Content ou Select-String. Uma decisão errada recebe uma linha nova que a substitui.`;
 
 // Um caminho de log: decisions.tsv ou .audit/<algo>.tsv, com barra de qualquer tipo.
 const NOME = String.raw`(?:decisions\.tsv|\.audit[\\/][^\\/\s"';|&()]+\.tsv)`;
@@ -40,8 +40,6 @@ const LEITURA = new Set(['cat', 'head', 'tail', 'grep', 'egrep', 'fgrep', 'wc', 
 const GIT_LEITURA = new Set(['add', 'commit', 'diff', 'log', 'show', 'status', 'blame', 'check-attr', 'ls-files']);
 // Substituição de comando e de processo: o que roda dentro não passa pelo parser.
 const SUBSTITUI = /\$\(|`|<\(|>\(|\$\{/;
-const SCRIPTS = new Set(['log.ps1', 'log.js'].map((f) => path.resolve(__dirname, '..', 'scripts', f).toLowerCase()));
-const FLAGS_PWSH = new Set(['-noprofile', '-nologo', '-noninteractive']);
 const COPIA = new Set(['cp', 'copy', 'copy-item', 'cpi']);
 
 // Divide o comando em segmentos e cada segmento em palavras, respeitando aspas.
@@ -82,16 +80,10 @@ function segmentos(comando) {
 	return lista;
 }
 
-// O script do log desta instalação, pelo caminho resolvido, e mais nada.
+// `node <o script do log desta instalação>`, pelo caminho resolvido, e mais nada.
 function chamaScriptDoLog(p) {
 	const programa = path.basename(p[0] || '').toLowerCase().replace(/\.exe$/, '');
-	const eh = (s) => Boolean(s) && SCRIPTS.has(path.resolve(s).toLowerCase());
-	if (programa === 'pwsh' || programa === 'powershell') {
-		const i = p.findIndex((x) => x.toLowerCase() === '-file');
-		return i > 0 && p.slice(1, i).every((x) => FLAGS_PWSH.has(x.toLowerCase())) && eh(p[i + 1]);
-	}
-	if (programa === 'node') return eh(p[1]);
-	return false;
+	return programa === 'node' && Boolean(p[1]) && path.resolve(p[1]).toLowerCase() === path.resolve(SCRIPT).toLowerCase();
 }
 
 function segmentoPermitido(s) {

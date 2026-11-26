@@ -1,6 +1,6 @@
 // Hook SessionStart. Informa ao modelo a sessão, o transcript e o estado do
 // decisions.tsv do diretório de trabalho. Com --start (sessão nova), grava a
-// linha `start` quando o log já tem linhas. Quem escreve a linha é o log.ps1,
+// linha `start` quando o log já tem linhas. Quem escreve a linha é o log.js,
 // para o formato ter uma única fonte.
 // Qualquer falha sai com código 0: o hook nunca derruba a sessão.
 
@@ -9,7 +9,7 @@ const path = require('path');
 const { execFileSync } = require('child_process');
 const { raizDoProjeto } = require('./logs');
 
-const LOG_PS1 = path.join(__dirname, '..', 'scripts', 'log.ps1');
+const LOG_JS = path.join(__dirname, '..', 'scripts', 'log.js');
 
 try {
 	let evento = {};
@@ -41,8 +41,8 @@ try {
 
 		// Sem session_id não há execução a delimitar.
 		if (process.argv.includes('--start') && evento.session_id) {
-			execFileSync('pwsh', [
-				'-NoProfile', '-File', LOG_PS1, log, 'start',
+			execFileSync(process.execPath, [
+				LOG_JS, log, 'start',
 				`sessão nova; as linhas de ${primeira} a ${ultima} não são desta sessão`,
 				'delimitar o que esta sessão escreveu',
 				`sessão ${sessao}`,

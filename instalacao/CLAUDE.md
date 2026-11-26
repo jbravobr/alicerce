@@ -135,7 +135,7 @@ Um arquivo TSV, uma linha por decisão. Cada célula fica em uma linha só. Evid
 ### Como gravar uma linha
 
 ```
-pwsh -NoProfile -File <ALICERCE>/scripts/log.ps1 <logfile> <phase> <decision> <why> <evidence> <result>
+node <ALICERCE>/scripts/log.js <logfile> <phase> <decision> <why> <evidence> <result>
 ```
 
 O script carimba `ts`, escreve o cabeçalho no primeiro uso, tira tabs e quebras de linha soltos, e prefixa com aspa simples a célula que começa com `=`, `+`, `-` ou `@`. Acrescentar a linha à mão também funciona, mas cuide desses mesmos bytes quando a célula vem de texto gerado ou de terceiros.

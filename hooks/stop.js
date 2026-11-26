@@ -71,13 +71,13 @@ try {
 	}
 	if (editados.size === 0 || registrouDesde(raiz, inicio)) sai();
 
-	const script = path.join(__dirname, '..', 'scripts', 'log.ps1');
+	const script = path.join(__dirname, '..', 'scripts', 'log.js');
 	const log = path.join(raiz, 'decisions.tsv');
-	const comando = `pwsh -NoProfile -File ${script} ${log} <phase> <decision> <why> <evidence> <result>`;
+	const comando = `node ${script} ${log} <phase> <decision> <why> <evidence> <result>`;
 	if (evento.stop_hook_active) {
 		// O modelo não registrou: o hook deixa a trilha e uma pendência para a próxima sessão.
 		const lista = [...editados].slice(0, 5).join(', ') + (editados.size > 5 ? ` e mais ${editados.size - 5}` : '');
-		execFileSync('pwsh', ['-NoProfile', '-File', script, log, 'registro-automático', 'sessão terminou sem registrar as próprias decisões', `editou ${lista}`, `sessão ${evento.session_id || 'desconhecida'}`, 'open'], { stdio: 'ignore', timeout: 20000 });
+		execFileSync(process.execPath, [script, log, 'registro-automático', 'sessão terminou sem registrar as próprias decisões', `editou ${lista}`, `sessão ${evento.session_id || 'desconhecida'}`, 'open'], { stdio: 'ignore', timeout: 20000 });
 		sai({ systemMessage: `alicerce: a sessão editou ${raiz} sem registrar decisões. O hook gravou uma linha open no ${log}.` });
 	}
 	sai({
