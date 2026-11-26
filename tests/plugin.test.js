@@ -60,7 +60,15 @@ for (const [nome, { texto, bruto }] of Object.entries(partes)) {
 	espera(`regras ${nome}: saída até 10.000`, String(bruto.length <= 10000), 'true');
 	espera(`regras ${nome}: sem marcador`, String(texto.includes('<ALICERCE>')), 'false');
 }
-espera('subagente-1 traz o worker.md', String(partes['subagente-1'].texto.includes('Você trabalha para o operador')), 'true');
+// A raiz do plugin entra no texto a cada <ALICERCE>; com uma raiz longa, como a do
+// cache numa pasta pessoal de nome comprido, cada parte ainda cabe no teto.
+const RAIZ_LONGA = 250;
+for (const [nome, { bruto }] of Object.entries(partes)) {
+	const vezes = bruto.split(RAIZ.replace(/\\/g, '/')).length - 1;
+	const comRaizLonga = bruto.length + vezes * (RAIZ_LONGA - RAIZ.length);
+	espera(`regras ${nome}: cabe no teto com raiz de ${RAIZ_LONGA} caracteres`, String(comRaizLonga <= 10000), 'true');
+}
+espera('subagente-2 traz o worker.md', String(partes['subagente-2'].texto.includes('Você trabalha para o operador')), 'true');
 espera('SubagentStart com hookEventName', String(partes['subagente-1'].bruto.includes('"hookEventName":"SubagentStart"')), 'true');
 
 // Toda seção do CLAUDE.md da v2 aparece em exatamente uma parte de sessão.
@@ -87,6 +95,9 @@ const textos = ['regras', 'skills', 'agents'].flatMap((d) => {
 }).concat(path.join(RAIZ, 'worker.md'));
 const semPrefixo = textos.filter((f) => /(?<!alicerce:)`(technical-writer|comment-sicko)`/.test(fs.readFileSync(f, 'utf8')));
 espera('agentes citados com prefixo alicerce:', semPrefixo.map((f) => path.relative(RAIZ, f)).join(', ') || 'todos', 'todos');
+// O plugin não tem CLAUDE.md: os textos apontam para as regras do alicerce.
+const citamClaudeMd = textos.filter((f) => /`CLAUDE\.md`/.test(fs.readFileSync(f, 'utf8')));
+espera('textos sem referência ao CLAUDE.md', citamClaudeMd.map((f) => path.relative(RAIZ, f)).join(', ') || 'nenhum', 'nenhum');
 espera('skills na raiz do plugin', String(['technical-writing', 'no-comments', 'show-me-your-work'].every((s) => fs.existsSync(path.join(RAIZ, 'skills', s, 'SKILL.md')))), 'true');
 espera('agentes na raiz do plugin', String(['technical-writer', 'comment-sicko'].every((a) => fs.existsSync(path.join(RAIZ, 'agents', `${a}.md`)))), 'true');
 

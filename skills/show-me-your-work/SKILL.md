@@ -5,7 +5,7 @@ description: "Fecha a trilha de decisões de um trabalho longo ou desassistido: 
 
 # Mostre o seu trabalho
 
-O formato do log, o que registrar, onde ele fica e a regra de só acrescentar estão na seção "Registro de decisões" do `CLAUDE.md`, que já está no contexto. Aquela seção é a dona do formato. Esta skill não repete as colunas. Ela cuida do fechamento: auditoria, revisão e leitura da trilha.
+O formato do log, o que registrar, onde ele fica e a regra de só acrescentar estão na seção "Registro de decisões" das regras do alicerce, que já está no contexto. Aquela seção é a dona do formato. Esta skill não repete as colunas. Ela cuida do fechamento: auditoria, revisão e leitura da trilha.
 
 ## Audite o log contra o transcript
 
@@ -23,7 +23,7 @@ Corrija o log, não a história. A auditoria nunca edita nem remove uma linha, n
 
 Antes de devolver, dispare um subagente em um modelo diferente do que fez o trabalho. Autorrevisão não substitui. Sessão em `opus` usa `sonnet`. Qualquer outra usa `opus`. O original pede o modelo de outro fornecedor. O Claude Code só oferece modelos Claude, então a garantia aqui é mais fraca, e a resposta diz isso.
 
-O subagente lê a trilha de auditoria e o transcript da execução, depois sinaliza aquilo em que o usuário deve prestar atenção. Não é refazer o trabalho. É uma varredura do que está abaixo do ideal ou é arriscado. Escolha o nível de raciocínio conforme a seção Subagentes do `CLAUDE.md`.
+O subagente lê a trilha de auditoria e o transcript da execução, depois sinaliza aquilo em que o usuário deve prestar atenção. Não é refazer o trabalho. É uma varredura do que está abaixo do ideal ou é arriscado. Escolha o nível de raciocínio conforme a seção Subagentes das regras do alicerce.
 
 - Decisões registradas com evidência fraca ou ausente.
 - Passos de verificação pulados ou alegados sem prova no transcript.

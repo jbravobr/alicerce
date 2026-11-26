@@ -111,13 +111,13 @@ function escreveNoLog(comando) {
 function checaAgente(entrada) {
 	if (entrada.subagent_type === 'fork') return;
 	const falta = [];
-	// A política de subagentes do CLAUDE.md: opus, fable ou sonnet, e nenhum papel acima de xhigh.
+	// A política de subagentes (regras/sessao-2.md): opus, fable ou sonnet, e nenhum papel acima de xhigh.
 	if (!entrada.model) falta.push('model');
 	else if (!MODELOS.has(String(entrada.model).toLowerCase())) falta.push(`model da política (${[...MODELOS].join(', ')}), não ${entrada.model}`);
 	if (!entrada.effort) falta.push('effort');
 	else if (!ESFORCOS.has(String(entrada.effort).toLowerCase())) falta.push(`effort até xhigh (${[...ESFORCOS].join(', ')}), não ${entrada.effort}`);
 	if (falta.length) {
-		decide('deny', `Chamada Agent fora da regra: falta ${falta.join(', ')}. Passe model e effort conforme a seção Subagentes do CLAUDE.md.`);
+		decide('deny', `Chamada Agent fora da regra: falta ${falta.join(', ')}. Passe model e effort conforme a seção Subagentes das regras do alicerce.`);
 	}
 }
 

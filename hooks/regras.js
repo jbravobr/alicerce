@@ -13,8 +13,8 @@ const RAIZ = path.resolve(__dirname, '..');
 const PARTES = {
 	'sessao-1': ['regras/sessao-1.md'],
 	'sessao-2': ['regras/sessao-2.md'],
-	'subagente-1': ['worker.md', 'regras/sessao-1.md'],
-	'subagente-2': ['regras/sessao-2.md'],
+	'subagente-1': ['regras/sessao-1.md'],
+	'subagente-2': ['worker.md', 'regras/sessao-2.md'],
 };
 
 const parte = process.argv[2];
