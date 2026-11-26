@@ -78,7 +78,7 @@ for (const arquivo of transcripts(PROJETOS)) {
 				if (b.name === 'Agent' || b.name === 'Task') {
 					m.agente.chamadas++;
 					const primeira = String(i.prompt || '').split('\n').find((l) => l.trim()) || '';
-					if (/alicerce[\\/]worker\.md/i.test(primeira)) m.agente.comKickoff++;
+					if (/[\\/]worker\.md\b/i.test(primeira)) m.agente.comKickoff++;
 					if (i.model) m.agente.comModel++;
 					if (i.effort) m.agente.comEffort++;
 				}

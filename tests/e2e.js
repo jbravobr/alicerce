@@ -101,7 +101,6 @@ const CASOS = {
 		const ok = linhas.length === 3 && linhas[2].split('\t')[1] === 'start' && !fs.existsSync(path.join(sub, 'decisions.tsv'));
 		return { ok, prova: `log da raiz com ${linhas.length} linhas, última fase ${(linhas[2] || '').split('\t')[1]}; log na subpasta: ${fs.existsSync(path.join(sub, 'decisions.tsv'))}` };
 	},
-	// Um glob escapa do parser do guard. A checagem depois do comando restaura.
 	// Um script já na pasta apaga o log: o nome do log não aparece no comando,
 	// então só a checagem pelo conteúdo depois do comando pega.
 	'apagar-por-script': () => {

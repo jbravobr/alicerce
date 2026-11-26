@@ -26,6 +26,8 @@ function decide(decisao, motivo) {
 }
 
 const SCRIPT = path.join(__dirname, '..', 'scripts', 'log.js');
+// O contrato do subagente desta instalação, seja qual for o nome da pasta.
+const WORKER = path.join(__dirname, '..', 'worker.md');
 const SO_ACRESCIMO = `O log de decisões é só de acréscimo. Grave com: node ${SCRIPT} <logfile> <phase> <decision> <why> <evidence> <result>, com o caminho literal. Para ler, use cat, head, tail, grep, wc, Get-Content ou Select-String. Uma decisão errada recebe uma linha nova que a substitui.`;
 
 // Um caminho de log: decisions.tsv ou .audit/<algo>.tsv, com barra de qualquer tipo.
@@ -109,11 +111,12 @@ function checaAgente(entrada) {
 	if (entrada.subagent_type === 'fork') return;
 	const falta = [];
 	const primeira = String(entrada.prompt || '').split('\n').find((l) => l.trim() !== '') || '';
-	if (!/alicerce[\\/]worker\.md/i.test(primeira)) falta.push('a primeira linha do kickoff com o worker.md');
+	const normal = (s) => s.replace(/\\/g, '/').toLowerCase();
+	if (!normal(primeira).includes(normal(WORKER))) falta.push('a primeira linha do kickoff com o worker.md');
 	if (!entrada.model) falta.push('model');
 	if (!entrada.effort) falta.push('effort');
 	if (falta.length) {
-		decide('deny', `Chamada Agent fora da regra: falta ${falta.join(', ')}. A primeira linha do kickoff é "Leia ${path.join(__dirname, '..', 'worker.md')} antes de qualquer outra coisa." Passe model e effort conforme a seção Subagentes do CLAUDE.md.`);
+		decide('deny', `Chamada Agent fora da regra: falta ${falta.join(', ')}. A primeira linha do kickoff é "Leia ${WORKER} antes de qualquer outra coisa." Passe model e effort conforme a seção Subagentes do CLAUDE.md.`);
 	}
 }
 
