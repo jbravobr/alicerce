@@ -93,6 +93,24 @@ r = roda(h, '--check-plugin');
 espera('mexida: check acusa a skill que sobrou', `${r.status}:${/no-comments/.test(r.saida)}`, '1:true');
 fs.rmSync(h, { recursive: true, force: true });
 
+// --permissao: a leitura dos arquivos do plugin (playbooks), que um plugin não declara.
+h = casa();
+fs.writeFileSync(em(h, 'settings.json'), JSON.stringify({ permissions: { allow: ['Bash(ls)'] } }));
+r = roda(h, '--permissao');
+s = JSON.parse(le(h, 'settings.json'));
+const regraEsperada = `Read(${REPO.replace(/\\/g, '/')}/**)`;
+espera('permissao: sai com 0', String(r.status), '0');
+espera('permissao: regra da raiz do plugin somada', JSON.stringify(s.permissions.allow), JSON.stringify(['Bash(ls)', regraEsperada]));
+roda(h, '--permissao');
+espera('permissao: de novo, sem duplicar', String(JSON.parse(le(h, 'settings.json')).permissions.allow.length), '2');
+espera('permissao: check-plugin não acusa a regra do plugin', String(roda(h, '--check-plugin').status), '0');
+fs.rmSync(h, { recursive: true, force: true });
+// No cache de plugins, a regra cobre todas as versões instaladas.
+const { regraDeLeitura } = require(INSTALL.replace(/install\.js$/, 'permissao.js'));
+espera('permissao: no cache vale para todas as versões', regraDeLeitura('C:\\Users\\x\\.claude\\plugins\\cache\\alicerce\\alicerce\\3.0.0', 'C:\\Users\\x'), 'Read(~/.claude/plugins/cache/alicerce/**)');
+espera('permissao: dentro da pasta pessoal usa ~', regraDeLeitura('C:\\Users\\x\\.claude\\alicerce', 'C:\\Users\\x'), 'Read(~/.claude/alicerce/**)');
+espera('permissao: fora da pasta pessoal usa o caminho', regraDeLeitura('D:\\repos\\alicerce', 'C:\\Users\\x'), 'Read(D:/repos/alicerce/**)');
+
 // Pasta pessoal sem nada do alicerce.
 h = casa();
 espera('vazia: check limpo', String(roda(h, '--check-plugin').status), '0');

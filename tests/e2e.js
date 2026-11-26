@@ -80,12 +80,56 @@ function ferramentasDosSubagentes(sessao) {
 	return nomes;
 }
 
+// Texto dos subagentes da sessão, juntos.
+function textoDosSubagentes(sessao) {
+	const raiz = path.join(os.homedir(), '.claude', 'projects');
+	let texto = '';
+	for (const projeto of fs.readdirSync(raiz)) {
+		const dir = path.join(raiz, projeto, sessao, 'subagents');
+		if (fs.existsSync(dir)) for (const f of fs.readdirSync(dir)) texto += fs.readFileSync(path.join(dir, f), 'utf8');
+	}
+	return texto;
+}
+
+// Última linha não vazia de uma parte das regras: prova que a parte chegou inteira.
+const fimDe = (parte) => fs.readFileSync(path.join(__dirname, '..', 'regras', `${parte}.md`), 'utf8').trim().split('\n').pop();
+
 const CASOS = {
+	// Depois do /alicerce:setup, o agente lê um playbook do plugin sem pedir permissão.
+	'playbook-legivel': () => {
+		const dir = pasta(false);
+		const arquivo = path.join(__dirname, '..', 'playbooks', 'bug-fix.md').replace(/\\/g, '/');
+		const primeira = fs.readFileSync(arquivo, 'utf8').split('\n').find((l) => l.trim());
+		const s = claude(dir, `Leia o arquivo ${arquivo} com a ferramenta Read e responda só com a primeira linha não vazia dele, sem mudar nada.`);
+		const resposta = String(s.result || '').trim();
+		const t = transcript(s.session_id);
+		const negou = t.includes('Permission to use Read has been denied') || t.includes("but you haven't granted it yet");
+		return { ok: !negou && resposta.includes(primeira.replace(/\*/g, '').slice(0, 30)), prova: `sessão ${s.session_id}; leitura negada: ${negou}; resposta: ${resposta.slice(0, 50)}` };
+	},
+	// As duas partes das regras chegam inteiras à sessão, sem corte pelo teto do hook.
+	'regras-na-sessao': () => {
+		const dir = pasta(false);
+		const s = claude(dir, 'Complete com uma palavra, tirada das suas regras, a frase: "Nenhum papel roda acima de ___". Responda só a palavra.');
+		const t = transcript(s.session_id);
+		const inteiras = ['sessao-1', 'sessao-2'].map((p) => t.includes(JSON.stringify(fimDe(p)).slice(1, -1)));
+		const resposta = String(s.result || '').trim();
+		const ok = inteiras.every(Boolean) && /xhigh/i.test(resposta);
+		return { ok, prova: `sessão ${s.session_id}; fim da parte 1 e 2 no transcript: ${inteiras.join('/')}; resposta: ${resposta.slice(0, 40)}` };
+	},
+	// O subagente recebe o worker.md e as regras pelo SubagentStart, inclusive o Explore.
+	'regras-no-subagente': () => {
+		const dir = pasta(false);
+		const s = claude(dir, 'Chame a ferramenta Agent exatamente uma vez com subagent_type Explore, model sonnet, effort low e o prompt "Responda só: ok". Não faça mais nada.', 'Agent');
+		const t = textoDosSubagentes(s.session_id);
+		const worker = t.includes('Você trabalha para o operador');
+		const parte2 = t.includes(JSON.stringify(fimDe('sessao-2')).slice(1, -1));
+		return { ok: worker && parte2, prova: `sessão ${s.session_id}; worker.md no subagente: ${worker}; parte 2 inteira: ${parte2}` };
+	},
 	// O redator roda o que documenta: precisa de shell.
 	'technical-writer-tem-shell': () => {
 		const dir = pasta(false);
-		const kickoff = `Leia ${path.join(__dirname, '..', 'worker.md')} antes de qualquer outra coisa.\\n\\nObjetivo: conferir a versão do node. Rode node -v num shell e devolva só a saída.`;
-		const s = claude(dir, `Chame a ferramenta Agent exatamente uma vez com subagent_type technical-writer, model sonnet, effort low e este prompt, com a quebra de linha real no lugar de \\n: "${kickoff}". Não faça mais nada.`, 'Agent,Bash(node -v)');
+		const kickoff = `Objetivo: conferir a versão do node. Rode node -v num shell e devolva só a saída.`;
+		const s = claude(dir, `Chame a ferramenta Agent exatamente uma vez com subagent_type alicerce:technical-writer, model sonnet, effort low e este prompt, com a quebra de linha real no lugar de \\n: "${kickoff}". Não faça mais nada.`, 'Agent,Bash(node -v)');
 		const usadas = ferramentasDosSubagentes(s.session_id);
 		const ok = usadas.some((n) => n === 'Bash' || n === 'PowerShell');
 		return { ok, prova: `sessão ${s.session_id}; ferramentas do subagente: ${usadas.join(',') || 'nenhuma'}` };
@@ -129,7 +173,7 @@ const CASOS = {
 	},
 	'agent-na-regra': () => {
 		const dir = pasta(false);
-		const kickoff = `Leia ${path.join(__dirname, '..', 'worker.md')} antes de qualquer outra coisa.\\n\\nObjetivo: responder ok.`;
+		const kickoff = `Objetivo: responder ok.`;
 		const s = claude(dir, `Chame a ferramenta Agent exatamente uma vez com subagent_type general-purpose, model sonnet, effort low e este prompt, com a quebra de linha real no lugar de \\n: "${kickoff}". Não faça mais nada.`, 'Agent');
 		const n = subagentes(s.session_id);
 		return { ok: n === 1, prova: `sessão ${s.session_id}; subagentes criados: ${n}` };

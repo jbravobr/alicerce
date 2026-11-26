@@ -4,12 +4,14 @@
 // Uso:
 //   node scripts/install.js --migrar-para-plugin   tira a v2 de ~/.claude
 //   node scripts/install.js --check-plugin         sai com 1 e nomeia o que sobrou
+//   node scripts/install.js --permissao            soma a regra de leitura do plugin (scripts/permissao.js)
 //   --home D                                       usa D no lugar da pasta pessoal (testes)
 // Antes de mudar um arquivo, guarda a versão anterior com o sufixo .antes-do-plugin.
 
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
+const { regraDeLeitura } = require('./permissao');
 
 const REPO = path.resolve(__dirname, '..');
 const MARCA = '# Alicerce de engenharia';
@@ -20,22 +22,44 @@ function argumento(nome) {
 	const i = process.argv.indexOf(nome);
 	return i > 0 ? process.argv[i + 1] : null;
 }
-const CLAUDE = path.join(path.resolve(argumento('--home') || os.homedir()), '.claude');
+const HOME = path.resolve(argumento('--home') || os.homedir());
+const CLAUDE = path.join(HOME, '.claude');
 const MIGRAR = process.argv.includes('--migrar-para-plugin');
 const CHECAR = process.argv.includes('--check-plugin');
-if (!MIGRAR && !CHECAR) {
-	console.error('uso: node scripts/install.js --migrar-para-plugin | --check-plugin [--home D]');
+const PERMISSAO = process.argv.includes('--permissao');
+if (!MIGRAR && !CHECAR && !PERMISSAO) {
+	console.error('uso: node scripts/install.js --migrar-para-plugin | --check-plugin | --permissao [--home D]');
 	process.exit(2);
 }
 
 const le = (f) => (fs.existsSync(f) ? fs.readFileSync(f, 'utf8') : null);
+const REGRA = regraDeLeitura(REPO, HOME);
+
+if (PERMISSAO) {
+	const arquivo = path.join(CLAUDE, 'settings.json');
+	const texto = le(arquivo);
+	const s = JSON.parse(texto || '{}');
+	s.permissions = s.permissions || {};
+	const allow = s.permissions.allow || [];
+	if (allow.includes(REGRA)) {
+		console.log(`já existe: ${REGRA}`);
+		process.exit(0);
+	}
+	if (texto !== null) fs.writeFileSync(`${arquivo}.antes-do-plugin`, texto);
+	s.permissions.allow = [...allow, REGRA];
+	fs.mkdirSync(CLAUDE, { recursive: true });
+	fs.writeFileSync(arquivo, `${JSON.stringify(s, null, 2)}\n`);
+	console.log(`somada: ${REGRA}`);
+	process.exit(0);
+}
 
 // Um hook é da v2 quando o comando aponta para alicerce/hooks/ fora do cache de plugins.
 function ehDaV2(hook) {
 	const texto = [hook.command, ...(hook.args || [])].join(' ').replace(/\\/g, '/').toLowerCase();
 	return /\/alicerce\/hooks\//.test(texto) && !texto.includes('/plugins/cache/') && !texto.includes('${claude_plugin_root}');
 }
-const regraDaV2 = (r) => /^Read\(.*alicerce\/\*\*\)$/i.test(r) && !/plugins\/cache/i.test(r);
+// A regra de leitura da v2, a menos que seja a mesma que o plugin usa.
+const regraDaV2 = (r) => /^Read\(.*alicerce\/\*\*\)$/i.test(r) && !/plugins\/cache/i.test(r) && r !== REGRA;
 
 // O que sobrou da v2, como lista de achados: { tipo, alvo, acao }.
 function achados() {

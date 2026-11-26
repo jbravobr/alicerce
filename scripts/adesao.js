@@ -23,6 +23,12 @@ function bloqueioDeHook(e, evento, frase) {
 	const a = e.attachment;
 	return e.type === 'attachment' && a?.type === 'hook_blocking_error' && a.hookEvent === evento && String(a.blockingError?.blockingError || '').includes(frase);
 }
+// Como o harness grava, no transcript do subagente, o texto do hook SubagentStart:
+// um attachment hook_additional_context com uma lista de textos.
+function regrasInjetadas(e) {
+	const a = e.attachment;
+	return e.type === 'attachment' && a?.type === 'hook_additional_context' && a.hookEvent === 'SubagentStart' && [].concat(a.content || []).join('\n').includes('Você trabalha para o operador');
+}
 // Projetos criados por tests/e2e.js, que violam as regras de propósito.
 const DE_TESTE = /alicerce-e2e-/;
 const SCRIPT_DO_LOG = /[\\/]scripts[\\/]log\.(?:js|ps1)\b/;
@@ -46,7 +52,8 @@ function blocos(entrada) {
 
 const m = {
 	sessoes: 0,
-	agente: { chamadas: 0, comKickoff: 0, comModel: 0, comEffort: 0, negadas: 0 },
+	agente: { chamadas: 0, comModel: 0, comEffort: 0, negadas: 0 },
+	subagentes: { total: 0, comRegras: 0 },
 	sessoesQueEditaram: 0,
 	sessoesQueEditaramComLinha: 0,
 	escritasNegadas: 0,
@@ -60,6 +67,7 @@ for (const arquivo of transcripts(PROJETOS)) {
 	let editou = false;
 	let gravou = false;
 	let contou = false;
+	let recebeuRegras = false;
 	for (const linha of fs.readFileSync(arquivo, 'utf8').split('\n')) {
 		if (!linha) continue;
 		let e;
@@ -72,13 +80,12 @@ for (const arquivo of transcripts(PROJETOS)) {
 		contou = true;
 		if (bloqueioDeHook(e, 'Stop', 'não gravou nenhuma linha no log de decisões')) m.paradasDevolvidas++;
 		if (bloqueioDeHook(e, 'PostToolUse', 'O hook restaurou')) m.logsRestaurados++;
+		if (regrasInjetadas(e)) recebeuRegras = true;
 		for (const b of blocos(e)) {
 			if (b.type === 'tool_use') {
 				const i = b.input || {};
 				if (b.name === 'Agent' || b.name === 'Task') {
 					m.agente.chamadas++;
-					const primeira = String(i.prompt || '').split('\n').find((l) => l.trim()) || '';
-					if (/[\\/]worker\.md\b/i.test(primeira)) m.agente.comKickoff++;
 					if (i.model) m.agente.comModel++;
 					if (i.effort) m.agente.comEffort++;
 				}
@@ -92,6 +99,10 @@ for (const arquivo of transcripts(PROJETOS)) {
 				if (negou && negou[1].startsWith('O log')) m.escritasNegadas++;
 			}
 		}
+	}
+	if (contou && deSubagente) {
+		m.subagentes.total++;
+		if (recebeuRegras) m.subagentes.comRegras++;
 	}
 	// A regra de registro vale para a sessão principal; o subagente responde a ela.
 	if (!contou || deSubagente) continue;
@@ -108,7 +119,8 @@ if (process.argv.includes('--json')) {
 	const pct = (a, b) => (b ? `${Math.round((100 * a) / b)}%` : 'n/a');
 	const a = m.agente;
 	console.log(`transcripts com atividade: ${m.sessoes}`);
-	console.log(`chamadas Agent: ${a.chamadas}; com kickoff ${a.comKickoff} (${pct(a.comKickoff, a.chamadas)}), com model ${a.comModel} (${pct(a.comModel, a.chamadas)}), com effort ${a.comEffort} (${pct(a.comEffort, a.chamadas)}); negadas pelo hook ${a.negadas}`);
+	console.log(`subagentes: ${m.subagentes.total}; com as regras ${m.subagentes.comRegras} de ${m.subagentes.total} (${pct(m.subagentes.comRegras, m.subagentes.total)})`);
+	console.log(`chamadas Agent: ${a.chamadas}; com model ${a.comModel} (${pct(a.comModel, a.chamadas)}), com effort ${a.comEffort} (${pct(a.comEffort, a.chamadas)}); negadas pelo hook ${a.negadas}`);
 	console.log(`transcripts que editaram: ${m.sessoesQueEditaram}; com chamada ao script do log ${m.sessoesQueEditaramComLinha} (${pct(m.sessoesQueEditaramComLinha, m.sessoesQueEditaram)})`);
 	console.log(`escritas no log negadas: ${m.escritasNegadas}; logs restaurados: ${m.logsRestaurados}; paradas devolvidas pelo Stop: ${m.paradasDevolvidas}`);
 }

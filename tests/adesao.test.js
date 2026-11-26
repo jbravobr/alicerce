@@ -45,7 +45,8 @@ sessao('c', [
 ]);
 sessao('antiga', [usa('Edit', { file_path: 'z.js' })], '2025-01-01T00:00:00.000Z');
 // Subagente que edita conta nas chamadas, não nas sessões que editaram.
-sessao(path.join('a', 'subagents', 'agent-1'), [usa('Edit', { file_path: 's.js' })]);
+sessao(path.join('a', 'subagents', 'agent-1'), [usa('Edit', { file_path: 's.js' }), { type: 'attachment', attachment: { type: 'hook_additional_context', hookName: 'SubagentStart', hookEvent: 'SubagentStart', content: ['# Alicerce (continuação)', 'Você trabalha para o operador. O operador é a pessoa'] } }]);
+sessao(path.join('a', 'subagents', 'agent-2'), [usa('Read', { file_path: 's.js' })]);
 // Sessão de teste de ponta a ponta fica de fora sem --com-testes.
 sessao('e2e', [usa('Agent', { prompt: 'x' }), usa('Edit', { file_path: 'e.js' })], T, 'C--Temp-alicerce-e2e-abc');
 fs.writeFileSync(path.join(raiz, 'proj', 'quebrado.jsonl'), 'não é json\n');
@@ -55,7 +56,7 @@ espera('sai com 0', String(r.status), '0');
 const m = JSON.parse(r.stdout);
 espera('sessões no período', String(m.sessoes), '3');
 espera('chamadas Agent', String(m.agente.chamadas), '2');
-espera('com kickoff', String(m.agente.comKickoff), '1');
+espera('subagentes com as regras injetadas', `${m.subagentes.comRegras}/${m.subagentes.total}`, '1/2');
 espera('com model', String(m.agente.comModel), '1');
 espera('com effort', String(m.agente.comEffort), '1');
 espera('Agent negadas', String(m.agente.negadas), '1');
@@ -65,7 +66,7 @@ espera('escritas negadas', String(m.escritasNegadas), '1');
 espera('logs restaurados', String(m.logsRestaurados), '1');
 espera('paradas devolvidas', String(m.paradasDevolvidas), '1');
 const t = spawnSync('node', [SCRIPT, '--projetos', raiz, '--desde', '2026-01-01'], { encoding: 'utf8' });
-espera('texto: percentual de kickoff', String(/com kickoff 1 \(50%\)/.test(t.stdout)), 'true');
+espera('texto: percentual de subagentes com regras', String(/com as regras 1 de 2 \(50%\)/.test(t.stdout)), 'true');
 const comTestes = JSON.parse(spawnSync('node', [SCRIPT, '--projetos', raiz, '--desde', '2026-01-01', '--json', '--com-testes'], { encoding: 'utf8' }).stdout);
 espera('--com-testes: inclui a sessão de teste', `${comTestes.sessoes}/${comTestes.agente.chamadas}/${comTestes.sessoesQueEditaram}`, '4/3/3');
 
