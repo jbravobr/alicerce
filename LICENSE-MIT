@@ -1,7 +1,7 @@
-Os arquivos em ~/.claude/alicerce/, as skills technical-writing, no-comments e
-show-me-your-work, o agente comment-sicko e as seções correspondentes de
-~/.claude/CLAUDE.md são adaptação e tradução de trabalho de terceiros,
-distribuído sob a licença abaixo.
+As regras em regras/, os playbooks em playbooks/, o worker.md, o
+scripts/log.js, as skills technical-writing, no-comments e show-me-your-work
+e o agente comment-sicko deste repositório são adaptação e tradução de
+trabalho de terceiros, distribuído sob a licença abaixo.
 
 MIT License
 
