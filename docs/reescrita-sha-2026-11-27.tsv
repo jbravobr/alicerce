@@ -1,0 +1,28 @@
+sha_antigo	sha_novo	assunto
+12d0abe	d581bb8	chore: estado instalado do alicerce, antes das melhorias
+927167a	7278b35	feat(guard): nega escrita no log de decisões pelo shell
+8eb1eb9	fc124e0	feat(guard): lista branca para o log e regra de kickoff na chamada Agent
+e393dfc	da40d8d	feat(stop): sessão que editou o projeto não termina sem linha no log
+1300502	08a8faa	fix(guard): o log só cresce, garantido pelo conteúdo do arquivo
+cbdf775	667611e	fix(logs): a cópia do log só avança
+d133efc	26ebf6c	fix(logs): falha em um log não desliga a checagem dos outros
+81afc43	898633a	fix(logs): cópia plantada não escreve fora do projeto; sessão sem id não grava start
+ba0df16	5ef26f4	feat(install): o repositório instala o alicerce e confere a instalação
+a215139	dce55c8	feat(logs): o log fica na raiz do repositório
+e4dfd17	27c99d9	feat(log): o script do log passa a ser Node; o fluxo não precisa mais de pwsh
+e905989	ad8749d	fix(hooks): entrada ilegível não passa calada
+18dc63a	9486959	feat(agents): technical-writer roda o que documenta
+7632acc	9f58426	feat(adesao): mede nos transcripts o cumprimento das regras e a ação dos hooks
+b55e565	8302128	chore: o log pessoal não entra no export do repositório
+177b60f	ec46b6d	test(e2e): sessões reais sem bypassPermissions
+3fa154e	e71a651	fix(guard): o kickoff vale pelo worker.md desta instalação, em qualquer pasta
+5adecf4	efb180a	fix: achados da revisão da trilha por outro modelo
+1f19703	bed6490	feat(guard): a chamada Agent segue os valores da política de subagentes
+a3c7acf	00cc064	feat(plugin): o alicerce é um plugin e um marketplace do Claude Code
+4ab3cb8	1dc8449	feat(plugin): /alicerce:setup, permissão de leitura e prova de ponta a ponta
+a89c2ba	2b9b884	fix(install): respeita CLAUDE_CONFIG_DIR; versão 3.0.1
+22900f8	c9c863e	chore: registro da distribuição
+5ae71a9	e51752c	fix(regras): folga no teto do SubagentStart e sem referência ao CLAUDE.md; versão 3.0.2
+8618263	61206fb	test(plugin): a suíte não depende do histórico git
+4f01967	b89400b	test(plugin): o texto das regras é preso ao da v2, seção a seção
+fb17786	1fb105e	test(e2e): o playbook vem da versão instalada; registro das decisões sem registro
