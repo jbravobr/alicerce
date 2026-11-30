@@ -11,6 +11,22 @@ const { raizDoProjeto } = require('./logs');
 
 const LOG_JS = path.join(__dirname, '..', 'scripts', 'log.js');
 
+function notaMaisRecente(raiz) {
+	const pasta = path.join(raiz, '.audit');
+	let notas;
+	try {
+		notas = fs.readdirSync(pasta).filter((f) => f.endsWith('-resume.md')).map((f) => {
+			const caminho = path.join(pasta, f);
+			return { caminho, mtime: fs.statSync(caminho).mtime };
+		});
+	} catch {
+		return null;
+	}
+	if (!notas.length) return null;
+	const nota = notas.reduce((a, b) => (b.mtime > a.mtime ? b : a));
+	return { caminho: nota.caminho, data: nota.mtime.toISOString() };
+}
+
 try {
 	let evento = {};
 	try {
@@ -50,6 +66,14 @@ try {
 			], { stdio: 'ignore', timeout: 20000 });
 			saida.push('O hook gravou a linha `start` desta sessão. Não grave outra agora.');
 		}
+	}
+
+	// Numa sessão nova, inclusive depois de /clear, aponta a nota de retomada
+	// mais recente que o playbook pause-safely grava. Só o caminho e a data:
+	// o conteúdo entra no contexto quando o agente decide ler.
+	if (process.argv.includes('--start')) {
+		const nota = notaMaisRecente(cwd);
+		if (nota) saida.push(`nota de retomada mais recente: ${nota.caminho}, gravada em ${nota.data}. Leia-a se esta sessão continua aquele trabalho. A data mostra se ela é de outro trabalho.`);
 	}
 
 	process.stdout.write(saida.join('\n') + '\n');
