@@ -20,7 +20,7 @@ try {
 		'- cada arquivo editado e, para cada um, se a mudança foi verificada e como;',
 		'- as decisões e as pendências que ainda não estão no log de decisões;',
 		'- o próximo passo concreto.',
-		`Log de decisões: ${(logs.length ? logs : [path.join(raiz, 'decisions.tsv')]).join(', ')}`,
+		`Log de decisões: ${(logs.length ? logs : [path.join(raiz, 'decisions.tsv')]).map((f) => `\`${f}\``).join(', ')}`,
 	];
 	if (evento.transcript_path) linhas.push(`Transcript desta sessão: ${evento.transcript_path}`);
 	linhas.push('Não copie para o resumo saídas de ferramenta, diffs nem conteúdo de arquivo. O que está em disco se relê pelo caminho.');

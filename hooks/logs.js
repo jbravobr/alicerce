@@ -114,8 +114,11 @@ function aviso({ restaurados, erros }) {
 	return partes.length ? `alicerce: ${partes.join('. ')}.` : null;
 }
 
-function nomeSeguroParaPrompt(nome) {
-	return !/[\x00-\x1f\x7f]/.test(nome);
+// O nome de um arquivo de .audit/ entra no contexto do modelo. Só letra, dígito,
+// ponto, hífen e sublinhado: sem espaço nem pontuação, o nome não forma frase.
+const NOME_SEGURO = /^[\p{L}\p{N}._-]+$/u;
+function nomeSeguroParaPrompt(caminho) {
+	return NOME_SEGURO.test(path.basename(caminho));
 }
 
 module.exports = { raizDoProjeto, logsDe, nomeSeguroParaPrompt, pastaDasCopias, guardaCopias, restauraViolados, aviso };
