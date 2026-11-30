@@ -20,7 +20,9 @@ try {
 	}
 
 	const raiz = raizDoProjeto(evento.cwd || process.cwd());
-	const logs = logsDe(raiz);
+	// O nome entra no resumo: nome com caractere de controle, como uma quebra de
+	// linha, injetaria texto. Fica de fora.
+	const logs = logsDe(raiz).filter((f) => !/[\x00-\x1f\x7f]/.test(f));
 	const linhas = [
 		'Instruções do alicerce para este resumo. Preserve, com caminhos, nomes e valores exatos:',
 		'- o objetivo do usuário, nas palavras dele, e cada diretiva posterior dele;',
