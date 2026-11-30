@@ -24,12 +24,15 @@ O `hooks/hooks.json` registra estes hooks:
 | Hook | Quando roda | O que garante |
 | --- | --- | --- |
 | `regras.js` | `SessionStart` e `SubagentStart` | Toda sessão e todo subagente recebem as regras inteiras. |
-| `session-start.js` | `SessionStart` | O agente recebe o id da sessão, o caminho do transcript e o caminho do log. Numa sessão nova, o hook grava a linha `start` quando o log já tem linhas. |
+| `session-start.js` | `SessionStart` | O agente recebe o id da sessão, o caminho do transcript e o caminho do log. Numa sessão nova, aberta ao iniciar o Claude Code ou por `/clear`, o hook grava a linha `start` quando o log já tem linhas. Nessa sessão, ele também informa o caminho e a data da nota `.audit/*-resume.md` mais recente, sem o conteúdo dela. |
+| `pre-compact.js` | `PreCompact`, na compactação manual e na automática | O resumo da compactação recebe instruções para guardar o objetivo, a condição de saída, os arquivos editados com a verificação de cada um, as pendências e o próximo passo. As instruções apontam pelo caminho os logs de decisões e o transcript. O texto que você passa em `/compact <texto>` vem no fim, com prioridade. O hook nunca bloqueia a compactação. |
 | `guard.js` | Antes de `Edit`, `Write`, `Bash`, `PowerShell` e `Agent` | `Edit` e `Write` não alteram o log. Um comando de shell que cita o log é negado, a não ser que só leia o log ou chame o `scripts/log.js` pelo caminho literal. Uma chamada `Agent` sem `model` e `effort` da política é negada. Um push forçado pede a sua confirmação. |
 | `integrity.js` | Depois de `Bash` e `PowerShell` | O log ainda começa com a cópia guardada antes do comando. Se não começa, o hook restaura a cópia, explica o motivo ao agente e avisa você. |
 | `stop.js` | No fim de cada turno | Uma sessão que editou o projeto deixa uma linha no log. Sem ela, o hook devolve o turno uma vez. Na segunda tentativa, ele mesmo grava uma linha com `result` igual a `open`. |
 
 A política do `Agent` aceita `model` igual a `opus`, `fable` ou `sonnet`, e `effort` igual a `low`, `medium`, `high` ou `xhigh`. Um fork fica de fora. O `hooks/logs.js` é o código comum dos hooks do log.
+
+Nenhum hook dispara `/compact` nem `/clear`. Você digita os dois.
 
 ### Playbooks
 
@@ -176,7 +179,7 @@ Antes de mudar um arquivo, o `install.js` guarda a versão anterior com o sufixo
 	node tests/run.js
 	```
 
-	O comando imprime a contagem de cada uma das cinco suítes e sai com 1 se um caso falha. Na versão 3.0.2, a última linha é `total: 254 ok, 0 falha(s)`.
+	O comando imprime a contagem de cada uma das cinco suítes e sai com 1 se um caso falha. Na versão 3.1.0, a última linha é `total: 269 ok, 0 falha(s)`.
 
 As suítes chamam os hooks e os scripts com entradas fixas. Elas não abrem sessão nem chamam modelo.
 
@@ -204,6 +207,8 @@ Para repetir um caso só, passe o nome dele, como em `node tests/e2e.js regras-n
 - A segunda opinião usa outro modelo do mesmo fornecedor, porque o Claude Code só oferece modelos Claude. A garantia é mais fraca que a revisão por outro fornecedor, pedida no original.
 - O `tests/e2e.js` lê os transcripts em `~/.claude/projects` e não segue o `CLAUDE_CONFIG_DIR`.
 - A recusa de `Edit` e `Write` no log e a confirmação de push forçado têm só testes de unidade, sem caso de ponta a ponta. O mesmo vale para a linha `open` automática e para os eventos `resume` e `compact`. Nenhum teste cobre o `/alicerce:setup` como skill, o agente `alicerce:comment-sicko` e a junção de branches com `merge=union`.
+- O `pre-compact.js` e o aviso da nota de retomada têm só testes de unidade. Nenhum teste de ponta a ponta prova que o Claude Code segue no resumo as instruções do hook.
+- A [documentação oficial dos hooks do Claude Code](https://code.claude.com/docs/en/hooks) não diz como o stdout do `PreCompact` se combina com o texto de `/compact <texto>`.
 - Linux e macOS não foram testados.
 
 ## Licença e crédito
