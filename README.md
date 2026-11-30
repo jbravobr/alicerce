@@ -179,7 +179,7 @@ Antes de mudar um arquivo, o `install.js` guarda a versão anterior com o sufixo
 	node tests/run.js
 	```
 
-	O comando imprime a contagem de cada uma das cinco suítes e sai com 1 se um caso falha. Na versão 3.1.0, a última linha é `total: 269 ok, 0 falha(s)`.
+	O comando imprime a contagem de cada uma das cinco suítes e sai com 1 se um caso falha. Na versão 3.1.1, a última linha é `total: 280 ok, 0 falha(s)`.
 
 As suítes chamam os hooks e os scripts com entradas fixas. Elas não abrem sessão nem chamam modelo.
 
@@ -208,6 +208,7 @@ Para repetir um caso só, passe o nome dele, como em `node tests/e2e.js regras-n
 - O `tests/e2e.js` lê os transcripts em `~/.claude/projects` e não segue o `CLAUDE_CONFIG_DIR`.
 - A recusa de `Edit` e `Write` no log e a confirmação de push forçado têm só testes de unidade, sem caso de ponta a ponta. O mesmo vale para a linha `open` automática e para os eventos `resume` e `compact`. Nenhum teste cobre o `/alicerce:setup` como skill, o agente `alicerce:comment-sicko` e a junção de branches com `merge=union`.
 - O `pre-compact.js` e o aviso da nota de retomada têm só testes de unidade. Nenhum teste de ponta a ponta prova que o Claude Code segue no resumo as instruções do hook.
+- O `session-start.js` e o `pre-compact.js` ignoram um arquivo de `.audit/` cujo nome tem espaço ou outro caractere que não seja letra, dígito, ponto, hífen ou sublinhado. Esse arquivo não aparece no aviso da sessão nova nem nas instruções da compactação, porque o nome dele entraria no contexto do modelo.
 - A [documentação oficial dos hooks do Claude Code](https://code.claude.com/docs/en/hooks) não diz como o stdout do `PreCompact` se combina com o texto de `/compact <texto>`. No Claude Code 2.1.332, o código junta os dois, separados por uma linha em branco. Uma versão futura pode mudar isso.
 - Linux e macOS não foram testados.
 
