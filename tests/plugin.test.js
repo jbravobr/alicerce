@@ -29,7 +29,7 @@ espera('marketplace.json: plugin na raiz', JSON.stringify((mkt?.plugins || []).m
 
 // Hooks: todo arquivo citado existe, e os eventos são os do plano.
 const hooks = json('hooks/hooks.json')?.hooks || {};
-espera('hooks.json: eventos', Object.keys(hooks).sort().join(','), 'PostToolUse,PreToolUse,SessionStart,Stop,SubagentStart');
+espera('hooks.json: eventos', Object.keys(hooks).sort().join(','), 'PostToolUse,PreCompact,PreToolUse,SessionStart,Stop,SubagentStart');
 const citados = Object.values(hooks).flat().flatMap((g) => (g.hooks || []).flatMap((h) => [h.command, ...(h.args || [])])).filter((s) => String(s).includes('${CLAUDE_PLUGIN_ROOT}'));
 const faltando = citados.filter((s) => !fs.existsSync(s.replace('${CLAUDE_PLUGIN_ROOT}', RAIZ)));
 espera('hooks.json: arquivos citados existem', `${citados.length - faltando.length}/${citados.length}${faltando.length ? ` faltam ${faltando}` : ''}`, `${citados.length}/${citados.length}`);
