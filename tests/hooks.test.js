@@ -159,7 +159,48 @@ espera('ss sem session_id: exit', String(semSessao.status), '0');
 espera('ss sem session_id: não grava', String(fs.readFileSync(path.join(dirSemSessao, 'decisions.tsv'), 'utf8').split('\n').filter(Boolean).length), '2');
 fs.rmSync(dirSemSessao, { recursive: true, force: true });
 
+// Nota de retomada: numa sessão nova, o hook aponta a nota mais recente de
+// .audit/*-resume.md pelo caminho e pela data, sem o conteúdo.
+espera('ss sem nota: não cita nota', String(r.out.includes('nota de retomada')), 'false');
+fs.mkdirSync(path.join(dir, '.audit'));
+const notaVelha = path.join(dir, '.audit', 'velha-resume.md');
+const notaNova = path.join(dir, '.audit', 'nova-resume.md');
+fs.writeFileSync(notaVelha, 'CONTEUDO-VELHO');
+fs.writeFileSync(notaNova, 'CONTEUDO-NOVO');
+fs.writeFileSync(path.join(dir, '.audit', 'outra.md'), 'x');
+fs.utimesSync(notaVelha, new Date('2026-01-01T00:00:00Z'), new Date('2026-01-01T00:00:00Z'));
+fs.utimesSync(notaNova, new Date('2026-02-01T00:00:00Z'), new Date('2026-02-01T00:00:00Z'));
+r = ss(['--start'], { ...ev, session_id: 'sess-4' });
+espera('ss nota: aponta a mais recente', String(r.out.includes(notaNova) && !r.out.includes(notaVelha)), 'true');
+espera('ss nota: traz a data', String(r.out.includes('2026-02-01T00:00:00')), 'true');
+espera('ss nota: não traz o conteúdo', String(r.out.includes('CONTEUDO')), 'false');
+r = ss([], { ...ev, session_id: 'sess-5' });
+espera('ss sem --start: não aponta nota', String(r.out.includes('nota de retomada')), 'false');
+
 fs.rmSync(dir, { recursive: true, force: true });
+
+// pre-compact: o stdout vira instrução para o resumo da compactação. Nunca bloqueia.
+function pc(ev) {
+	const r = spawnSync('node', [path.join(HOOKS, 'pre-compact.js')], { input: typeof ev === 'string' ? ev : JSON.stringify(ev), encoding: 'utf8' });
+	return { status: r.status, out: r.stdout };
+}
+const dirPc = fs.mkdtempSync(path.join(os.tmpdir(), 'alicerce-pc-'));
+let p = pc({ session_id: 's', cwd: dirPc, transcript_path: 'C:\\t\\s.jsonl', trigger: 'auto', custom_instructions: null });
+espera('pc: exit', String(p.status), '0');
+espera('pc: não bloqueia', String(p.out.includes('"block"')), 'false');
+espera('pc: pede o objetivo', String(p.out.includes('objetivo')), 'true');
+espera('pc: aponta o log', String(p.out.includes(path.join(dirPc, 'decisions.tsv'))), 'true');
+espera('pc: aponta o transcript', String(p.out.includes('C:\\t\\s.jsonl')), 'true');
+espera('pc: cabe no teto de 10.000', String(p.out.length < 10000), 'true');
+fs.mkdirSync(path.join(dirPc, '.audit'));
+fs.writeFileSync(path.join(dirPc, '.audit', 'frente.tsv'), 'ts\tphase\tdecision\twhy\tevidence\tresult\n');
+p = pc({ cwd: dirPc, trigger: 'manual', custom_instructions: 'foque na API' });
+espera('pc: aponta log de .audit', String(p.out.includes(path.join(dirPc, '.audit', 'frente.tsv'))), 'true');
+espera('pc: mantém instrução do usuário', String(p.out.includes('foque na API')), 'true');
+p = pc('não é json');
+espera('pc stdin inválido: exit', String(p.status), '0');
+espera('pc stdin inválido: não bloqueia', String(p.out.includes('"block"')), 'false');
+fs.rmSync(dirPc, { recursive: true, force: true });
 
 // integridade: o guard guarda uma cópia antes do shell; o hook PostToolUse
 // restaura o log se ele deixou de começar com a cópia.
