@@ -7,17 +7,16 @@
 const fs = require('fs');
 const path = require('path');
 const { execFileSync } = require('child_process');
-const { raizDoProjeto } = require('./logs');
+const { raizDoProjeto, nomeSeguroParaPrompt } = require('./logs');
 
 const LOG_JS = path.join(__dirname, '..', 'scripts', 'log.js');
+const sessaoNova = process.argv.includes('--start');
 
 function notaMaisRecente(raiz) {
 	const pasta = path.join(raiz, '.audit');
 	let notas;
 	try {
-		// O nome entra no contexto do modelo: nome com caractere de controle, como
-		// uma quebra de linha, injetaria texto. Fica de fora.
-		notas = fs.readdirSync(pasta).filter((f) => f.endsWith('-resume.md') && !/[\x00-\x1f\x7f]/.test(f)).map((f) => {
+		notas = fs.readdirSync(pasta).filter((f) => f.endsWith('-resume.md') && nomeSeguroParaPrompt(f)).map((f) => {
 			const caminho = path.join(pasta, f);
 			return { caminho, mtime: fs.statSync(caminho).mtime };
 		});
@@ -58,7 +57,7 @@ try {
 		saida.push(`decisions.tsv: ${linhas.length} linhas, de ${primeira} a ${ultima}.`);
 
 		// Sem session_id não há execução a delimitar.
-		if (process.argv.includes('--start') && evento.session_id) {
+		if (sessaoNova && evento.session_id) {
 			execFileSync(process.execPath, [
 				LOG_JS, log, 'start',
 				`sessão nova; as linhas de ${primeira} a ${ultima} não são desta sessão`,
@@ -70,10 +69,7 @@ try {
 		}
 	}
 
-	// Numa sessão nova, inclusive depois de /clear, aponta a nota de retomada
-	// mais recente que o playbook pause-safely grava. Só o caminho e a data:
-	// o conteúdo entra no contexto quando o agente decide ler.
-	if (process.argv.includes('--start')) {
+	if (sessaoNova) {
 		const nota = notaMaisRecente(cwd);
 		if (nota) saida.push(`nota de retomada mais recente: ${nota.caminho}, gravada em ${nota.data}. Leia-a se esta sessão continua aquele trabalho. A data mostra se ela é de outro trabalho.`);
 	}
