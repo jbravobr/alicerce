@@ -15,7 +15,9 @@ function notaMaisRecente(raiz) {
 	const pasta = path.join(raiz, '.audit');
 	let notas;
 	try {
-		notas = fs.readdirSync(pasta).filter((f) => f.endsWith('-resume.md')).map((f) => {
+		// O nome entra no contexto do modelo: nome com caractere de controle, como
+		// uma quebra de linha, injetaria texto. Fica de fora.
+		notas = fs.readdirSync(pasta).filter((f) => f.endsWith('-resume.md') && !/[\x00-\x1f\x7f]/.test(f)).map((f) => {
 			const caminho = path.join(pasta, f);
 			return { caminho, mtime: fs.statSync(caminho).mtime };
 		});
