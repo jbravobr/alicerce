@@ -114,4 +114,8 @@ function aviso({ restaurados, erros }) {
 	return partes.length ? `alicerce: ${partes.join('. ')}.` : null;
 }
 
-module.exports = { raizDoProjeto, logsDe,pastaDasCopias, guardaCopias, restauraViolados, aviso };
+function nomeSeguroParaPrompt(nome) {
+	return !/[\x00-\x1f\x7f]/.test(nome);
+}
+
+module.exports = { raizDoProjeto, logsDe, nomeSeguroParaPrompt, pastaDasCopias, guardaCopias, restauraViolados, aviso };
