@@ -1,6 +1,6 @@
 ---
 name: no-comments
-description: "Dispara o agente comment-sicko, corrige os achados aceitos e oferece codificações para restrições declaradas em comentário. Use em /no-comments ou antes de mandar código para revisão."
+description: "Dispara o agente comment-sicko, corrige os achados aceitos e oferece codificações para restrições declaradas em comentário. Use em /no-comments ou antes de todo commit, merge, push ou PR do agente principal."
 ---
 
 # Sem comentários
@@ -11,7 +11,7 @@ Ceda ao olhar novo do comment-sicko.
 
 ## Escopo
 
-Use os arquivos ou o diff de quem chamou. Sem isso, use o diff atual contra a branch base, por padrão `main`, incluindo a árvore de trabalho.
+Use os arquivos ou o diff de quem chamou. Sem isso, use o diff desde a última publicação do agente principal, incluindo a árvore de trabalho. A última publicação é o último commit, merge, push ou PR dele. Sem como saber qual foi, use o diff contra a branch base, por padrão `main`, incluindo a árvore de trabalho.
 
 ## Passos
 

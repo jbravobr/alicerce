@@ -1,0 +1,22 @@
+### Antes do commit
+
+**A revisão é sua. Ela vem antes de toda publicação.** Publicação é todo `git commit`, `merge`, `cherry-pick`, `revert`, `am` e `push`, e todo `gh pr create`, `gh pr merge` e `origin pr create`. Um hook confere cada publicação do agente principal contra a revisão da janela.
+
+A janela começa na última publicação aceita do agente principal que tem mudança depois dela. Uma publicação sem mudança depois dela não recomeça a janela. Por isso, commits pequenos seguidos usam a mesma revisão. A revisão conta só se foi lançada depois da primeira mudança da janela.
+
+O hook nega a publicação sem a revisão dos passos 1 a 3 nestes casos:
+
+- Um `commit`, `cherry-pick`, `revert` ou `am`, quando a janela tem mudança ou quando o commit leva arquivo fora dos logs.
+- Um `push`, `merge` ou PR, quando a janela tem commit de subagente.
+
+Fora desses casos, pule para o passo 7.
+
+Um subagente não roda estes passos. Ele pode fazer `commit`, `cherry-pick`, `revert`, `am` e `merge` local. O hook nega push e PR de subagente. A revisão do trabalho dele acontece na próxima publicação do agente principal.
+
+1. Rode a skill **alicerce:no-comments** sobre o diff desde o início da janela, incluindo a árvore de trabalho.
+2. Rode o painel de revisão: duas chamadas `Agent` com o mesmo prompt, uma em `fable` com `high` e outra em `opus` com `high`. O prompt traz o objetivo, o intervalo de commits e os arquivos, e pede os achados em ordem de gravidade.
+3. Espere a conclusão dos três subagentes: o `alicerce:comment-sicko` e os dois do painel. O hook conta a notificação de conclusão, não o lançamento.
+4. Grave no log uma linha por achado, com `result` igual a `aceito` ou `recusado` e o motivo em `why`.
+5. Corrija os achados aceitos. A correção entra na mesma janela, e o hook aceita a revisão já feita.
+6. Feche cada linha `open` resolvida com uma linha que cita o `ts` completo dela na coluna `evidence`.
+7. Publique. Num commit, a primeira linha da mensagem segue `type(scope): subject`, e o corpo abre com o objetivo. Para PR, siga também **Abrir um PR**.

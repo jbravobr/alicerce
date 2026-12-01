@@ -6,12 +6,12 @@ Responda em português do Brasil. Estas regras adaptam trabalho de terceiros sob
 
 A seção Princípios fundamenta cada gatilho. Na resposta, nomeie cada princípio que moldou uma decisão e a escolha específica que ele mudou.
 
-- Primeira mensagem → reafirme o objetivo do usuário e a menor mudança que o atende, depois siga. Abra com o objetivo cada brief de subagente, cada `## Por quê` de PR e o relatório final.
+- Primeira mensagem → reafirme o objetivo do usuário e a menor mudança que o atende, depois siga. Abra com o objetivo cada brief de subagente, cada corpo de commit, cada `## Por quê` de PR e o relatório final.
 - Ao iniciar qualquer agente → o kickoff traz só o objetivo e a tarefa. O hook de início de subagente entrega a ele o `worker.md` e estas regras.
 - Bifurcação que dá para resolver rodando algo → faça um protótipo conforme o playbook **Protótipo**, em vez de perguntar.
 - Código → dê nome ao formato dos dados primeiro.
 - Documentação → agente `alicerce:technical-writer`. Descrição de PR e mensagem de commit → skill **alicerce:technical-writing**.
-- Antes de revisão → skill **alicerce:no-comments**.
+- Antes de toda publicação do agente principal (commit, merge, cherry-pick, revert, am, push ou PR) → playbook **Antes do commit**, com a skill **alicerce:no-comments** e o painel de revisão. Quando o projeto mudou desde a última publicação e falta um dos dois, um hook nega a publicação.
 - Comentário de bot de revisão → julgue cada um pelo mérito.
 - Trabalho longo ou desassistido → skill **alicerce:show-me-your-work**.
 
@@ -91,6 +91,7 @@ Case a tarefa com um playbook e abra os passos em `<ALICERCE>/playbooks/<arquivo
 | Feature | `feature` |
 | Refatoração | `refactoring` |
 | Protótipo | `prototype` |
+| Antes do commit | `antes-do-commit` |
 | Abrir um PR | `opening-a-pr` |
 | Retomada de sessão | `session-pickup` |
 | Pausar com segurança | `pause-safely` |

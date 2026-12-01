@@ -14,6 +14,8 @@
 
 Você é dono do trabalho de todo subagente. Revise o diff e escreva o seu próprio resumo. Segunda opinião é o mesmo prompt em outro modelo. O original pede o modelo de outro fornecedor. O Claude Code só oferece modelos Claude, então a garantia é mais fraca. Diga isso ao relatar.
 
+**Painel de revisão.** Rode o painel no passo de revisão do playbook **Antes do commit**. O painel é uma segunda opinião, então os dois assentos recebem o mesmo prompt. Espere os dois concluírem.
+
 **Subagente novo por padrão.** Dê uma rodada de correção, um follow-up, uma nova tentativa ou o próximo item da fila a um subagente novo, com o brief original, toda diretiva posterior, e o relatório e a branch do agente anterior. Retome um subagente existente só quando o trabalho precisa de estado que vive nele e é caro de mover: o checkout dele, as mudanças sem commit dele ou um processo que ele ainda roda.
 
 ## Registro de decisões
@@ -48,7 +50,7 @@ Escreva cada linha como você contaria a um colega o que fez. Palavras simples, 
 
 Registre pontos de decisão e checkpoints, não cada ação: uma bifurcação escolhida, uma unidade concluída com o resultado da verificação, uma virada ou reversão com o gatilho, um bloqueio exposto, um gate consertado. Em execução em laço, uma linha por iteração. Pule o trivial e o evidente.
 
-Uma pendência é uma linha com `result` igual a `open`. Ela fecha com uma linha nova.
+Uma pendência é uma linha com `result` igual a `open`. Use `open` só para pendência real, não para escopo em andamento. A pendência fecha com uma linha nova que cita o `ts` completo dela na coluna `evidence`. Para adiar uma pendência, grave uma linha que cita o `ts` dela, diz para quando e tem `result` igual a `adiada`. O hook de parada devolve o turno uma vez com a lista das pendências desta sessão que nenhuma linha posterior cita.
 
 ### Execuções e linhas `start`
 
