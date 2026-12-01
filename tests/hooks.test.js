@@ -428,6 +428,17 @@ transcriptCom([['Edit', dentro]]);
 logCom([ABERTA]);
 const motivoUnico = spawnSync('node', [path.join(HOOKS, 'stop.js')], { input: JSON.stringify({ session_id: 's1', cwd: proj, transcript_path: tr }), encoding: 'utf8' }).stdout;
 espera('stop pendência: editou e tem pendência, uma saída só', String((motivoUnico.match(/"decision"/g) || []).length), '1');
+// T1: a pendência desta sessão é a do trecho que começa na linha start dela.
+transcriptCom([]);
+const START = (ts, sessao) => [ts, 'start', 'sessão nova', 'w', `sessão ${sessao}`, 'iniciada'];
+logCom([START('2026-03-01T10:00:01Z', 's1'), START('2026-03-01T10:05:00Z', 's2'), ['2026-03-01T10:06:00Z', 'F2', 'pendência da sessão s2', 'w', 'e', 'open']]);
+espera('stop pendência: open de outra sessão, depois do início desta, não bloqueia', stop(), 'para');
+logCom([START('2026-03-01T10:00:01Z', 's1'), ['2026-03-01T10:06:00Z', 'F2', 'pendência desta sessão', 'w', 'e', 'open'], START('2026-03-01T10:07:00Z', 's2')]);
+espera('stop pendência: open no trecho desta sessão bloqueia', stop(), 'bloqueia');
+logCom([START('2026-03-01T10:00:01Z', 's1'), START('2026-03-01T10:05:00Z', 's2'), START('2026-03-01T10:06:00Z', 's1'), ['2026-03-01T10:07:00Z', 'F2', 'pendência depois da volta', 'w', 'e', 'open']]);
+espera('stop pendência: trecho desta sessão depois de outra start', stop(), 'bloqueia');
+logCom([START('2026-03-01T10:00:01Z', 's10'), START('2026-03-01T10:05:00Z', 's2'), ['2026-03-01T10:06:00Z', 'F2', 'sem start de s1', 'w', 'e', 'open']]);
+espera('stop pendência: start de s10 não é de s1, vale a regra do ts', stop(), 'bloqueia');
 const LOG_REAL = 'C:/Users/jbrav/source/pm-interview/decisions.tsv';
 if (!fs.existsSync(LOG_REAL)) {
 	console.log('pulado: log do pm-interview ausente nesta máquina');
