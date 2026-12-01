@@ -9,7 +9,7 @@
 
 const fs = require('fs');
 const { raizDoProjeto, guardaCopias, aviso: avisoDosLogs } = require('./logs');
-const { SUBSTITUI, NOME_LOG, EH_LOG, LEITURA, SCRIPT_DO_LOG: SCRIPT, segmentos, subcomandoGit, chamaScriptDoLog } = require('./comando');
+const { SUBSTITUICAO_DE_COMANDO_OU_PROCESSO, NOME_LOG, EH_LOG, LEITURA, SCRIPT_DO_LOG: SCRIPT, segmentos, subcomandoGit, chamaScriptDoLog } = require('./comando');
 
 // Aviso ao usuário que acompanha a saída do hook, que é sempre um objeto só.
 let aviso = null;
@@ -33,6 +33,9 @@ const SO_ACRESCIMO = `O log de decisões é só de acréscimo. Grave com: node $
 // Cita o log quando o nome não está colado a outra letra, dígito, ponto ou hífen.
 const CITA_LOG = new RegExp(String.raw`(?<![\w.-])` + NOME_LOG + String.raw`(?![\w.-])`, 'i');
 
+// ${x} pode montar o nome do log fora da vista do parser.
+const EXPANDE_VARIAVEL = /\$\{/;
+
 // Subcomandos do git que não mexem no arquivo da pasta de trabalho.
 const GIT_LEITURA = new Set(['add', 'commit', 'diff', 'log', 'show', 'status', 'blame', 'check-attr', 'ls-files']);
 const COPIA = new Set(['cp', 'copy', 'copy-item', 'cpi']);
@@ -54,7 +57,7 @@ function segmentoPermitido(s) {
 }
 
 function escreveNoLog(comando) {
-	if (CITA_LOG.test(comando) && SUBSTITUI.test(comando)) return true;
+	if (CITA_LOG.test(comando) && (SUBSTITUICAO_DE_COMANDO_OU_PROCESSO.test(comando) || EXPANDE_VARIAVEL.test(comando))) return true;
 	return segmentos(comando).some((s) => {
 		const texto = [...s.palavras, ...s.alvos].join(' ');
 		return CITA_LOG.test(texto) && !segmentoPermitido(s);

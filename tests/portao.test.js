@@ -1,13 +1,10 @@
-// Portão de revisão: a função pura direto, e o hook por processo.
-// Uso: node tests/portao.test.js
-
 const { spawnSync } = require('child_process');
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
 
 const PORTAO = path.join(__dirname, '..', 'hooks', 'portao.js');
-const { analisa, linhaDoTempo, decide } = require(PORTAO);
+const { analisa, linhaDoTempo, decide, evento } = require(PORTAO);
 let falhas = 0;
 function espera(nome, obtido, esperado) {
 	const ok = obtido === esperado;
@@ -15,7 +12,6 @@ function espera(nome, obtido, esperado) {
 	console.log(`${ok ? 'ok  ' : 'FALHA'} ${nome}: ${obtido}${ok ? '' : ` (esperado ${esperado})`}`);
 }
 
-// O que o comando faz.
 const resumo = (a) => [a.publica && 'publica', a.commit && 'commit', a.todos && 'todos', a.nomeiaCodigo && 'código', a.pasta && `pasta=${a.pasta}`, ...a.mensagens.map((m) => `msg=${m}`)].filter(Boolean).join(' ') || 'nada';
 for (const [comando, esperado] of [
 	['git commit -m "feat: x"', 'publica commit msg=feat: x'],
@@ -53,7 +49,6 @@ for (const [comando, esperado] of [
 	['git push -n origin main', 'nada'],
 	['gh pr view 12', 'nada'],
 	['echo $(git status)', 'nada'],
-	// Opção de isenção só conta como opção de verdade, não como valor de outra.
 	['git commit -m "--dry-run"', 'publica commit msg=--dry-run'],
 	['git commit -m --abort', 'publica commit msg=--abort'],
 	['git commit -F --dry-run', 'publica commit'],
@@ -66,7 +61,6 @@ for (const [comando, esperado] of [
 	['git push --repo -n', 'publica'],
 	['git push origin -- --dry-run', 'publica'],
 	['git push -nu origin main', 'nada'],
-	// Embrulhos: o comando de dentro é o que conta.
 	['env git commit -m "feat: x"', 'publica commit msg=feat: x'],
 	['env -i -u HOME PATH=/usr/bin git push', 'publica'],
 	['env -S "git commit -m \'feat: x\'"', 'publica commit msg=feat: x'],
@@ -91,12 +85,10 @@ for (const [comando, esperado] of [
 	['& git commit -m "feat: x"', 'publica commit msg=feat: x'],
 	['C:/Git/bin/git.exe push', 'publica'],
 	['cmd /c cmd /c cmd /c cmd /c cmd /c cmd /c git push', 'publica'],
-	// O que não deu para desembrulhar: o texto do segmento decide.
 	['timeout 10 git push', 'publica'],
 	['node -e "require(\'child_process\').execSync(\'git push\')"', 'publica'],
 	['find . -name x -exec git commit -m x ;', 'publica'],
 	['Start-Process git -ArgumentList "commit","-m","x"', 'publica'],
-	// O fallback não dispara no que só lê ou só cita o texto.
 	['git log --grep commit', 'nada'],
 	['git log --grep "push" --oneline', 'nada'],
 	['cd x && git log --grep commit', 'nada'],
@@ -104,7 +96,6 @@ for (const [comando, esperado] of [
 	['Select-String -Path README.md -Pattern "git push"', 'nada'],
 	[`node ${path.join(__dirname, '..', 'scripts', 'log.js')} decisions.tsv F1 "git commit -a só depois do painel" w e r`, 'nada'],
 	['bash deploy.sh', 'nada'],
-	// O número antes de > é o descritor do redirecionamento, não um caminho.
 	['git add decisions.tsv && git commit -m "chore: trilha" 2>&1', 'publica commit msg=chore: trilha'],
 	['git commit -m "chore: trilha" 2>/dev/null', 'publica commit msg=chore: trilha'],
 	['git log --oneline $(git merge-base HEAD main)..HEAD', 'nada'],
@@ -112,12 +103,12 @@ for (const [comando, esperado] of [
 	['echo "git commit"', 'nada'],
 ]) espera(`analisa(${JSON.stringify(comando)})`, resumo(analisa(comando)), esperado);
 
-// A decisão, sobre a linha do tempo já montada.
 const T = (min) => Date.parse('2026-03-01T10:00:00Z') + min * 60000;
-const mudanca = (min, origem = 'principal') => ({ tipo: 'mudanca', ts: T(min), arquivo: 'src/a.js', origem });
-const publicacao = (min) => ({ tipo: 'publicacao', ts: T(min), comando: 'git commit -m "feat: x"' });
-const sicko = (min, concluido = true) => ({ tipo: 'revisao-sicko', ts: T(min), id: `s${min}`, lancadoEm: T(min), concluido });
-const agente = (min, model, prompt = 'revise o diff', concluido = true) => ({ tipo: 'revisao-agente', ts: T(min), id: `a${min}${model}`, prompt, model, lancadoEm: T(min), concluido });
+const mudanca = (min, origem = 'principal') => evento.mudanca(T(min), 'src/a.js', origem);
+const publicacao = (min) => evento.publicacao(T(min), 'git commit -m "feat: x"');
+const commitDeSubagente = (min) => evento.commitDeSubagente(T(min), 'git commit -m "feat: b"');
+const sicko = (min, concluido = true) => evento.revisao(T(min), { id: `s${min}`, agente: 'alicerce:comment-sicko', prompt: 'revise o diff', model: 'opus', concluido });
+const agente = (min, model, prompt = 'revise o diff', concluido = true) => evento.revisao(T(min), { id: `a${min}${model}`, agente: 'general-purpose', prompt, model, concluido });
 const COMMIT = analisa('git commit -m "feat: x"');
 const PUSH = analisa('git push');
 const SEM_FATOS = { indice: [], arvore: [] };
@@ -134,7 +125,7 @@ for (const [nome, eventos, acao, fatos, esperado] of [
 	['revisão antes da última publicação não conta', [mudanca(1), sicko(2), agente(3, 'fable'), agente(4, 'opus'), publicacao(5), mudanca(6)], COMMIT, SEM_FATOS, 'nega: sicko, painel'],
 	['push logo depois do commit aceito', [mudanca(1), sicko(2), agente(3, 'fable'), agente(4, 'opus'), publicacao(5)], PUSH, SEM_FATOS, 'libera'],
 	['mudança antes da publicação, revisão depois', [mudanca(1), publicacao(2), sicko(3)], PUSH, SEM_FATOS, 'libera'],
-	['commit de subagente na janela', [mudanca(1, 'subagente')], PUSH, SEM_FATOS, 'nega: sicko, painel'],
+	['commit de subagente na janela', [commitDeSubagente(1)], PUSH, SEM_FATOS, 'nega: sicko, painel'],
 	['índice com código', [], COMMIT, { indice: ['src/a.js'], arvore: [] }, 'nega: sicko, painel'],
 	['índice só com logs', [], COMMIT, { indice: ['decisions.tsv', '.audit/t.tsv'], arvore: ['src/a.js'] }, 'libera'],
 	['-a com código na árvore', [], analisa('git commit -a -m "chore: x"'), { indice: [], arvore: ['src/a.js'] }, 'nega: sicko, painel'],
@@ -167,7 +158,6 @@ espera('linhaDoTempo: transcript com 300 mil linhas', (() => {
 	}
 })(), '0');
 
-// O hook por processo: transcript sintético e repositório temporário.
 const base = fs.mkdtempSync(path.join(os.tmpdir(), 'alicerce-portao-'));
 const repo = path.join(base, 'repo');
 fs.mkdirSync(repo);
@@ -189,9 +179,7 @@ const usuario = (conteudo) => ({ type: 'user', timestamp: ts(), message: { role:
 const uso = (name, input, id = `toolu_${++ids}`) => ({ type: 'assistant', timestamp: ts(), message: { role: 'assistant', content: [{ type: 'tool_use', id, name, input }] } });
 const resultado = (id, texto, erro) => usuario([{ type: 'tool_result', tool_use_id: id, content: [{ type: 'text', text: texto }], ...(erro ? { is_error: true } : {}) }]);
 const aviso = (id, status) => `<task-notification>\n<task-id>x</task-id>\n<tool-use-id>${id}</tool-use-id>\n<status>${status}</status>\n<summary>Agent "r" ${status}</summary>\n</task-notification>`;
-// Com o modelo ocupado, a notificação chega como comando na fila.
 const naFila = (id) => ({ type: 'attachment', timestamp: ts(), attachment: { type: 'queued_command', prompt: aviso(id, 'completed'), commandMode: 'task-notification' } });
-// Uma chamada Agent e o resultado dela. `fim`: 'sincrono', 'async', 'notificado', 'fila', 'falhou' ou 'erro'.
 function chamada(input, fim = 'sincrono') {
 	const u = uso('Agent', { description: 'd', effort: 'high', ...input });
 	const id = u.message.content[0].id;
@@ -226,7 +214,6 @@ function portao(comando, extra = {}) {
 }
 const v = (comando, extra) => portao(comando, extra).veredito;
 
-// 1. Sem sicko na janela, commit com arquivo fora dos logs no índice.
 fs.writeFileSync(path.join(repo, 'a.js'), '2\n');
 git('add', 'a.js');
 transcript();
@@ -237,7 +224,6 @@ espera('portão: motivo cita o painel', String(/painel/.test(negado) && /fable/.
 espera('portão: motivo aponta o playbook', String(negado.includes(path.join(__dirname, '..', 'playbooks', 'antes-do-commit.md'))), 'true');
 espera('portão: motivo explica a janela', String(negado.includes('última publicação aceita')), 'true');
 espera('portão: motivo dá a saída do usuário', String(negado.includes('! git commit')), 'true');
-// 2 a 5 e 9: a revisão na janela.
 transcript(editaNoRepo(), revSicko(), revPainel());
 espera('portão: sicko e par fable+opus concluídos', v('git commit -m "feat: x"'), 'livre');
 transcript(editaNoRepo(), revSicko(), revPainel('revise o diff', ['opus']));
@@ -256,7 +242,6 @@ transcript(editaNoRepo(), revSicko('falhou'), revPainel(undefined, undefined, 'n
 espera('portão: task-notification com outro status não conclui', v('git commit -m "feat: x"'), 'deny');
 transcript(editaNoRepo(), revSicko('erro'), revPainel());
 espera('portão: Agent com erro não conta', v('git commit -m "feat: x"'), 'deny');
-// 6. Commit só de log.
 git('reset', '-q', 'a.js');
 fs.writeFileSync(path.join(repo, 'a.js'), '1\n');
 fs.appendFileSync(path.join(repo, 'decisions.tsv'), '2026-03-01T10:00:00Z\tf\td\tw\te\tr\n');
@@ -281,16 +266,13 @@ fs.writeFileSync(path.join(repo, 'a.js'), '3\n');
 espera('portão: -a com código na árvore', v('git commit -a -m "chore: trilha"'), 'deny');
 espera('portão: sem -a, a árvore não conta', v('git commit -m "chore: trilha"'), 'livre');
 fs.writeFileSync(path.join(repo, 'a.js'), '1\n');
-// 7. Subagente.
 transcript(editaNoRepo());
 espera('portão: entrada com agent_id', v('git commit -m "feat: x"', { agent_id: 'a1', agent_type: 'general-purpose' }), 'livre');
 espera('portão: transcript de subagente', v('git commit -m "feat: x"', { transcript_path: path.join(pastaSub, 'agent-1.jsonl') }), 'livre');
-// 8. Transcript ausente ou ilegível.
 espera('portão: transcript ausente', v('git commit -m "feat: x"', { transcript_path: path.join(base, 'nao-existe.jsonl') }), 'avisa');
 espera('portão: sem transcript_path', v('git commit -m "feat: x"', { transcript_path: undefined }), 'avisa');
 espera('portão: transcript ilegível', v('git commit -m "feat: x"', { transcript_path: base }), 'avisa');
 espera('portão: entrada ilegível', v('', 'não é json'), 'avisa');
-// 10. Segunda publicação.
 transcript(editaNoRepo(), revSicko(), revPainel(), commitAceito(), editaNoRepo());
 espera('portão: mudança nova depois do commit aceito', v('git commit -m "feat: y"'), 'deny');
 transcript(editaNoRepo(), revSicko(), revPainel(), commitAceito());
@@ -300,14 +282,12 @@ transcript(editaNoRepo(), revSicko(), revPainel(), commitNegado, resultado(commi
 espera('portão: commit com erro não abre janela nova', v('git commit -m "feat: x"'), 'livre');
 transcript(editaNoRepo(), uso('Bash', { command: 'git commit -m "feat: x"' }));
 espera('portão: o próprio commit, ainda sem resultado, não abre janela nova', v('git commit -m "feat: x"'), 'deny');
-// 11. Formas do comando.
 transcript(editaNoRepo());
 espera('portão: git -C pasta commit', v(`git -C ${repo} commit -m "feat: x"`), 'deny');
 espera('portão: PowerShell', v('git commit -m "feat: x"', { tool_name: 'PowerShell' }), 'deny');
 espera('portão: git add . && git commit', v('git add . && git commit -m "feat: x"'), 'deny');
 espera('portão: comando com $(...)', v('git commit -m "$(cat msg.txt)"'), 'deny');
 for (const c of ['git status', 'git log --oneline', 'git commit --dry-run -a', 'git merge --abort']) espera(`portão: ${c} não é publicação`, v(c), 'livre');
-// 12. Mensagem do commit.
 transcript(editaNoRepo(), revSicko(), revPainel());
 const msgRuim = portao('git commit -m "arruma coisa"');
 espera('portão: mensagem fora do formato', msgRuim.veredito, 'deny');
@@ -315,7 +295,6 @@ espera('portão: motivo dá o formato', String(msgRuim.motivo.includes('type(sco
 espera('portão: mensagem no formato', v('git commit -m "fix(hooks): arruma coisa"'), 'livre');
 espera('portão: -F não confere a mensagem', v('git commit -F msg.txt'), 'livre');
 
-// 13. Transcript real, cortado antes de cada commit de fechamento de fase.
 const REAL = path.join(os.homedir(), '.claude', 'projects', 'C--Users-jbrav-source-pm-interview', '7f37361e-f11a-4a36-be16-a6e27f9f1682.jsonl');
 if (!fs.existsSync(REAL)) {
 	console.log('pulado: transcript real ausente nesta máquina');

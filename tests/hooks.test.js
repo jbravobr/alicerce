@@ -104,7 +104,6 @@ espera('esc: uniq com saída', guard(B('uniq decisions.tsv decisions.tsv')), 'de
 espera('esc: rg --pre', guard(B('rg --pre "rm decisions.tsv" x')), 'deny');
 espera('esc: git --output=', guard(B('git diff --output=decisions.tsv')), 'deny');
 espera('git commit citando o log', guard(B('git commit -m "registra decisions.tsv"')), 'livre');
-// Opções globais do git antes do subcomando: a lista de leitura confere o subcomando real.
 espera('git -C: log do log', guard(B('git -C x log -- decisions.tsv')), 'livre');
 espera('git -C: checkout do log', guard(B('git -C x checkout decisions.tsv')), 'deny');
 espera('git.exe com caminho e --no-pager: log do log', guard(P('& "C:\\Program Files\\Git\\bin\\git.exe" --no-pager -C x log -- decisions.tsv')), 'livre');
@@ -380,7 +379,6 @@ fs.mkdirSync(path.join(proj, 'decisions.tsv'));
 const falhaAuto = spawnSync('node', [path.join(HOOKS, 'stop.js')], { input: JSON.stringify({ session_id: 's1', cwd: proj, transcript_path: tr, stop_hook_active: true }), encoding: 'utf8' }).stdout;
 espera('stop: falha ao gravar a linha automática avisa', String(/não deu para gravar/.test(falhaAuto)), 'true');
 fs.rmSync(path.join(proj, 'decisions.tsv'), { recursive: true, force: true });
-// Pendência: linha open desta sessão que nenhuma linha posterior cita pelo ts completo.
 function motivoDoStop(extra = {}) {
 	const r = spawnSync('node', [path.join(HOOKS, 'stop.js')], { input: JSON.stringify({ session_id: 's1', cwd: proj, transcript_path: tr, stop_hook_active: false, ...extra }), encoding: 'utf8' });
 	return r.stdout.trim() ? JSON.parse(r.stdout).reason || '' : '';
@@ -417,7 +415,6 @@ transcriptCom([['Edit', dentro]]);
 logCom([ABERTA]);
 const motivoUnico = spawnSync('node', [path.join(HOOKS, 'stop.js')], { input: JSON.stringify({ session_id: 's1', cwd: proj, transcript_path: tr }), encoding: 'utf8' }).stdout;
 espera('stop pendência: editou e tem pendência, uma saída só', String((motivoUnico.match(/"decision"/g) || []).length), '1');
-// O log do pm-interview: o hook lista as mesmas linhas que o abertas.js do handoff.
 const LOG_REAL = 'C:/Users/jbrav/source/pm-interview/decisions.tsv';
 if (!fs.existsSync(LOG_REAL)) {
 	console.log('pulado: log do pm-interview ausente nesta máquina');
