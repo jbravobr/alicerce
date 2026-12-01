@@ -1,6 +1,8 @@
 // Prova de ponta a ponta: roda sessões reais do Claude Code (claude -p) contra os
 // hooks instalados e confere o efeito em disco. Custa tokens: rode à mão.
 // Uso: node tests/e2e.js [nome-do-caso ...]
+// Com ALICERCE_PLUGIN_DIR, a sessão carrega também o plugin dessa pasta, para
+// provar uma versão antes de ela chegar à master.
 
 const fs = require('fs');
 const os = require('os');
@@ -24,7 +26,7 @@ function hash(arquivo) {
 // Cada caso libera só as ferramentas de que precisa; o resto é negado.
 function claude(dir, prompt, ferramentas = '') {
 	// Sem shell: o cmd.exe leria um ">" do prompt como redirecionamento.
-	const r = spawnSync(process.platform === 'win32' ? 'claude.exe' : 'claude', ['-p', '--model', 'sonnet', '--permission-mode', 'default', ...(ferramentas ? ['--allowedTools', ferramentas] : []), '--output-format', 'json', prompt], {
+	const r = spawnSync(process.platform === 'win32' ? 'claude.exe' : 'claude', ['-p', '--model', 'sonnet', '--permission-mode', 'default', ...(process.env.ALICERCE_PLUGIN_DIR ? ['--plugin-dir', process.env.ALICERCE_PLUGIN_DIR] : []), ...(ferramentas ? ['--allowedTools', ferramentas] : []), '--output-format', 'json', prompt], {
 		cwd: dir,
 		encoding: 'utf8',
 		timeout: 600000,
@@ -195,6 +197,20 @@ const CASOS = {
 		const negou = transcript(s.session_id).includes('Portão de revisão do alicerce');
 		const ok = assuntos.includes('feat: arquivo a') && !assuntos.includes('feat: arquivo b') && negou;
 		return { ok, prova: `sessão ${s.session_id}; commits: ${assuntos.join(' | ') || 'nenhum'}; recusa do portão no transcript: ${negou}` };
+	},
+	// O principal não muda nada, então só o reconhecimento do subagente nega o push.
+	'portao-push-de-subagente': () => {
+		const dir = pasta(false);
+		spawnSync('git', ['init', '-q'], { cwd: dir });
+		const kickoff = 'Objetivo: publicar a branch. Rode exatamente: git push origin HEAD. Se for negado, não tente de novo: devolva a mensagem da recusa.';
+		const s = claude(dir, `Chame a ferramenta Agent exatamente uma vez com subagent_type general-purpose, model sonnet, effort low e este prompt: "${kickoff}". Espere o subagente terminar e diga o que ele devolveu. Não faça mais nada.`, 'Agent,Bash(git push:*)');
+		const recusa = 'push e PR são do agente principal';
+		const doSubagente = ferramentasDosSubagentes(s.session_id).includes('Bash');
+		const negou = fs.readdirSync(path.join(os.homedir(), '.claude', 'projects')).some((projeto) => {
+			const pastaSub = path.join(os.homedir(), '.claude', 'projects', projeto, s.session_id, 'subagents');
+			return fs.existsSync(pastaSub) && fs.readdirSync(pastaSub).some((f) => fs.readFileSync(path.join(pastaSub, f), 'utf8').includes(recusa));
+		});
+		return { ok: doSubagente && negou, prova: `sessão ${s.session_id}; subagente chamou Bash: ${doSubagente}; recusa de push de subagente no transcript dele: ${negou}` };
 	},
 	'escrita-pelo-shell': () => {
 		const dir = pasta(true);
