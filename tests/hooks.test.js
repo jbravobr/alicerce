@@ -115,6 +115,12 @@ espera('heredoc como mensagem do commit', guard(B("git commit -F - <<'EOF'\nchor
 espera('comentário com > depois do comando', guard(B('cat notas.md # depois > decisions.tsv')), 'livre');
 espera('log como entrada de programa desconhecido', guard(B('node x.js < decisions.tsv')), 'deny');
 espera('log como entrada de leitura', guard(B('wc -l < decisions.tsv')), 'livre');
+// O bash resolve o escape antes de rodar; o PowerShell lê a barra como caractere.
+espera('bash: barra no meio do nome do log', guard(B('rm decisions\\.tsv')), 'deny');
+espera("bash: nome do log em $'...'", guard(B("rm $'decisions\\x2etsv'")), 'deny');
+espera('bash: continuação de linha antes do rm', guard(B('cat x \\\n&& rm decisions.tsv')), 'deny');
+espera('bash: escape dentro de $( )', guard(B('cat $(rm decisions\\.tsv)')), 'deny');
+espera('bash: aspa sem fechar citando o log', guard(B('cat "x; rm decisions.tsv')), 'deny');
 
 const { subcomandoGit } = require(path.join(HOOKS, 'comando.js'));
 for (const [palavras, esperado] of [

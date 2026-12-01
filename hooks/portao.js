@@ -22,42 +22,104 @@ const EMBRULHOS = {
 	sudo: { curtasComValor: 'ugCDhprtTU', longasComValor: ['--user', '--group', '--close-from', '--chdir', '--host', '--prompt', '--role', '--type', '--command-timeout', '--other-user'] },
 	nohup: {},
 	time: { curtasComValor: 'fo', longasComValor: ['--format', '--output'] },
-	xargs: { curtasComValor: 'IadEnLPs', longasComValor: ['--arg-file', '--delimiter', '--eof', '--max-args', '--max-lines', '--max-procs', '--max-chars', '--process-slot-var'] },
 };
 const PS_COM_VALOR = new Set(['executionpolicy', 'ep', 'ex', 'workingdirectory', 'wd', 'outputformat', 'of', 'o', 'inputformat', 'if', 'in', 'windowstyle', 'w', 'configurationname', 'config', 'settingsfile', 'custompipename', 'version', 'v']);
 const LIMITE_DE_SHELLS_ANINHADOS = 4;
-// Programas que só leem ou imprimem o texto dos argumentos: citar git push neles não publica.
-const SO_TEXTO = new Set([...LEITURA, 'echo', 'printf', 'write-output', 'write-host', 'rg', 'sed', 'awk', 'findstr', 'jq', 'where-object', 'select-object', 'sort', 'uniq', 'chmod', 'sort-object', 'out-null', 'out-host', 'out-string', 'format-table', 'format-list', 'true', 'false', 'test', '[', 'pwd', 'sleep', 'start-sleep']);
-// Os de SO_TEXTO que escrevem num arquivo com estas opções.
+// Leitores puros: só leem ou imprimem o texto dos argumentos, e citar git push neles
+// não publica. Fora deles, do git, do gh e dos shells, o texto bruto decide.
+const SO_TEXTO = new Set([...LEITURA, 'echo', 'printf', 'write-output', 'write-host', 'findstr', 'chmod', 'jq', 'uniq', 'where-object', 'select-object', 'sort-object', 'out-null', 'out-host', 'out-string', 'format-table', 'format-list', 'true', 'false', 'test', '[', 'pwd', 'sleep', 'start-sleep']);
+
+// Os scripts do sed: os de -e e --expression ou, sem eles, o primeiro argumento
+// solto. null quando o script vem de arquivo.
+function scriptsDoSed(args) {
+	const scripts = [];
+	let solto;
+	for (let i = 0; i < args.length; i++) {
+		const a = args[i];
+		if (a === '--') {
+			solto ??= args[i + 1];
+			break;
+		}
+		if (a.startsWith('--')) {
+			const [nome, valor] = a.split(/=(.*)/s);
+			if (nome.length > 2 && '--expression'.startsWith(nome)) scripts.push(valor ?? args[++i] ?? '');
+			else if (nome.length > 3 && '--file'.startsWith(nome)) return null;
+			else if (nome.length > 2 && '--line-length'.startsWith(nome) && valor === undefined) i++;
+		} else if (/^-[^-]/.test(a)) {
+			for (let j = 1; j < a.length; j++) {
+				if (a[j] === 'f') return null;
+				if (a[j] === 'e') {
+					scripts.push(a.slice(j + 1) || args[++i] || '');
+					break;
+				}
+				if (a[j] === 'l' && j === a.length - 1) i++;
+				if (a[j] === 'l' || a[j] === 'i') break;
+			}
+		} else solto ??= a;
+	}
+	return scripts.length ? scripts : solto === undefined ? [] : [solto];
+}
+
+// O programa do awk: os de -e e --source ou, sem eles, o primeiro argumento solto.
+// null quando ele vem de arquivo ou de biblioteca.
+function programasDoAwk(args) {
+	const programas = [];
+	let solto;
+	for (let i = 0; i < args.length; i++) {
+		const a = args[i];
+		if (a === '--') {
+			solto ??= args[i + 1];
+			break;
+		}
+		if (a.startsWith('--')) {
+			const [nome, valor] = a.split(/=(.*)/s);
+			const abrevia = (opcao) => nome.length > 3 && opcao.startsWith(nome);
+			if (['--file', '--exec', '--include', '--load'].some(abrevia)) return null;
+			if (abrevia('--source')) programas.push(valor ?? args[++i] ?? '');
+			else if (valor === undefined && ['--field-separator', '--assign'].some(abrevia)) i++;
+		} else if (/^-[^-]/.test(a)) {
+			if (/^-[fEil]/.test(a)) return null;
+			if (a[1] === 'e') programas.push(a.slice(2) || args[++i] || '');
+			else if (/^-[Fv]$/.test(a)) i++;
+		} else solto ??= a;
+	}
+	return programas.length ? programas : solto === undefined ? [] : [solto];
+}
+
+// Sem os endereços /.../ e o miolo de s///, sobra o que é comando e flag do sed.
+const comandosDoSed = (script) => script.replace(/s(.)(?:\\.|(?!\1).)*?\1(?:\\.|(?!\1).)*?\1/gs, 's').replace(/\/(?:\\.|[^/\\])*\//g, '');
+const awkExecuta = (args) => {
+	const programas = programasDoAwk(args);
+	return programas === null || programas.some((p) => /\bsystem\s*\(|\|\s*&?\s*getline|\bprintf?\b[^;{}]*\|/.test(p));
+};
+// Leitores com um recurso que executa comando: leem só sem ele. Na dúvida, executam.
+// sed: o comando e, a flag e de s///e e o w ou W que grava arquivo.
+const EXECUTA_COMANDO = {
+	rg: (args) => args.some((a) => /^--pre(-glob)?(=|$)/.test(a)),
+	sed: (args) => {
+		const scripts = scriptsDoSed(args);
+		return scripts === null || scripts.some((s) => /[ewW]/.test(comandosDoSed(s)));
+	},
+	awk: awkExecuta,
+	gawk: awkExecuta,
+	mawk: awkExecuta,
+	nawk: awkExecuta,
+	sort: (args) => args.some((a) => a.split('=')[0].length > 3 && '--compress-program'.startsWith(a.split('=')[0])),
+};
+const soLe = (prog, args) => SO_TEXTO.has(prog) || (Object.hasOwn(EXECUTA_COMANDO, prog) && !EXECUTA_COMANDO[prog](args));
+// Os leitores que gravam num arquivo com estas opções.
+const awkGrava = (args) => args.includes('inplace') || /\bprintf?\b[^;{}|]*>/.test(args.join(' '));
 const ESCREVE_COM = {
 	sed: (args) => args.some((a) => /^(-[^-]*i|--in-place)/.test(a)),
-	awk: (args) => args.includes('inplace'),
+	awk: awkGrava,
+	gawk: awkGrava,
+	mawk: awkGrava,
+	nawk: awkGrava,
 	sort: (args) => args.some((a) => /^(-[^-]*o|--output)/.test(a)),
 	uniq: (args) => args.filter((a) => !a.startsWith('-')).length > 1,
 	chmod: () => true,
 };
-// Executores que rodam um comando que o parser não lê: neles, o texto bruto decide.
-const sempre = () => true;
-const interpreta = (opcao) => (args, corpos) => corpos.length > 0 || args.some((a) => opcao.test(a));
-const EXECUTORES = {
-	timeout: sempre,
-	nice: sempre,
-	watch: sempre,
-	'start-process': sempre,
-	saps: sempre,
-	start: sempre,
-	'invoke-expression': sempre,
-	iex: sempre,
-	find: (args) => args.some((a) => /^-exec(dir)?$/.test(a)),
-	node: interpreta(/^(-[ep]|-pe|--eval|--print)(=|$)/),
-	bun: interpreta(/^(-[ep]|--eval|--print)(=|$)/),
-	deno: interpreta(/^(eval|-e|--eval)$/),
-	python: interpreta(/^-[A-Za-z]*c$/),
-	python3: interpreta(/^-[A-Za-z]*c$/),
-	py: interpreta(/^-[A-Za-z]*c$/),
-	perl: interpreta(/^-[A-Za-z]*[eE]$/),
-	ruby: interpreta(/^-[A-Za-z]*e$/),
-};
+const dialetoDa = (ferramenta) => (ferramenta === 'PowerShell' ? 'powershell' : 'bash');
 // CLIs de pull request e os verbos que publicam.
 const CLIS_DE_PR = { gh: ['create', 'merge'], origin: ['create'] };
 const OPCOES_DO_GH = { curtasComValor: 'R', longasComValor: ['--repo', '--hostname'] };
@@ -219,10 +281,13 @@ function textoDoCmd(args) {
 	return undefined;
 }
 
-const SHELLS = { sh: textoDoShell, bash: textoDoShell, zsh: textoDoShell, dash: textoDoShell, ksh: textoDoShell, pwsh: textoDoPowerShell, powershell: textoDoPowerShell, cmd: textoDoCmd, eval: comoComando };
+const DO_BASH = { texto: textoDoShell, dialeto: 'bash' };
+const DO_POWERSHELL = { texto: textoDoPowerShell, dialeto: 'powershell' };
+const SHELLS = { sh: DO_BASH, bash: DO_BASH, zsh: DO_BASH, dash: DO_BASH, ksh: DO_BASH, pwsh: DO_POWERSHELL, powershell: DO_POWERSHELL, cmd: { texto: textoDoCmd, dialeto: 'cmd' }, eval: { texto: comoComando, dialeto: 'bash' } };
 
 // O comando que um segmento roda de fato, sem atribuições, palavras do shell e
-// embrulhos na frente: as palavras dele, ou o texto que um shell roda.
+// embrulhos na frente: as palavras dele; o texto que um shell roda, com o dialeto
+// dele; ou o texto bruto, quando só ele decide.
 function desembrulha(palavras) {
 	let p = palavras;
 	for (;;) {
@@ -236,13 +301,13 @@ function desembrulha(palavras) {
 		const prog = programa(p[0]);
 		if (Object.hasOwn(EMBRULHOS, prog)) {
 			const o = leAteOComando(p.slice(1), EMBRULHOS[prog]);
-			const dividida = o.opcoes.find((x) => x.nome === '-S' || x.nome === '--split-string');
-			if (prog === 'env' && dividida) return { texto: [dividida.valor || '', juntaPalavras(o.resto)].join(' ') };
+			// env -S tem regras próprias de aspas e de escape.
+			if (prog === 'env' && o.opcoes.some((x) => x.nome === '-S' || x.nome === '--split-string')) return { bruto: p.join(' ') };
 			p = o.resto;
 			continue;
 		}
-		const texto = Object.hasOwn(SHELLS, prog) ? SHELLS[prog](p.slice(1)) : undefined;
-		return texto === undefined ? { palavras: p } : { texto };
+		const texto = Object.hasOwn(SHELLS, prog) ? SHELLS[prog].texto(p.slice(1)) : undefined;
+		return texto === undefined ? { palavras: p } : { texto, dialeto: SHELLS[prog].dialeto };
 	}
 }
 
@@ -261,7 +326,7 @@ function bruta(texto) {
 	return acao;
 }
 
-const aninhado = (texto, profundidade, dir) => (profundidade < LIMITE_DE_SHELLS_ANINHADOS ? analisa(texto, profundidade + 1, dir) : bruta(texto));
+const aninhado = (texto, dialeto, profundidade, dir) => (profundidade < LIMITE_DE_SHELLS_ANINHADOS ? analisa(texto, dialeto, profundidade + 1, dir) : bruta(texto));
 
 function pedePr(prog, args) {
 	const acao = nenhuma();
@@ -273,15 +338,17 @@ function pedePr(prog, args) {
 
 function doSegmento(seg, profundidade, dir) {
 	const alvo = desembrulha(seg.palavras);
-	if (alvo.texto !== undefined) return aninhado(alvo.texto, profundidade, dir);
+	if (alvo.texto !== undefined) return aninhado(alvo.texto, alvo.dialeto, profundidade, dir);
+	if (alvo.bruto !== undefined) return bruta([alvo.bruto, ...seg.corpos].join(' '));
 	const p = alvo.palavras;
 	const prog = programa(p[0]);
-	if (!p.length || SO_TEXTO.has(prog) || chamaScriptDoLog(p)) return nenhuma();
+	if (!p.length || chamaScriptDoLog(p) || soLe(prog, p.slice(1))) return nenhuma();
 	// Shell sem -c lê o comando da entrada: o heredoc e o <<< são comando.
-	if (Object.hasOwn(SHELLS, prog)) return seg.corpos.reduce((acao, corpo) => junta(acao, aninhado(corpo, profundidade, dir)), nenhuma());
-	if (Object.hasOwn(EXECUTORES, prog) && EXECUTORES[prog](p.slice(1), seg.corpos)) return bruta([...p, ...seg.corpos].join(' '));
+	if (Object.hasOwn(SHELLS, prog)) return seg.corpos.reduce((acao, corpo) => junta(acao, aninhado(corpo, SHELLS[prog].dialeto, profundidade, dir)), bruta(p.join(' ')));
 	if (Object.hasOwn(CLIS_DE_PR, prog)) return pedePr(prog, p.slice(1));
-	const git = prog === 'git' ? subcomandoGit(p) : null;
+	// Programa desconhecido: falha fechada, o texto bruto decide.
+	if (prog !== 'git') return bruta([...p, ...seg.corpos].join(' '));
+	const git = subcomandoGit(p);
 	const acao = nenhuma();
 	if (!git) return acao;
 	if (git.sub === 'add' || git.sub === 'stage') acao.nomeiaCodigo = adicionaCodigo(git.args);
@@ -306,11 +373,11 @@ function doSegmento(seg, profundidade, dir) {
 function escreve(seg) {
 	if (seg.alvos.some((a) => !SEM_EFEITO.test(a) && naoLog(a))) return true;
 	const alvo = desembrulha(seg.palavras);
-	if (alvo.texto !== undefined) return true;
+	if (alvo.palavras === undefined) return true;
 	const p = alvo.palavras;
 	const prog = programa(p[0]);
 	if (!p.length || p[0].startsWith('$') || chamaScriptDoLog(p) || NAVEGA.has(prog) || PALAVRAS_DO_SHELL.has(prog) || Object.hasOwn(CLIS_DE_PR, prog)) return false;
-	if (SO_TEXTO.has(prog)) return Object.hasOwn(ESCREVE_COM, prog) && ESCREVE_COM[prog](p.slice(1));
+	if (soLe(prog, p.slice(1))) return Object.hasOwn(ESCREVE_COM, prog) && ESCREVE_COM[prog](p.slice(1));
 	if (prog !== 'git') return true;
 	const git = subcomandoGit(p);
 	return Boolean(git) && !GIT_SEM_ESCRITA.has(git.sub) && !Object.hasOwn(SUBCOMANDOS, git.sub);
@@ -323,10 +390,11 @@ function navega(prog, args, dir, pilha) {
 	return alvo === undefined ? dir : combina(dir, alvo);
 }
 
+// dialeto: o shell que roda o comando, 'bash', 'powershell' ou 'cmd'.
 // dir: a pasta em que o comando começa, relativa à cwd do hook; undefined é a própria cwd.
-function analisa(comando, profundidade = 0, dir = undefined) {
-	const lido = le(comando);
-	// Aspa ou substituição sem fechar: o texto bruto decide o comando inteiro.
+function analisa(comando, dialeto = 'bash', profundidade = 0, dir = undefined) {
+	const lido = le(comando, dialeto);
+	// Aspa, escape ou substituição que o leitor não resolve: o texto bruto decide o comando inteiro.
 	if (lido.aberta) return bruta(String(comando));
 	const acao = nenhuma();
 	const pilha = [];
@@ -346,7 +414,7 @@ function analisa(comando, profundidade = 0, dir = undefined) {
 		junta(acao, s);
 		escreveu ||= escreve(seg);
 	}
-	for (const texto of lido.internos) junta(acao, aninhado(texto, profundidade, dir));
+	for (const texto of lido.internos) junta(acao, aninhado(texto, dialeto, profundidade, dir));
 	return acao;
 }
 
@@ -405,7 +473,7 @@ function linhaDoTempo(principal, subagentes, raizes) {
 		}
 		if (b.name === 'Bash' || b.name === 'PowerShell') {
 			const comando = String(input.command || '');
-			if (!analisa(comando).verbos.size) return null;
+			if (!analisa(comando, dialetoDa(b.name)).verbos.size) return null;
 			if (origem === 'subagente') return r?.erro ? null : evento.commitDeSubagente(ts, comando);
 			return r && (!r.erro || !NAO_RODOU.test(r.texto)) ? evento.publicacao(ts, comando) : null;
 		}
@@ -564,7 +632,7 @@ function principal() {
 	if (!entrada || typeof entrada !== 'object' || Array.isArray(entrada)) sai({ systemMessage: 'alicerce portão: a entrada não é um objeto, publicação liberada sem conferir a revisão' });
 	try {
 		const transcript = entrada.transcript_path;
-		const acao = analisa(String(entrada.tool_input?.command || ''));
+		const acao = analisa(String(entrada.tool_input?.command || ''), dialetoDa(entrada.tool_name));
 		if (!publica(acao)) sai();
 		if (entrada.agent_id || (transcript && path.basename(path.dirname(String(transcript))) === 'subagents')) {
 			if (tem(acao, REMOTO)) sai(nega(MOTIVO_DO_SUBAGENTE));
