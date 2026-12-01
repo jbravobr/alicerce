@@ -1,108 +1,105 @@
-// Hook PreToolUse em Bash e PowerShell: o portão de revisão. Nega commit,
-// merge, cherry-pick, revert, am, push e PR do agente principal quando o
-// projeto mudou desde a última publicação aceita e o transcript não tem a
-// revisão concluída: o alicerce:comment-sicko e o painel (o mesmo prompt em
-// fable e em opus). Confere também a mensagem do commit.
-// Chamadas de subagente passam: eles commitam o código da fase, e a revisão
-// acontece na publicação do principal. Falha de leitura libera com aviso.
-
 const fs = require('fs');
 const path = require('path');
 const { execFileSync } = require('child_process');
 const { raizDoProjeto } = require('./logs');
-const { SUBSTITUI, EH_LOG, LEITURA, segmentos, programa, chamaScriptDoLog, subcomandoGit } = require('./comando');
+const { SUBSTITUICAO_DE_COMANDO_OU_PROCESSO, EH_LOG, LEITURA, segmentos, programa, chamaScriptDoLog, subcomandoGit } = require('./comando');
 
-// Formato dos dados.
-// A linha do tempo é uma lista de eventos tirados dos transcripts. ts e
-// lancadoEm são instantes em milissegundos; numa revisão, ts é o lançamento.
-//   { tipo: 'mudanca', ts, arquivo, origem }          origem: 'principal' ou 'subagente'; arquivo null num commit de subagente
-//   { tipo: 'publicacao', ts, comando }               do principal, com resultado sem erro
-//   { tipo: 'revisao-sicko', ts, id, lancadoEm, concluido }
-//   { tipo: 'revisao-agente', ts, id, prompt, model, lancadoEm, concluido }
-// A ação é o que o comando faz:
-//   { publica, commit, todos, nomeiaCodigo, mensagens, pasta }
-// todos: commit com -a. nomeiaCodigo: git add ou git commit com caminho que não é log.
-// mensagens: o assunto de cada -m literal. pasta: o -C do commit.
-// Os fatos do git são os arquivos de `git diff --cached` e de `git diff`:
-//   { indice: [...], arvore: [...] }
-
-// Por subcomando que publica: as opções que tiram a publicação e as que levam
-// valor na palavra seguinte. Um valor nunca conta como opção: em `-m --dry-run`,
-// --dry-run é a mensagem.
 const SEQUENCIA = ['--abort', '--quit', '--continue'];
 const ESTRATEGIA = ['--strategy', '--strategy-option', '--cleanup'];
 const SUBCOMANDOS = {
-	commit: { tira: ['--dry-run'], curtas: 'mFcCt', longas: ['--message', '--file', '--reuse-message', '--reedit-message', '--template', '--author', '--date', '--fixup', '--squash', '--cleanup', '--trailer', '--pathspec-from-file'] },
-	merge: { tira: SEQUENCIA, curtas: 'mFsX', longas: ['--message', '--file', '--into-name', ...ESTRATEGIA] },
-	'cherry-pick': { tira: SEQUENCIA, curtas: 'mX', longas: ['--mainline', ...ESTRATEGIA] },
-	revert: { tira: SEQUENCIA, curtas: 'mX', longas: ['--mainline', ...ESTRATEGIA] },
-	am: { tira: SEQUENCIA, curtas: 'Cp', longas: ['--patch-format', '--directory', '--exclude', '--include', '--whitespace', '--resolvemsg', '--quoted-cr', '--empty'] },
-	push: { tira: ['--dry-run', '-n'], curtas: 'o', longas: ['--repo', '--receive-pack', '--exec', '--push-option', '--recurse-submodules'] },
+	commit: { isentas: ['--dry-run'], curtasComValor: 'mFcCt', longasComValor: ['--message', '--file', '--reuse-message', '--reedit-message', '--template', '--author', '--date', '--fixup', '--squash', '--cleanup', '--trailer', '--pathspec-from-file'] },
+	merge: { isentas: SEQUENCIA, curtasComValor: 'mFsX', longasComValor: ['--message', '--file', '--into-name', ...ESTRATEGIA] },
+	'cherry-pick': { isentas: SEQUENCIA, curtasComValor: 'mX', longasComValor: ['--mainline', ...ESTRATEGIA] },
+	revert: { isentas: SEQUENCIA, curtasComValor: 'mX', longasComValor: ['--mainline', ...ESTRATEGIA] },
+	am: { isentas: SEQUENCIA, curtasComValor: 'Cp', longasComValor: ['--patch-format', '--directory', '--exclude', '--include', '--whitespace', '--resolvemsg', '--quoted-cr', '--empty'] },
+	push: { isentas: ['--dry-run', '-n'], curtasComValor: 'o', longasComValor: ['--repo', '--receive-pack', '--exec', '--push-option', '--recurse-submodules'] },
 };
-// Programas que rodam o resto da linha, com as opções que levam valor.
 const EMBRULHOS = {
-	env: { curtas: 'uCS', longas: ['--unset', '--chdir', '--split-string'] },
+	env: { curtasComValor: 'uCS', longasComValor: ['--unset', '--chdir', '--split-string'] },
 	command: {},
-	sudo: { curtas: 'ugCDhprtTU', longas: ['--user', '--group', '--close-from', '--chdir', '--host', '--prompt', '--role', '--type', '--command-timeout', '--other-user'] },
+	sudo: { curtasComValor: 'ugCDhprtTU', longasComValor: ['--user', '--group', '--close-from', '--chdir', '--host', '--prompt', '--role', '--type', '--command-timeout', '--other-user'] },
 	nohup: {},
-	time: { curtas: 'fo', longas: ['--format', '--output'] },
-	xargs: { curtas: 'IadEnLPs', longas: ['--arg-file', '--delimiter', '--eof', '--max-args', '--max-lines', '--max-procs', '--max-chars', '--process-slot-var'] },
+	time: { curtasComValor: 'fo', longasComValor: ['--format', '--output'] },
+	xargs: { curtasComValor: 'IadEnLPs', longasComValor: ['--arg-file', '--delimiter', '--eof', '--max-args', '--max-lines', '--max-procs', '--max-chars', '--process-slot-var'] },
 };
-// Opções do pwsh e do powershell que levam valor.
 const PS_COM_VALOR = new Set(['executionpolicy', 'ep', 'ex', 'workingdirectory', 'wd', 'outputformat', 'of', 'o', 'inputformat', 'if', 'in', 'windowstyle', 'w', 'configurationname', 'config', 'settingsfile', 'custompipename', 'version', 'v']);
-// Shell dentro de shell: a partir daqui, só o texto bruto decide.
-const PROFUNDIDADE = 4;
-// Programas que só leem ou imprimem o texto: citar git push neles não publica.
+const LIMITE_DE_SHELLS_ANINHADOS = 4;
 const SO_TEXTO = new Set([...LEITURA, 'echo', 'printf', 'write-output', 'write-host']);
-// Quando o parser não alcança o comando, o texto bruto decide.
 // Sem hífen depois do nome: git merge-base e git commit-tree não publicam.
 const PUBLICA_BRUTO = [/\bgit\b.*\b(commit|merge|cherry-pick|revert|am|push)(?![\w-])/, /\bgh\s+pr\s+(create|merge)\b/];
+const EXPANDE_VARIAVEL = /\$\{/;
 const FORMATO = /^(feat|fix|docs|style|refactor|perf|test|build|ci|chore|revert)(\([^()]+\))?!?: \S/;
 const PLAYBOOK = path.join(__dirname, '..', 'playbooks', 'antes-do-commit.md');
 const SICKO = 'alicerce:comment-sicko';
 
 const naoLog = (arquivo) => !EH_LOG.test(arquivo);
 
+// Os eventos da linha do tempo. ts é o instante em milissegundos; numa revisão, o do lançamento.
+const evento = {
+	mudanca: (ts, arquivo, origem) => ({ tipo: 'mudanca', ts, arquivo, origem }),
+	publicacao: (ts, comando) => ({ tipo: 'publicacao', ts, comando }),
+	commitDeSubagente: (ts, comando) => ({ tipo: 'commit-de-subagente', ts, comando }),
+	revisao: (ts, { id, agente, prompt, model, concluido }) => ({ tipo: 'revisao', ts, id, agente, prompt, model, concluido }),
+};
+const mudaOProjeto = (e) => e.tipo === 'mudanca' || e.tipo === 'commit-de-subagente';
+
 // Primeira linha não vazia: o git tira as linhas em branco do começo da mensagem.
 const assunto = (mensagem) => mensagem.split('\n').find((l) => l.trim()) || '';
 
-// Lê as opções de args. Com `paraNoComando`, para na primeira palavra que não é
-// opção e devolve dali em diante em `resto`. O nome longo vale abreviado, como no git.
-function leOpcoes(args, { curtas = '', longas = [] }, paraNoComando = false) {
-	const r = { opcoes: [], caminhos: [], resto: [] };
-	for (let i = 0; i < args.length; i++) {
-		const a = args[i];
-		if (a === '--' || a === '--end-of-options') {
-			r[paraNoComando ? 'resto' : 'caminhos'].push(...args.slice(i + 1));
-			break;
-		}
-		if (a.startsWith('--')) {
-			const igual = a.indexOf('=');
-			const dado = igual < 0 ? a : a.slice(0, igual);
-			const nome = longas.find((l) => l.startsWith(dado)) || dado;
-			r.opcoes.push({ nome, valor: igual >= 0 ? a.slice(igual + 1) : longas.includes(nome) ? args[++i] : undefined });
-		} else if (/^-[^-]/.test(a)) {
-			for (let j = 1; j < a.length; j++) {
-				const nome = `-${a[j]}`;
-				if (!curtas.includes(a[j])) {
-					r.opcoes.push({ nome });
-					continue;
-				}
-				r.opcoes.push({ nome, valor: a.slice(j + 1) || args[++i] });
-				break;
-			}
-		} else if (paraNoComando) {
-			r.resto = args.slice(i);
-			break;
-		} else r.caminhos.push(a);
+const FIM_DAS_OPCOES = new Set(['--', '--end-of-options']);
+const ehOpcao = (a) => /^--./.test(a) || /^-[^-]/.test(a);
+
+// Lê a opção de args[i] para opcoes e devolve o índice da última palavra que ela
+// consumiu. O nome longo vale abreviado, como no git.
+function leOpcao(args, i, { curtasComValor = '', longasComValor = [] }, opcoes) {
+	const a = args[i];
+	if (a.startsWith('--')) {
+		const igual = a.indexOf('=');
+		const dado = igual < 0 ? a : a.slice(0, igual);
+		const nome = longasComValor.find((l) => l.startsWith(dado)) || dado;
+		opcoes.push({ nome, valor: igual >= 0 ? a.slice(igual + 1) : longasComValor.includes(nome) ? args[++i] : undefined });
+		return i;
 	}
-	return r;
+	for (let j = 1; j < a.length; j++) {
+		const nome = `-${a[j]}`;
+		if (!curtasComValor.includes(a[j])) {
+			opcoes.push({ nome });
+			continue;
+		}
+		opcoes.push({ nome, valor: a.slice(j + 1) || args[++i] });
+		break;
+	}
+	return i;
 }
 
-// Palavras de volta a uma linha de comando, com aspas onde o parser precisa delas.
+// As opções e os caminhos de um subcomando.
+function leOpcoes(args, regras) {
+	const opcoes = [];
+	const caminhos = [];
+	for (let i = 0; i < args.length; i++) {
+		if (FIM_DAS_OPCOES.has(args[i])) {
+			caminhos.push(...args.slice(i + 1));
+			break;
+		}
+		if (ehOpcao(args[i])) i = leOpcao(args, i, regras, opcoes);
+		else caminhos.push(args[i]);
+	}
+	return { opcoes, caminhos };
+}
+
+// As opções de um embrulho e o comando que ele roda, da primeira palavra que não é opção em diante.
+function leAteOComando(args, regras) {
+	const opcoes = [];
+	for (let i = 0; i < args.length; i++) {
+		if (FIM_DAS_OPCOES.has(args[i])) return { opcoes, resto: args.slice(i + 1) };
+		if (!ehOpcao(args[i])) return { opcoes, resto: args.slice(i) };
+		i = leOpcao(args, i, regras, opcoes);
+	}
+	return { opcoes, resto: [] };
+}
+
 const juntaPalavras = (palavras) => palavras.map((w) => (w === '' || /[\s;&|"'<>]/.test(w) ? (w.includes('"') ? `'${w}'` : `"${w}"`) : w)).join(' ');
 
-// O texto que um shell roda com -c, ou undefined quando ele roda um arquivo ou a entrada.
 function textoDoShell(args) {
 	let comC = false;
 	for (let i = 0; i < args.length; i++) {
@@ -138,8 +135,6 @@ function textoDoCmd(args) {
 
 const SHELLS = { sh: textoDoShell, bash: textoDoShell, zsh: textoDoShell, dash: textoDoShell, ksh: textoDoShell, pwsh: textoDoPowerShell, powershell: textoDoPowerShell, cmd: textoDoCmd };
 
-// O comando que um segmento roda de fato, sem atribuições VAR=valor na frente e
-// sem embrulhos: as palavras dele, ou o texto que um shell roda, para ler de novo.
 function desembrulha(palavras) {
 	let p = palavras;
 	for (;;) {
@@ -147,7 +142,7 @@ function desembrulha(palavras) {
 		p = atribuicoes < 0 ? [] : p.slice(atribuicoes);
 		const prog = programa(p[0]);
 		if (EMBRULHOS[prog]) {
-			const o = leOpcoes(p.slice(1), EMBRULHOS[prog], true);
+			const o = leAteOComando(p.slice(1), EMBRULHOS[prog]);
 			const dividida = o.opcoes.find((x) => x.nome === '-S' || x.nome === '--split-string');
 			if (prog === 'env' && dividida) return { texto: [dividida.valor || '', juntaPalavras(o.resto)].join(' ') };
 			p = o.resto;
@@ -158,7 +153,6 @@ function desembrulha(palavras) {
 	}
 }
 
-// git add com pathspec que não é log, ou com uma opção que pega a árvore toda.
 function adicionaCodigo(args) {
 	return args.some((a) => /^(--all|--update|--pathspec-from-file)/.test(a) || /^-[^-]*[Au]/.test(a) || (!a.startsWith('-') && naoLog(a)));
 }
@@ -169,12 +163,11 @@ const bruta = (texto) => ({ ...nenhuma(), publica: PUBLICA_BRUTO.some((re) => re
 function doSegmento(palavras, profundidade) {
 	const acao = nenhuma();
 	const alvo = desembrulha(palavras);
-	if (alvo.texto !== undefined) return profundidade < PROFUNDIDADE ? analisa(alvo.texto, profundidade + 1) : bruta(alvo.texto);
+	if (alvo.texto !== undefined) return profundidade < LIMITE_DE_SHELLS_ANINHADOS ? analisa(alvo.texto, profundidade + 1) : bruta(alvo.texto);
 	const p = alvo.palavras;
 	const prog = programa(p[0]);
 	if (!p.length || SO_TEXTO.has(prog) || chamaScriptDoLog(p)) return acao;
 	if (prog === 'gh') return { ...acao, publica: p[1] === 'pr' && (p[2] === 'create' || p[2] === 'merge') };
-	// Programa que o parser não entende, como timeout, node -e ou find -exec: o texto do segmento decide.
 	if (prog !== 'git') return bruta(p.join(' '));
 	const git = subcomandoGit(p);
 	if (!git) return acao;
@@ -182,7 +175,7 @@ function doSegmento(palavras, profundidade) {
 	const regras = SUBCOMANDOS[git.sub];
 	if (!regras) return acao;
 	const { opcoes, caminhos } = leOpcoes(git.args, regras);
-	if (opcoes.some((o) => regras.tira.includes(o.nome))) return acao;
+	if (opcoes.some((o) => regras.isentas.includes(o.nome))) return acao;
 	acao.publica = true;
 	if (git.sub !== 'commit') return acao;
 	return {
@@ -206,7 +199,7 @@ function analisa(comando, profundidade = 0) {
 		acao.mensagens.push(...s.mensagens);
 		acao.pasta ??= s.pasta;
 	}
-	if (SUBSTITUI.test(comando)) {
+	if (SUBSTITUICAO_DE_COMANDO_OU_PROCESSO.test(comando) || EXPANDE_VARIAVEL.test(comando)) {
 		acao.mensagens = [];
 		if (PUBLICA_BRUTO.some((re) => re.test(comando))) acao.publica = true;
 	}
@@ -223,7 +216,6 @@ function dentroDe(raiz, arquivo) {
 	return rel !== '' && !rel.startsWith('..') && !path.isAbsolute(rel);
 }
 
-// Monta a linha do tempo a partir das entradas já lidas dos transcripts.
 // O arquivo repete chamadas, uma cópia sem timestamp: conta cada id uma vez.
 function linhaDoTempo(principal, subagentes, raiz) {
 	// Sem espalhar a lista em Math.max: um transcript longo estoura a pilha.
@@ -258,20 +250,19 @@ function linhaDoTempo(principal, subagentes, raiz) {
 		const input = b.input || {};
 		if (['Edit', 'Write', 'NotebookEdit'].includes(b.name)) {
 			const arquivo = String(input.file_path || input.notebook_path || '');
-			return dentroDe(raiz, arquivo) && naoLog(arquivo) ? [{ tipo: 'mudanca', ts, arquivo, origem }] : [];
+			return dentroDe(raiz, arquivo) && naoLog(arquivo) ? [evento.mudanca(ts, arquivo, origem)] : [];
 		}
 		if (b.name === 'Bash' || b.name === 'PowerShell') {
 			const comando = String(input.command || '');
 			if (!analisa(comando).publica) return [];
-			if (origem === 'subagente') return [{ tipo: 'mudanca', ts, arquivo: null, origem }];
+			if (origem === 'subagente') return [evento.commitDeSubagente(ts, comando)];
 			const r = resultados.get(b.id);
-			return r && !r.erro ? [{ tipo: 'publicacao', ts, comando }] : [];
+			return r && !r.erro ? [evento.publicacao(ts, comando)] : [];
 		}
 		if (b.name === 'Agent' && origem === 'principal') {
 			const r = resultados.get(b.id);
 			const concluido = (Boolean(r) && !r.erro && !r.texto.trimStart().startsWith('Async agent launched')) || (notificados.has(b.id) && !r?.erro);
-			if (input.subagent_type === SICKO) return [{ tipo: 'revisao-sicko', ts, id: b.id, lancadoEm: ts, concluido }];
-			return [{ tipo: 'revisao-agente', ts, id: b.id, prompt: String(input.prompt || ''), model: String(input.model || ''), lancadoEm: ts, concluido }];
+			return [evento.revisao(ts, { id: b.id, agente: String(input.subagent_type || ''), prompt: String(input.prompt || ''), model: String(input.model || ''), concluido })];
 		}
 		return [];
 	};
@@ -280,25 +271,23 @@ function linhaDoTempo(principal, subagentes, raiz) {
 	return eventos;
 }
 
-// O que falta na revisão de uma janela.
 function faltaNaRevisao(janela) {
-	const concluidas = janela.filter((e) => e.concluido);
-	const agentes = concluidas.filter((e) => e.tipo === 'revisao-agente');
-	const em = (modelo) => agentes.filter((e) => e.model.toLowerCase() === modelo);
+	const concluidas = janela.filter((e) => e.tipo === 'revisao' && e.concluido);
+	const painel = concluidas.filter((e) => e.agente !== SICKO);
+	const em = (modelo) => painel.filter((e) => e.model.toLowerCase() === modelo);
 	const falta = [];
-	if (!concluidas.some((e) => e.tipo === 'revisao-sicko')) falta.push('sicko');
+	if (!concluidas.some((e) => e.agente === SICKO)) falta.push('sicko');
 	const fable = new Set(em('fable').map((e) => e.prompt));
 	const opus = em('opus');
 	if (!opus.some((e) => fable.has(e.prompt))) falta.push(opus.length ? 'painel-sem-fable' : 'painel');
 	return falta;
 }
 
-// A decisão, pura: a linha do tempo, a ação e os fatos do git.
 function decide(eventos, acao, fatos) {
 	const inicio = Math.max(...eventos.filter((e) => e.tipo === 'publicacao').map((e) => e.ts));
 	const janela = eventos.filter((e) => e.ts > inicio);
 	const levaCodigo = acao.commit && (acao.nomeiaCodigo || fatos.indice.some(naoLog) || (acao.todos && fatos.arvore.some(naoLog)));
-	const falta = janela.some((e) => e.tipo === 'mudanca') || levaCodigo ? faltaNaRevisao(janela) : [];
+	const falta = janela.some(mudaOProjeto) || levaCodigo ? faltaNaRevisao(janela) : [];
 	if (acao.mensagens.some((m) => !FORMATO.test(m))) falta.push('mensagem');
 	return falta.length ? { libera: false, falta } : { libera: true };
 }
@@ -336,7 +325,6 @@ function linhasJson(arquivo) {
 		.filter(Boolean);
 }
 
-// Arquivos que o git lista, ou nenhum se o git falha: sem fato extra.
 function arquivosDoGit(pasta, args) {
 	try {
 		return execFileSync('git', ['-C', pasta, ...args, '--name-only', '-z'], { encoding: 'utf8', timeout: 5000, stdio: ['ignore', 'pipe', 'ignore'] }).split('\0').filter(Boolean);
@@ -373,7 +361,6 @@ function principal() {
 		try {
 			subagentes = fs.readdirSync(pastaSub).filter((f) => f.endsWith('.jsonl')).map((f) => linhasJson(path.join(pastaSub, f)));
 		} catch {
-			// Sessão sem subagentes.
 		}
 		const cwd = evento.cwd || process.cwd();
 		const eventos = linhaDoTempo(entradas, subagentes, raizDoProjeto(cwd));
@@ -389,4 +376,4 @@ function principal() {
 
 if (require.main === module) principal();
 
-module.exports = { analisa, linhaDoTempo, decide };
+module.exports = { analisa, linhaDoTempo, decide, evento };

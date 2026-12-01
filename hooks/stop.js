@@ -2,7 +2,6 @@
 // uma linha sua no log de decisões (decisions.tsv ou .audit/*.tsv), fora a
 // linha start. Sem ela, bloqueia a parada uma vez e diz por quê. Na segunda
 // tentativa (stop_hook_active), deixa parar e avisa o usuário.
-// Bloqueia uma vez também quando a sessão deixou linha open sem fechamento.
 // Qualquer falha de leitura libera a parada: o hook nunca prende a sessão.
 
 const fs = require('fs');
@@ -36,31 +35,25 @@ function dentroDe(raiz, arquivo) {
 	return rel !== '' && !rel.startsWith('..') && !path.isAbsolute(rel);
 }
 
-// Pendência sem fechamento: linha open desta sessão, fora a start, que nenhuma
-// linha posterior de nenhum log cita pelo ts completo. A linha start cita uma
-// faixa de ts e não fecha nada.
+// As linhas de um log, sem o cabeçalho, cada uma com as seis colunas pelo nome.
+function linhasDoLog(arquivo) {
+	return fs
+		.readFileSync(arquivo, 'utf8')
+		.split('\n')
+		.slice(1)
+		.map((l) => l.split('\t'))
+		.filter((c) => c.length >= 6)
+		.map(([ts, fase, decisao, porque, evidencia, resultado]) => ({ ts, fase, decisao, porque, evidencia, resultado }));
+}
+
 function pendencias(raiz, inicio) {
-	const linhas = logsDe(raiz).flatMap((f) =>
-		fs
-			.readFileSync(f, 'utf8')
-			.split('\n')
-			.slice(1)
-			.map((l) => l.split('\t'))
-			.filter((c) => c.length >= 6),
-	);
-	const fecha = (d, c) => d !== c && d[1] !== 'start' && Date.parse(d[0]) >= Date.parse(c[0]) && d.slice(1, 6).join('\t').includes(c[0]);
-	return linhas.filter((c) => c[5].trim().toLowerCase() === 'open' && c[1] !== 'start' && Date.parse(c[0]) >= inicio && !linhas.some((d) => fecha(d, c)));
+	const linhas = logsDe(raiz).flatMap(linhasDoLog);
+	const fecha = (d, c) => d !== c && d.fase !== 'start' && Date.parse(d.ts) >= Date.parse(c.ts) && [d.fase, d.decisao, d.porque, d.evidencia, d.resultado].join('\t').includes(c.ts);
+	return linhas.filter((c) => c.resultado.trim().toLowerCase() === 'open' && c.fase !== 'start' && Date.parse(c.ts) >= inicio && !linhas.some((d) => fecha(d, c)));
 }
 
 function registrouDesde(raiz, inicio) {
-	return logsDe(raiz).some((f) =>
-		fs
-			.readFileSync(f, 'utf8')
-			.split('\n')
-			.slice(1)
-			.map((l) => l.split('\t'))
-			.some((c) => c.length >= 6 && c[1] !== 'start' && Date.parse(c[0]) >= inicio),
-	);
+	return logsDe(raiz).some((f) => linhasDoLog(f).some((c) => c.fase !== 'start' && Date.parse(c.ts) >= inicio));
 }
 
 let evento;
@@ -116,7 +109,7 @@ try {
 	if (semRegistro) motivos.push(`Esta sessão editou arquivos de ${raiz} e não gravou nenhuma linha no log de decisões. Registre as decisões e os checkpoints desta sessão antes de parar, com: ${comando}`);
 	const abertas = pendencias(raiz, inicio);
 	if (abertas.length) {
-		const lista = abertas.slice(0, 10).map((c) => `- ${c[0]}: ${c[2].slice(0, 60)}`).join('\n') + (abertas.length > 10 ? `\ne mais ${abertas.length - 10}` : '');
+		const lista = abertas.slice(0, 10).map((c) => `- ${c.ts}: ${c.decisao.slice(0, 60)}`).join('\n') + (abertas.length > 10 ? `\ne mais ${abertas.length - 10}` : '');
 		motivos.push(`Esta sessão deixou ${abertas.length} pendência(s) sem fechamento no log de decisões:\n${lista}\nFeche cada uma com uma linha nova que cite o ts completo dela na coluna evidence. Uma pendência adiada de verdade também recebe uma linha, que cita o ts e diz para quando foi adiada. Grave com: ${comando}`);
 	}
 	if (motivos.length) sai({ decision: 'block', reason: motivos.join('\n\n') });
