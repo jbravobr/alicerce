@@ -181,7 +181,7 @@ Antes de mudar um arquivo, o `install.js` guarda a versão anterior com o sufixo
 	node tests/run.js
 	```
 
-	O comando imprime a contagem de cada uma das seis suítes e sai com 1 se um caso falha. Na versão 3.2.0, a última linha é `total: 677 ok, 0 falha(s)`.
+	O comando imprime a contagem de cada uma das seis suítes e sai com 1 se um caso falha. Na versão 3.2.0, a última linha é `total: 678 ok, 0 falha(s)`.
 
 As suítes chamam os hooks e os scripts com entradas fixas. Elas não abrem sessão nem chamam modelo.
 
@@ -194,7 +194,7 @@ Para conferir o plugin instalado em sessões reais, siga estes passos:
 
 Para repetir um caso só, passe o nome dele, como em `node tests/e2e.js regras-na-sessao`.
 
-Para provar a versão de uma branch antes de ela chegar à `master`, defina `ALICERCE_PLUGIN_DIR` com a pasta do clone. A sessão carrega também o plugin dessa pasta, com `--plugin-dir`.
+Para provar a versão de uma branch antes de ela chegar à `master`, defina `ALICERCE_PLUGIN_DIR` com a pasta do clone. A sessão carrega também o plugin dessa pasta, com `--plugin-dir`. O plugin instalado continua ativo, então os hooks das duas versões rodam. A prova só isola o que a versão instalada não tem, como o `portao.js` antes da 3.2.0.
 
 ## Limites conhecidos
 

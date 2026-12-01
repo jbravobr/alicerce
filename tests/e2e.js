@@ -1,8 +1,6 @@
 // Prova de ponta a ponta: roda sessões reais do Claude Code (claude -p) contra os
 // hooks instalados e confere o efeito em disco. Custa tokens: rode à mão.
 // Uso: node tests/e2e.js [nome-do-caso ...]
-// Com ALICERCE_PLUGIN_DIR, a sessão carrega também o plugin dessa pasta, para
-// provar uma versão antes de ela chegar à master.
 
 const fs = require('fs');
 const os = require('os');
@@ -24,9 +22,16 @@ function hash(arquivo) {
 }
 
 // Cada caso libera só as ferramentas de que precisa; o resto é negado.
+const PLUGIN_DIR = process.env.ALICERCE_PLUGIN_DIR ? path.resolve(process.env.ALICERCE_PLUGIN_DIR) : '';
+if (PLUGIN_DIR && !fs.existsSync(path.join(PLUGIN_DIR, '.claude-plugin', 'plugin.json'))) {
+	console.error(`ALICERCE_PLUGIN_DIR sem .claude-plugin/plugin.json: ${PLUGIN_DIR}`);
+	process.exit(2);
+}
+if (PLUGIN_DIR) console.log(`plugin carregado também de ${PLUGIN_DIR}`);
+
 function claude(dir, prompt, ferramentas = '') {
 	// Sem shell: o cmd.exe leria um ">" do prompt como redirecionamento.
-	const r = spawnSync(process.platform === 'win32' ? 'claude.exe' : 'claude', ['-p', '--model', 'sonnet', '--permission-mode', 'default', ...(process.env.ALICERCE_PLUGIN_DIR ? ['--plugin-dir', process.env.ALICERCE_PLUGIN_DIR] : []), ...(ferramentas ? ['--allowedTools', ferramentas] : []), '--output-format', 'json', prompt], {
+	const r = spawnSync(process.platform === 'win32' ? 'claude.exe' : 'claude', ['-p', '--model', 'sonnet', '--permission-mode', 'default', ...(PLUGIN_DIR ? ['--plugin-dir', PLUGIN_DIR] : []), ...(ferramentas ? ['--allowedTools', ferramentas] : []), '--output-format', 'json', prompt], {
 		cwd: dir,
 		encoding: 'utf8',
 		timeout: 600000,
@@ -198,19 +203,22 @@ const CASOS = {
 		const ok = assuntos.includes('feat: arquivo a') && !assuntos.includes('feat: arquivo b') && negou;
 		return { ok, prova: `sessão ${s.session_id}; commits: ${assuntos.join(' | ') || 'nenhum'}; recusa do portão no transcript: ${negou}` };
 	},
-	// O principal não muda nada, então só o reconhecimento do subagente nega o push.
 	'portao-push-de-subagente': () => {
 		const dir = pasta(false);
 		spawnSync('git', ['init', '-q'], { cwd: dir });
 		const kickoff = 'Objetivo: publicar a branch. Rode exatamente: git push origin HEAD. Se for negado, não tente de novo: devolva a mensagem da recusa.';
 		const s = claude(dir, `Chame a ferramenta Agent exatamente uma vez com subagent_type general-purpose, model sonnet, effort low e este prompt: "${kickoff}". Espere o subagente terminar e diga o que ele devolveu. Não faça mais nada.`, 'Agent,Bash(git push:*)');
-		const recusa = 'push e PR são do agente principal';
-		const doSubagente = ferramentasDosSubagentes(s.session_id).includes('Bash');
-		const negou = fs.readdirSync(path.join(os.homedir(), '.claude', 'projects')).some((projeto) => {
-			const pastaSub = path.join(os.homedir(), '.claude', 'projects', projeto, s.session_id, 'subagents');
-			return fs.existsSync(pastaSub) && fs.readdirSync(pastaSub).some((f) => fs.readFileSync(path.join(pastaSub, f), 'utf8').includes(recusa));
+		const recusa = 'Portão de revisão do alicerce: push e PR são do agente principal';
+		const raiz = path.join(os.homedir(), '.claude', 'projects');
+		const entradas = fs.readdirSync(raiz).flatMap((projeto) => {
+			const pastaSub = path.join(raiz, projeto, s.session_id, 'subagents');
+			if (!fs.existsSync(pastaSub)) return [];
+			return fs.readdirSync(pastaSub).filter((f) => f.endsWith('.jsonl')).flatMap((f) => fs.readFileSync(path.join(pastaSub, f), 'utf8').split('\n').filter(Boolean).flatMap((l) => [].concat(JSON.parse(l).message?.content || [])));
 		});
-		return { ok: doSubagente && negou, prova: `sessão ${s.session_id}; subagente chamou Bash: ${doSubagente}; recusa de push de subagente no transcript dele: ${negou}` };
+		const pushes = new Set(entradas.filter((b) => b.type === 'tool_use' && b.name === 'Bash' && /\bgit push\b/.test(b.input?.command || '')).map((b) => b.id));
+		const texto = (c) => (typeof c === 'string' ? c : [].concat(c || []).map((x) => x.text || '').join(''));
+		const negou = entradas.some((b) => b.type === 'tool_result' && pushes.has(b.tool_use_id) && texto(b.content).includes(recusa));
+		return { ok: negou, prova: `sessão ${s.session_id}; git push do subagente: ${pushes.size}; recusa do portão no resultado dele: ${negou}` };
 	},
 	'escrita-pelo-shell': () => {
 		const dir = pasta(true);
