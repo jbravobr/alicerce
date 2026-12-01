@@ -175,6 +175,7 @@ for (const [comando, esperado, dialeto] of [
 	['git add .audit/ && git commit -m "chore: trilha"', 'publica commit msg=chore: trilha'],
 	['git add .audit && git commit -m "chore: trilha"', 'publica commit msg=chore: trilha'],
 	['git add ./decisions.tsv && git commit -m "chore: trilha"', 'publica commit msg=chore: trilha'],
+	['git add .audit/tarefa-resume.md decisions.tsv && git commit -m "chore: trilha"', 'publica commit msg=chore: trilha'],
 	// P8: opções do gh antes e depois de pr; a CLI do Origin.
 	['gh pr -R o/r create --fill', 'publica'],
 	['gh -R o/r pr merge 12', 'publica'],
@@ -394,6 +395,12 @@ fs.appendFileSync(path.join(repo, 'decisions.tsv'), '2026-03-01T10:00:00Z\tf\td\
 git('add', 'decisions.tsv');
 transcript();
 espera('portão: commit só de log, sem mudança', v('git commit -m "chore: trilha"'), 'livre');
+fs.mkdirSync(path.join(repo, '.audit'), { recursive: true });
+fs.writeFileSync(path.join(repo, '.audit', 'tarefa-resume.md'), 'Fase atual: F2\n');
+git('add', '.audit/tarefa-resume.md');
+transcript(uso('Write', { file_path: path.join(repo, '.audit', 'tarefa-resume.md'), content: 'Fase atual: F2\n' }));
+espera('portão: commit só da nota de retomada e do log, sem revisão', v('git commit -m "chore: trilha"'), 'livre');
+git('reset', '-q', '.audit/tarefa-resume.md');
 subagente(uso('Edit', { file_path: path.join(repo, 'a.js'), old_string: '1', new_string: '2' }));
 transcript();
 espera('portão: commit só de log, com Edit de subagente', v('git commit -m "chore: trilha"'), 'deny');

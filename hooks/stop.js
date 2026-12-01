@@ -9,6 +9,8 @@ const path = require('path');
 const { execFileSync } = require('child_process');
 const { raizDoProjeto, logsDe } = require('./logs');
 
+const FASE_DO_HOOK = 'registro-automático';
+
 function sai(objeto) {
 	if (objeto) process.stdout.write(JSON.stringify(objeto));
 	process.exit(0);
@@ -60,11 +62,58 @@ function linhasDaSessao(linhas, sessao, inicio) {
 	});
 }
 
-function pendencias(raiz, inicio, sessao) {
-	const logs = logsDe(raiz).map(linhasDoLog);
-	const todas = logs.flat();
+function pendencias(todas, daSessao) {
 	const fecha = (d, c) => d !== c && d.fase !== 'start' && Date.parse(d.ts) >= Date.parse(c.ts) && [d.fase, d.decisao, d.porque, d.evidencia, d.resultado].join('\t').includes(c.ts);
-	return logs.flatMap((linhas) => linhasDaSessao(linhas, sessao, inicio)).filter((c) => c.resultado.trim().toLowerCase() === 'open' && !todas.some((d) => fecha(d, c)));
+	return daSessao.filter((c) => c.resultado.trim().toLowerCase() === 'open' && !todas.some((d) => fecha(d, c)));
+}
+
+const PLAYBOOK_DA_NOTA = path.join(__dirname, '..', 'playbooks', 'pause-safely.md');
+const MARCADOR = /^\W*fase atual\s*:\s*(.+?)\s*$/imu;
+const FASE_SEGURA = /^[\p{L}\p{N} ._-]{1,40}$/u;
+const TS_SEGURO = /^[\dT:.Z+-]{1,40}$/;
+const normalizaFase = (fase) => fase.trim().replace(/\s+/g, ' ').toLowerCase();
+const instante = (linha) => {
+	const ts = Date.parse(linha.ts);
+	return Number.isNaN(ts) ? -Infinity : ts;
+};
+
+function estadoDaNota(caminho) {
+	if (!fs.existsSync(caminho)) return { tipo: 'ausente' };
+	const marcador = MARCADOR.exec(fs.readFileSync(caminho, 'utf8'));
+	if (!marcador) return { tipo: 'sem-marcador' };
+	const fase = marcador[1].replace(/^[*`\s]+|[*`\s.]+$/g, '');
+	return ['concluído', 'concluido'].includes(normalizaFase(fase)) ? { tipo: 'concluida' } : { tipo: 'ativa', fase };
+}
+
+function nomeDaFase({ ts, fase }) {
+	if (FASE_SEGURA.test(fase)) return `\`${fase}\``;
+	return TS_SEGURO.test(ts) ? `a fase da linha de \`${ts}\` do log` : 'a fase da linha mais nova desta sessão no log';
+}
+
+const PEDIDO_DA_NOTA = {
+	ausente: (maisNova, fasesDistintas) => fasesDistintas >= 2 && 'Esta sessão trabalhou em mais de uma fase e ainda não tem nota de retomada. Crie a nota antes de parar.',
+	concluida: (maisNova, fasesDistintas) => fasesDistintas >= 2 && 'A nota de retomada marca o trabalho como concluído, e esta sessão trabalhou em mais de uma fase. Reescreva a nota para o trabalho atual antes de parar.',
+	ativa: (maisNova, fasesDistintas, estado) => normalizaFase(estado.fase) !== normalizaFase(maisNova.fase) && 'A linha `Fase atual:` da nota de retomada não traz a fase da linha mais nova desta sessão no log de decisões. Atualize a nota antes de parar.',
+	'sem-marcador': () => 'A nota de retomada não tem a linha `Fase atual: <fase>`. Acrescente essa linha antes de parar.',
+};
+
+function cobrancaDaNota(maisNova, fasesDistintas, estado) {
+	const pedido = PEDIDO_DA_NOTA[estado.tipo](maisNova, fasesDistintas, estado);
+	return pedido ? `${pedido} A fase atual é ${nomeDaFase(maisNova)}.` : null;
+}
+
+// `symbolic-ref` dá o nome também numa branch ainda sem commit.
+function slugDaNota(raiz, sessao) {
+	let branch = '';
+	if (fs.existsSync(path.join(raiz, '.git'))) {
+		try {
+			branch = execFileSync('git', ['symbolic-ref', '--short', '-q', 'HEAD'], { cwd: raiz, encoding: 'utf8', stdio: 'pipe', timeout: 3000 }).trim();
+		} catch (erro) {
+			if (erro.status !== 1) throw erro;
+		}
+	}
+	const slug = branch ? branch.slice(branch.lastIndexOf('/') + 1) : `sessao-${sessao.slice(0, 8)}`;
+	return slug.replace(/[^\p{L}\p{N}._-]/gu, '-');
 }
 
 function registrouDesde(raiz, inicio) {
@@ -114,7 +163,7 @@ try {
 		// O modelo não registrou: o hook deixa a trilha e uma pendência para a próxima sessão.
 		const lista = [...editados].slice(0, 5).join(', ') + (editados.size > 5 ? ` e mais ${editados.size - 5}` : '');
 		try {
-			execFileSync(process.execPath, [script, log, 'registro-automático', 'sessão terminou sem registrar as próprias decisões', `editou ${lista}`, `sessão ${evento.session_id || 'desconhecida'}`, 'open'], { stdio: 'pipe', timeout: 20000 });
+			execFileSync(process.execPath, [script, log, FASE_DO_HOOK, 'sessão terminou sem registrar as próprias decisões', `editou ${lista}`, `sessão ${evento.session_id || 'desconhecida'}`, 'open'], { stdio: 'pipe', timeout: 20000 });
 		} catch (erro) {
 			sai({ systemMessage: `alicerce: a sessão editou ${raiz} sem registrar decisões, e o hook não deu para gravar a linha open no ${log}: ${String(erro.stderr || erro.message).trim().split('\n')[0]}` });
 		}
@@ -122,13 +171,29 @@ try {
 	}
 	const motivos = [];
 	if (semRegistro) motivos.push(`Esta sessão editou arquivos de ${raiz} e não gravou nenhuma linha no log de decisões. Registre as decisões e os checkpoints desta sessão antes de parar, com: ${comando}`);
-	const abertas = pendencias(raiz, inicio, String(evento.session_id || ''));
+	const sessao = String(evento.session_id || '');
+	const logs = logsDe(raiz).map(linhasDoLog);
+	const daSessao = logs.flatMap((linhas) => linhasDaSessao(linhas, sessao, inicio));
+	const abertas = pendencias(logs.flat(), daSessao);
 	if (abertas.length) {
 		const lista = abertas.slice(0, 10).map((c) => `- ${c.ts}: ${c.decisao.slice(0, 60)}`).join('\n') + (abertas.length > 10 ? `\ne mais ${abertas.length - 10}` : '');
 		motivos.push(`Esta sessão deixou ${abertas.length} pendência(s) sem fechamento no log de decisões:\n${lista}\nFeche cada uma com uma linha nova que cite o ts completo dela na coluna evidence. Uma pendência adiada de verdade também recebe uma linha, que cita o ts e diz para quando foi adiada. Grave com: ${comando}`);
 	}
-	if (motivos.length) sai({ decision: 'block', reason: motivos.join('\n\n') });
-	sai();
+	let aviso;
+	try {
+		const proprias = daSessao.filter((l) => l.fase !== FASE_DO_HOOK && l.fase.trim());
+		if (sessao && proprias.length) {
+			const maisNova = proprias.reduce((a, b) => (instante(b) >= instante(a) ? b : a));
+			const fasesDistintas = new Set(proprias.map((l) => normalizaFase(l.fase))).size;
+			const caminho = path.join(raiz, '.audit', `${slugDaNota(raiz, sessao)}-resume.md`);
+			const pedido = cobrancaDaNota(maisNova, fasesDistintas, estadoDaNota(caminho));
+			if (pedido) motivos.push(`${pedido} A nota fica em \`${caminho}\`. Siga o passo 4 do playbook ${PLAYBOOK_DA_NOTA}: a nota precisa da linha \`Fase atual: <fase>\`, com a fase escrita como na coluna phase do log, e essa linha vira \`Fase atual: concluído\` quando o trabalho termina. Depois de um /clear, o usuário retoma o trabalho com /alicerce:retomar.`);
+		}
+	} catch (erro) {
+		aviso = `alicerce stop: a nota de retomada não foi conferida (${erro.message})`;
+	}
+	if (motivos.length) sai({ decision: 'block', reason: motivos.join('\n\n'), ...(aviso && { systemMessage: aviso }) });
+	sai(aviso && { systemMessage: aviso });
 } catch (erro) {
 	sai({ systemMessage: `alicerce stop: o registro desta sessão não foi conferido (${erro.message})` });
 }
