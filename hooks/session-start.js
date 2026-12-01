@@ -71,7 +71,7 @@ try {
 
 	if (sessaoNova) {
 		const nota = notaMaisRecente(cwd);
-		if (nota) saida.push(`nota de retomada mais recente: \`${nota.caminho}\`, gravada em ${nota.data}. Leia-a se esta sessão continua aquele trabalho. A data mostra se ela é de outro trabalho.`);
+		if (nota) saida.push(`nota de retomada mais recente: \`${nota.caminho}\`, gravada em ${nota.data}. Leia-a se esta sessão continua aquele trabalho. A data mostra se ela é de outro trabalho. O usuário pode retomar o trabalho dela com \`/alicerce:retomar\`.`);
 	}
 
 	process.stdout.write(saida.join('\n') + '\n');

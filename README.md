@@ -4,6 +4,25 @@ Plugin do Claude Code com regras de engenharia, playbooks e guardrails para agen
 
 Um agente de código lê as suas instruções e decide, a cada passo, se vai segui-las. Uma regra que protege algo caro, como o histórico de decisões ou uma branch compartilhada, não pode depender dessa decisão. O alicerce põe cada regra no mecanismo que dá a garantia que ela pede. Os princípios chegam por hook no início de toda sessão e de todo subagente. Os procedimentos ficam em playbooks e skills, lidos quando a tarefa pede. As proteções que não podem falhar são hooks em Node que o Claude Code executa sempre, e cada uma tem teste.
 
+## Uso rápido
+
+A tabela traz o que você digita para cada tarefa comum. Os comandos sem o prefixo `alicerce:` são do próprio Claude Code.
+
+| Quero | Digite |
+| --- | --- |
+| Configurar o plugin depois de instalar | `/alicerce:setup` |
+| Revisar antes de publicar | `/alicerce:no-comments`. O agente roda o painel de revisão pelo playbook **Antes do commit**. |
+| Fechar um trabalho longo ou desassistido | `/alicerce:show-me-your-work` |
+| Escrever documentação, mensagem de commit ou descrição de PR | `/alicerce:technical-writing` |
+| Pausar e salvar o plano | "pause com segurança", ou pergunte se pode digitar `/clear` |
+| Limpar o contexto | `/clear` |
+| Retomar depois do `/clear` | `/alicerce:retomar` |
+| Voltar à conversa anterior inteira | `/resume` |
+| Compactar e manter a conversa | `/compact <foco>` |
+| Publicar sem a revisão do `portao.js` | `! git commit -m "<mensagem>"` |
+
+Num trabalho com fases, o `stop.js` cobra a nota de retomada quando a fase muda, e o agente atualiza a nota antes de parar. A nota traz a linha `Fase atual: <fase>`, e é essa linha que o `stop.js` confere. Quando o trabalho termina, a linha vira `Fase atual: concluído`. Com a nota em dia, você digita `/clear`. Na sessão nova, você digita `/alicerce:retomar`. A seção [Hooks](#hooks) diz quando o `stop.js` cobra a nota. O playbook [Pausar com segurança](playbooks/pause-safely.md) diz o que a nota traz.
+
 ## O que o plugin entrega
 
 ### Regras
@@ -24,12 +43,12 @@ O `hooks/hooks.json` registra estes hooks:
 | Hook | Quando roda | O que garante |
 | --- | --- | --- |
 | `regras.js` | `SessionStart` e `SubagentStart` | Toda sessão e todo subagente recebem as regras inteiras. |
-| `session-start.js` | `SessionStart` | O agente recebe o id da sessão, o caminho do transcript e o caminho do log. Numa sessão nova, aberta ao iniciar o Claude Code ou por `/clear`, o hook grava a linha `start` quando o log já tem linhas. Nessa sessão, ele também informa o caminho e a data da nota `.audit/*-resume.md` mais recente, sem o conteúdo dela. |
+| `session-start.js` | `SessionStart` | O agente recebe o id da sessão, o caminho do transcript e o caminho do log. Numa sessão nova, aberta ao iniciar o Claude Code ou por `/clear`, o hook grava a linha `start` quando o log já tem linhas. Nessa sessão, ele também informa o caminho e a data da nota `.audit/*-resume.md` mais recente, sem o conteúdo dela. O aviso diz que você pode retomar com `/alicerce:retomar`. |
 | `pre-compact.js` | `PreCompact`, na compactação manual e na automática | O resumo da compactação recebe instruções para guardar o objetivo, a condição de saída, os arquivos editados com a verificação de cada um, as pendências e o próximo passo. As instruções apontam pelo caminho os logs de decisões e o transcript. O hook não repete o texto que você passa em `/compact <texto>`, porque o próprio Claude Code junta esse texto às instruções do hook. O hook nunca bloqueia a compactação. |
 | `guard.js` | Antes de `Edit`, `Write`, `Bash`, `PowerShell` e `Agent` | `Edit` e `Write` não alteram o log. Um comando de shell que cita o log é negado, a não ser que só leia o log ou chame o `scripts/log.js` pelo caminho literal. Uma chamada `Agent` sem `model` e `effort` da política é negada. Um push forçado pede a sua confirmação. |
-| `portao.js` | Antes de `Bash` e `PowerShell` | Toda publicação do agente principal passa por revisão. Publicação é `git commit`, `merge`, `cherry-pick`, `revert`, `am` e `push`, e também `gh pr create`, `gh pr merge` e `origin pr create`. A janela começa na última publicação aceita do agente principal que tem mudança depois dela. Uma publicação sem mudança depois dela não recomeça a janela, então commits pequenos seguidos usam a mesma revisão. Mudança é um `Edit`, `Write` ou `NotebookEdit` sem erro, do agente principal ou de subagente, em arquivo fora dos logs, em qualquer worktree do repositório, ou um commit de subagente. A revisão é um `alicerce:comment-sicko` concluído e um par de painel concluído, lançados depois da primeira mudança da janela. O par é duas chamadas `Agent` com o mesmo `prompt`, uma em `fable` e outra em `opus`. Um commit, `cherry-pick`, `revert` ou `am` exige revisão quando a janela tem mudança ou quando o commit leva arquivo fora dos logs. Um push, merge ou PR exige revisão só quando a janela tem commit de subagente. O hook nega push e PR de subagente e deixa passar as outras chamadas de subagente. Ele também nega o `git commit` cujo primeiro `-m` não começa com `type(scope): subject`, `fixup!`, `squash!`, `amend!`, `Merge ` ou `Revert "`. |
+| `portao.js` | Antes de `Bash` e `PowerShell` | Toda publicação do agente principal passa por revisão. Publicação é `git commit`, `merge`, `cherry-pick`, `revert`, `am` e `push`, e também `gh pr create`, `gh pr merge` e `origin pr create`. A janela começa na última publicação aceita do agente principal que tem mudança depois dela. Uma publicação sem mudança depois dela não recomeça a janela, então commits pequenos seguidos usam a mesma revisão. Mudança é um `Edit`, `Write` ou `NotebookEdit` sem erro, do agente principal ou de subagente, em arquivo fora dos logs, em qualquer worktree do repositório, ou um commit de subagente. Para o portão, a nota de retomada `.audit/*-resume.md` conta como log. A revisão é um `alicerce:comment-sicko` concluído e um par de painel concluído, lançados depois da primeira mudança da janela. O par é duas chamadas `Agent` com o mesmo `prompt`, uma em `fable` e outra em `opus`. Um commit, `cherry-pick`, `revert` ou `am` exige revisão quando a janela tem mudança ou quando o commit leva arquivo fora dos logs. Um push, merge ou PR exige revisão só quando a janela tem commit de subagente. O hook nega push e PR de subagente e deixa passar as outras chamadas de subagente. Ele também nega o `git commit` cujo primeiro `-m` não começa com `type(scope): subject`, `fixup!`, `squash!`, `amend!`, `Merge ` ou `Revert "`. |
 | `integrity.js` | Depois de `Bash` e `PowerShell` | O log ainda começa com a cópia guardada antes do comando. Se não começa, o hook restaura a cópia, explica o motivo ao agente e avisa você. |
-| `stop.js` | No fim de cada turno | Uma sessão que editou o projeto deixa uma linha no log. Sem ela, o hook devolve o turno uma vez. Na segunda tentativa, ele mesmo grava uma linha com `result` igual a `open`. O hook também devolve o turno uma vez quando a sessão gravou uma linha `open`, no trecho do log que começa na linha `start` dela, e nenhuma linha posterior cita o `ts` completo dela. O motivo traz a lista dessas linhas. |
+| `stop.js` | No fim de cada turno | Uma sessão que editou o projeto deixa uma linha no log. Sem ela, o hook devolve o turno uma vez. Na segunda tentativa, ele mesmo grava uma linha com `result` igual a `open`. O hook também devolve o turno uma vez quando a sessão gravou uma linha `open`, no trecho do log que começa na linha `start` dela, e nenhuma linha posterior cita o `ts` completo dela. O motivo traz a lista dessas linhas. O hook ainda devolve o turno uma vez para cobrar a nota de retomada, no mesmo bloqueio das outras regras. A nota é só o `.audit/<slug>-resume.md` da raiz, com o `<slug>` tirado da branch como no passo 4 do playbook **Pausar com segurança**. Com HEAD destacado ou fora de git, o `<slug>` é `sessao-` seguido dos 8 primeiros caracteres do id da sessão. Se o git falha de outro jeito, o hook não cobra a nota e avisa você. Para essa cobrança, as linhas da sessão são as do mesmo trecho do log, sem a fase `registro-automático` e sem `phase` vazia. Sem linhas da sessão ou sem id da sessão, o hook nunca cobra a nota. Na nota, o hook lê só a primeira linha `Fase atual: <fase>`, que pode vir com `**`, crase ou marcador de lista. A nota ausente ou com `Fase atual: concluído` é cobrada quando as linhas da sessão têm duas ou mais fases distintas. A nota com outra fase é cobrada quando essa fase não é a `phase` da linha mais nova da sessão. A comparação não diferencia maiúsculas de minúsculas e junta espaços seguidos. A nota sem a linha é sempre cobrada. Uma linha do log com `ts` inválido conta como a mais antiga. O motivo traz o caminho da nota e aponta para o passo 4 do playbook. Ele cita a `phase` só quando ela tem até 40 caracteres entre letras, dígitos, espaços, pontos, hífens e sublinhados. Senão, cita o `ts` da linha. O hook não escreve a nota. |
 
 A política do `Agent` aceita `model` igual a `opus`, `fable` ou `sonnet`, e `effort` igual a `low`, `medium`, `high` ou `xhigh`. Um fork fica de fora. O `hooks/logs.js` é o código comum dos hooks do log.
 
@@ -48,7 +67,7 @@ Um playbook é um arquivo com os passos de um tipo de tarefa. O agente lê o pla
 | Antes do commit | `playbooks/antes-do-commit.md` | O `alicerce:comment-sicko` e o painel de revisão rodam antes de toda publicação do agente principal. O `portao.js` confere. |
 | Abrir um PR | `playbooks/opening-a-pr.md` | Título `type(scope): subject`, corpo com menos de 40 linhas e PR pronto para revisão. |
 | Retomada de sessão | `playbooks/session-pickup.md` | O agente lê a trilha anterior e não refaz trabalho concluído. |
-| Pausar com segurança | `playbooks/pause-safely.md` | Só quando você pede. Um commit `chore(wip):` e uma nota de retomada em `.audit/`. |
+| Pausar com segurança | `playbooks/pause-safely.md` | Vale quando você pede uma pausa, pergunta se pode digitar `/clear` ou fala em sessão nova. Um commit `chore(wip):` e uma nota de retomada em `.audit/<slug>-resume.md`. |
 | Execução autônoma | `playbooks/autonomous-run.md` | Uma condição de saída verificável, definida antes da primeira iteração. |
 
 ### Skills e agentes
@@ -61,6 +80,7 @@ Skills e agentes levam o prefixo `alicerce:`.
 | `/alicerce:no-comments` | Skill | Antes de toda publicação do agente principal (commit, merge, cherry-pick, revert, am, push ou PR), dispara o `alicerce:comment-sicko` e corrige os achados aceitos. |
 | `/alicerce:show-me-your-work` | Skill | No fim de trabalho longo ou desassistido, audita o log contra o transcript e manda outro modelo revisar a trilha. |
 | `/alicerce:setup` | Skill | Configura o plugin depois de instalar. Roda só quando você chama. |
+| `/alicerce:retomar [caminho da nota]` | Skill | Retoma o trabalho pela nota de retomada, depois de um `/clear`. Escolhe a nota nesta ordem: o caminho passado, a nota do `<slug>` da branch e a nota que o `session-start.js` informou. Lê a nota, as últimas 20 linhas do `decisions.tsv` e dos `.audit/*.tsv` da raiz, o `git status` e o `git log`, e segue o playbook `session-pickup`. Não abre log por um caminho tirado da nota. Responde com o objetivo, a fase, o próximo passo e as divergências entre a nota e o repositório. Sempre pergunta antes de continuar o trabalho. Roda só quando você chama. |
 | `alicerce:technical-writer` | Agente | O dono da documentação. Carrega a skill `technical-writing` e tem `Bash` e `PowerShell` para rodar o que documenta. |
 | `alicerce:comment-sicko` | Agente | Apaga comentários e marca com `MUST KILL` o código que precisa mudar para dispensar o comentário. Não escreve código de aplicação. |
 
@@ -181,7 +201,7 @@ Antes de mudar um arquivo, o `install.js` guarda a versão anterior com o sufixo
 	node tests/run.js
 	```
 
-	O comando imprime a contagem de cada uma das seis suítes e sai com 1 se um caso falha. Na versão 3.2.0, a última linha é `total: 678 ok, 0 falha(s)`.
+	O comando imprime a contagem de cada uma das seis suítes e sai com 1 se um caso falha. Na versão 3.3.0, a última linha é `total: 728 ok, 0 falha(s)`.
 
 As suítes chamam os hooks e os scripts com entradas fixas. Elas não abrem sessão nem chamam modelo.
 
@@ -216,6 +236,11 @@ Para provar a versão de uma branch antes de ela chegar à `master`, defina `ALI
 - O `integrity.js` aceita qualquer acréscimo, mesmo fora do formato. Ele roda só depois de `Bash` e `PowerShell`, então uma alteração feita por outra ferramenta só volta no próximo comando de shell.
 - O `stop.js` conta só edições feitas por `Edit`, `Write` e `NotebookEdit`. Um arquivo mudado pelo shell não conta.
 - A regra do `stop.js` vale em todo repositório onde a sessão edita, e o hook cria o `decisions.tsv` quando ele não existe.
+- O `stop.js` confere só a linha `Fase atual:` da nota de retomada. Ele não confere o resto do conteúdo, e uma nota que só tem essa linha, com a fase certa, passa.
+- Sem nota, ou com a nota em `Fase atual: concluído`, o `stop.js` não cobra uma sessão que gravou linhas de uma fase só. Um `/clear` depois dessa sessão perde o plano que estava só no contexto.
+- A nota de retomada é versionada e pode chegar de uma branch de terceiros. A `/alicerce:retomar` lê essa nota como texto do projeto. Por isso, a skill sempre pergunta antes de continuar, mesmo quando a nota registra uma autorização.
+- No modo sem linha `start` desta sessão num log, linhas de outra execução gravadas depois do início desta contam como desta sessão, para as pendências e para a nota.
+- Com HEAD destacado ou fora de git, o slug muda a cada sessão. Nesse caso, a `/alicerce:retomar` não acha a nota pelo slug e usa a nota que o `session-start.js` informou.
 - Os hooks do log valem só para `decisions.tsv` e `.audit/*.tsv`.
 - As cópias do log ficam na pasta temporária do usuário, ao alcance de qualquer processo dele. Contra adulteração deliberada, a barreira é o histórico no servidor git. Neste repositório, a branch `master` recusa push forçado e deleção e exige histórico linear.
 - A segunda opinião usa outro modelo do mesmo fornecedor, porque o Claude Code só oferece modelos Claude. A garantia é mais fraca que a revisão por outro fornecedor, pedida no original.

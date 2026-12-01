@@ -128,7 +128,8 @@ espera('agentes citados com prefixo alicerce:', semPrefixo.map((f) => path.relat
 // O plugin não tem CLAUDE.md: os textos apontam para as regras do alicerce.
 const citamClaudeMd = textos.filter((f) => /`CLAUDE\.md`/.test(fs.readFileSync(f, 'utf8')));
 espera('textos sem referência ao CLAUDE.md', citamClaudeMd.map((f) => path.relative(RAIZ, f)).join(', ') || 'nenhum', 'nenhum');
-espera('skills na raiz do plugin', String(['technical-writing', 'no-comments', 'show-me-your-work'].every((s) => fs.existsSync(path.join(RAIZ, 'skills', s, 'SKILL.md')))), 'true');
+espera('skills na raiz do plugin', String(['technical-writing', 'no-comments', 'show-me-your-work', 'retomar'].every((s) => fs.existsSync(path.join(RAIZ, 'skills', s, 'SKILL.md')))), 'true');
+espera('retomar só roda quando o usuário chama', String(/^disable-model-invocation: true\r?$/m.test(fs.readFileSync(path.join(RAIZ, 'skills', 'retomar', 'SKILL.md'), 'utf8').split(/^---\r?$/m)[1] || '')), 'true');
 espera('agentes na raiz do plugin', String(['technical-writer', 'comment-sicko'].every((a) => fs.existsSync(path.join(RAIZ, 'agents', `${a}.md`)))), 'true');
 
 console.log(falhas === 0 ? '\nTODOS OK' : `\n${falhas} FALHA(S)`);

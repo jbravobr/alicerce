@@ -143,7 +143,8 @@ const SICKO = 'alicerce:comment-sicko';
 const MARCA = 'Portão de revisão do alicerce';
 
 const PASTA_DE_LOG = /(?:^|[\\/])\.audit[\\/]?$/i;
-const naoLog = (arquivo) => !EH_LOG.test(arquivo) && !PASTA_DE_LOG.test(arquivo);
+const NOTA_DE_RETOMADA = /(?:^|[\\/])\.audit[\\/][^\\/]+-resume\.md$/i;
+const naoLog = (arquivo) => !EH_LOG.test(arquivo) && !PASTA_DE_LOG.test(arquivo) && !NOTA_DE_RETOMADA.test(arquivo);
 
 // Os eventos da linha do tempo. ts é o instante em milissegundos; numa revisão, o do lançamento.
 const evento = {
