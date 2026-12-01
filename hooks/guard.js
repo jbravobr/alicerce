@@ -59,7 +59,7 @@ function segmentoPermitido(s) {
 function escreveNoLog(comando) {
 	if (CITA_LOG.test(comando) && (SUBSTITUICAO_DE_COMANDO_OU_PROCESSO.test(comando) || EXPANDE_VARIAVEL.test(comando))) return true;
 	return segmentos(comando).some((s) => {
-		const texto = [...s.palavras, ...s.alvos].join(' ');
+		const texto = [...s.palavras, ...s.alvos, ...s.entradas, ...s.corpos].join(' ');
 		return CITA_LOG.test(texto) && !segmentoPermitido(s);
 	});
 }

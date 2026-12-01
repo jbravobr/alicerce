@@ -1,8 +1,9 @@
 const fs = require('fs');
+const os = require('os');
 const path = require('path');
 const { execFileSync } = require('child_process');
 const { raizDoProjeto } = require('./logs');
-const { SUBSTITUICAO_DE_COMANDO_OU_PROCESSO, EH_LOG, LEITURA, segmentos, programa, chamaScriptDoLog, subcomandoGit } = require('./comando');
+const { EH_LOG, LEITURA, le, programa, chamaScriptDoLog, subcomandoGit } = require('./comando');
 
 const SEQUENCIA = ['--abort', '--quit', '--continue'];
 const ESTRATEGIA = ['--strategy', '--strategy-option', '--cleanup'];
@@ -17,6 +18,7 @@ const SUBCOMANDOS = {
 const EMBRULHOS = {
 	env: { curtasComValor: 'uCS', longasComValor: ['--unset', '--chdir', '--split-string'] },
 	command: {},
+	exec: {},
 	sudo: { curtasComValor: 'ugCDhprtTU', longasComValor: ['--user', '--group', '--close-from', '--chdir', '--host', '--prompt', '--role', '--type', '--command-timeout', '--other-user'] },
 	nohup: {},
 	time: { curtasComValor: 'fo', longasComValor: ['--format', '--output'] },
@@ -24,15 +26,60 @@ const EMBRULHOS = {
 };
 const PS_COM_VALOR = new Set(['executionpolicy', 'ep', 'ex', 'workingdirectory', 'wd', 'outputformat', 'of', 'o', 'inputformat', 'if', 'in', 'windowstyle', 'w', 'configurationname', 'config', 'settingsfile', 'custompipename', 'version', 'v']);
 const LIMITE_DE_SHELLS_ANINHADOS = 4;
-const SO_TEXTO = new Set([...LEITURA, 'echo', 'printf', 'write-output', 'write-host']);
-// Sem hífen depois do nome: git merge-base e git commit-tree não publicam.
-const PUBLICA_BRUTO = [/\bgit\b.*\b(commit|merge|cherry-pick|revert|am|push)(?![\w-])/, /\bgh\s+pr\s+(create|merge)\b/];
-const EXPANDE_VARIAVEL = /\$\{/;
-const FORMATO = /^(feat|fix|docs|style|refactor|perf|test|build|ci|chore|revert)(\([^()]+\))?!?: \S/;
+// Programas que só leem ou imprimem o texto dos argumentos: citar git push neles não publica.
+const SO_TEXTO = new Set([...LEITURA, 'echo', 'printf', 'write-output', 'write-host', 'rg', 'sed', 'awk', 'findstr', 'jq', 'where-object', 'select-object', 'sort', 'uniq', 'chmod', 'sort-object', 'out-null', 'out-host', 'out-string', 'format-table', 'format-list', 'true', 'false', 'test', '[', 'pwd', 'sleep', 'start-sleep']);
+// Os de SO_TEXTO que escrevem num arquivo com estas opções.
+const ESCREVE_COM = {
+	sed: (args) => args.some((a) => /^(-[^-]*i|--in-place)/.test(a)),
+	awk: (args) => args.includes('inplace'),
+	sort: (args) => args.some((a) => /^(-[^-]*o|--output)/.test(a)),
+	uniq: (args) => args.filter((a) => !a.startsWith('-')).length > 1,
+	chmod: () => true,
+};
+// Executores que rodam um comando que o parser não lê: neles, o texto bruto decide.
+const sempre = () => true;
+const interpreta = (opcao) => (args, corpos) => corpos.length > 0 || args.some((a) => opcao.test(a));
+const EXECUTORES = {
+	timeout: sempre,
+	nice: sempre,
+	watch: sempre,
+	'start-process': sempre,
+	saps: sempre,
+	start: sempre,
+	'invoke-expression': sempre,
+	iex: sempre,
+	find: (args) => args.some((a) => /^-exec(dir)?$/.test(a)),
+	node: interpreta(/^(-[ep]|-pe|--eval|--print)(=|$)/),
+	bun: interpreta(/^(-[ep]|--eval|--print)(=|$)/),
+	deno: interpreta(/^(eval|-e|--eval)$/),
+	python: interpreta(/^-[A-Za-z]*c$/),
+	python3: interpreta(/^-[A-Za-z]*c$/),
+	py: interpreta(/^-[A-Za-z]*c$/),
+	perl: interpreta(/^-[A-Za-z]*[eE]$/),
+	ruby: interpreta(/^-[A-Za-z]*e$/),
+};
+// CLIs de pull request e os verbos que publicam.
+const CLIS_DE_PR = { gh: ['create', 'merge'], origin: ['create'] };
+const OPCOES_DO_GH = { curtasComValor: 'R', longasComValor: ['--repo', '--hostname'] };
+// Palavras do shell que abrem um comando e não são o programa.
+const PREFIXOS_DO_SHELL = new Set(['if', 'then', 'else', 'elif', 'do', 'while', 'until', '!']);
+const PALAVRAS_DO_SHELL = new Set(['fi', 'done', 'esac', 'for', 'foreach', 'in', 'case', 'function', 'try', 'catch', 'finally']);
+const NAVEGA = new Set(['cd', 'chdir', 'set-location', 'sl', 'pushd', 'push-location', 'popd', 'pop-location']);
+// Subcomandos do git que não mudam a árvore de trabalho. add, stage, rm e mv entram
+// aqui porque o próprio segmento já diz se levam código.
+const GIT_SEM_ESCRITA = new Set(['status', 'diff', 'log', 'show', 'blame', 'ls-files', 'ls-tree', 'rev-parse', 'branch', 'remote', 'fetch', 'config', 'describe', 'shortlog', 'reflog', 'grep', 'cat-file', 'merge-base', 'tag', 'notes', 'worktree', 'help', 'version', 'var', 'check-ignore', 'check-attr', 'for-each-ref', 'show-ref', 'name-rev', 'count-objects', 'add', 'stage', 'rm', 'mv']);
+// Redirecionamento que não grava arquivo do projeto.
+const SEM_EFEITO = /^(\d+|&\d+|-|\/dev\/null|nul|\$null)$/i;
+const VERBOS_DO_GIT = /(?<![\w-])(commit|merge|cherry-pick|revert|am|push)(?![\w-])/g;
+const PR_BRUTO = /\bgh\b[\s\S]*?\bpr\b[\s\S]*?\b(?:create|merge)\b|\borigin\b[\s\S]*?\bpr\b[\s\S]*?\bcreate\b/;
+const GRAVA = ['commit', 'cherry-pick', 'revert', 'am'];
+const FORMATO = /^(?:(?:fixup|squash|amend)! |Merge |Revert ")|^(feat|fix|docs|style|refactor|perf|test|build|ci|chore|revert)(\([^()]+\))?!?: \S/;
 const PLAYBOOK = path.join(__dirname, '..', 'playbooks', 'antes-do-commit.md');
 const SICKO = 'alicerce:comment-sicko';
+const MARCA = 'Portão de revisão do alicerce';
 
-const naoLog = (arquivo) => !EH_LOG.test(arquivo);
+const PASTA_DE_LOG = /(?:^|[\\/])\.audit[\\/]?$/i;
+const naoLog = (arquivo) => !EH_LOG.test(arquivo) && !PASTA_DE_LOG.test(arquivo);
 
 // Os eventos da linha do tempo. ts é o instante em milissegundos; numa revisão, o do lançamento.
 const evento = {
@@ -43,8 +90,41 @@ const evento = {
 };
 const mudaOProjeto = (e) => e.tipo === 'mudanca' || e.tipo === 'commit-de-subagente';
 
+// A ação de um comando. verbos: as publicações que o parser confirmou (commit,
+// merge, cherry-pick, revert, am, push e pr). brutos: as que só o texto bruto de
+// um executor indica. todos: commit com -a. nomeiaCodigo: o comando põe código no
+// commit. mensagens: o assunto do primeiro -m de cada commit. pasta: onde o commit roda.
+const nenhuma = () => ({ verbos: new Set(), brutos: new Set(), todos: false, nomeiaCodigo: false, mensagens: [], pasta: undefined });
+const tem = (acao, verbos) => verbos.some((v) => acao.verbos.has(v) || acao.brutos.has(v));
+const publica = (acao) => acao.verbos.size + acao.brutos.size > 0;
+
+function junta(acao, s) {
+	for (const v of s.verbos) acao.verbos.add(v);
+	for (const v of s.brutos) acao.brutos.add(v);
+	acao.todos ||= s.todos;
+	acao.nomeiaCodigo ||= s.nomeiaCodigo;
+	acao.mensagens.push(...s.mensagens);
+	acao.pasta ??= s.pasta;
+	return acao;
+}
+
 // Primeira linha não vazia: o git tira as linhas em branco do começo da mensagem.
-const assunto = (mensagem) => mensagem.split('\n').find((l) => l.trim()) || '';
+const assunto = (mensagem) => (mensagem.split('\n').find((l) => l.trim()) || '').trimEnd();
+// Mensagem montada na hora, por variável ou substituição: o portão não sabe o texto.
+const dinamica = (mensagem) => /\$[\w{(]|`/.test(mensagem);
+
+// O caminho como o Node o resolve nesta máquina: ~ vira a pasta do usuário e, no
+// Windows, /c/x vira C:\x.
+function caminhoLocal(caminho) {
+	const semTil = caminho.replace(/^~(?=[\\/]|$)/, os.homedir());
+	return process.platform === 'win32' ? semTil.replace(/^[\\/]([a-zA-Z])(?:[\\/]|$)/, (_, letra) => `${letra.toUpperCase()}:\\`) : semTil;
+}
+
+function combina(dir, pasta) {
+	if (pasta === undefined) return dir;
+	const local = caminhoLocal(pasta);
+	return dir === undefined || path.isAbsolute(local) ? path.normalize(local) : path.join(dir, local);
+}
 
 const FIM_DAS_OPCOES = new Set(['--', '--end-of-options']);
 const ehOpcao = (a) => /^--./.test(a) || /^-[^-]/.test(a);
@@ -100,6 +180,10 @@ function leAteOComando(args, regras) {
 
 const juntaPalavras = (palavras) => palavras.map((w) => (w === '' || /[\s;&|"'<>]/.test(w) ? (w.includes('"') ? `'${w}'` : `"${w}"`) : w)).join(' ');
 
+// O texto que o shell roda: um argumento só já é o comando; vários voltam a ser
+// uma linha, com aspas onde o parser precisa delas.
+const comoComando = (args) => (args.length === 1 ? args[0] : juntaPalavras(args));
+
 function textoDoShell(args) {
 	let comC = false;
 	for (let i = 0; i < args.length; i++) {
@@ -114,9 +198,9 @@ function textoDoShell(args) {
 function textoDoPowerShell(args) {
 	for (let i = 0; i < args.length; i++) {
 		// Sem -Command nem -File, o powershell.exe lê o primeiro argumento solto como comando.
-		if (!/^[-/]/.test(args[i])) return juntaPalavras(args.slice(i));
+		if (!/^[-/]/.test(args[i])) return comoComando(args.slice(i));
 		const nome = args[i].slice(1).toLowerCase();
-		if (nome.startsWith('c') && 'command'.startsWith(nome)) return juntaPalavras(args.slice(i + 1));
+		if (nome.startsWith('c') && 'command'.startsWith(nome)) return comoComando(args.slice(i + 1));
 		if (nome === 'e' || nome === 'ec' || (nome.startsWith('en') && 'encodedcommand'.startsWith(nome))) return Buffer.from(args[i + 1] || '', 'base64').toString('utf16le');
 		if (nome.startsWith('f') && 'file'.startsWith(nome)) return undefined;
 		if (PS_COM_VALOR.has(nome)) i++;
@@ -126,83 +210,141 @@ function textoDoPowerShell(args) {
 
 function textoDoCmd(args) {
 	for (let i = 0; i < args.length; i++) {
-		if (/^\/[ckr]$/i.test(args[i])) return juntaPalavras(args.slice(i + 1));
-		if (/^\/[ckr]/i.test(args[i])) return juntaPalavras([args[i].slice(2), ...args.slice(i + 1)]);
+		if (/^\/[ckr]$/i.test(args[i])) return comoComando(args.slice(i + 1));
+		if (/^\/[ckr]/i.test(args[i])) return comoComando([args[i].slice(2), ...args.slice(i + 1)]);
 		if (!args[i].startsWith('/')) return undefined;
 	}
 	return undefined;
 }
 
-const SHELLS = { sh: textoDoShell, bash: textoDoShell, zsh: textoDoShell, dash: textoDoShell, ksh: textoDoShell, pwsh: textoDoPowerShell, powershell: textoDoPowerShell, cmd: textoDoCmd };
+const SHELLS = { sh: textoDoShell, bash: textoDoShell, zsh: textoDoShell, dash: textoDoShell, ksh: textoDoShell, pwsh: textoDoPowerShell, powershell: textoDoPowerShell, cmd: textoDoCmd, eval: comoComando };
 
+// O comando que um segmento roda de fato, sem atribuições, palavras do shell e
+// embrulhos na frente: as palavras dele, ou o texto que um shell roda.
 function desembrulha(palavras) {
 	let p = palavras;
 	for (;;) {
-		const atribuicoes = p.findIndex((w) => !/^[A-Za-z_]\w*=/.test(w));
-		p = atribuicoes < 0 ? [] : p.slice(atribuicoes);
+		const inicio = p.findIndex((w) => !/^[A-Za-z_]\w*=/.test(w) && !PREFIXOS_DO_SHELL.has(w));
+		p = inicio < 0 ? [] : p.slice(inicio);
+		// Atribuição do PowerShell: $r = git push.
+		if (/^\$[\w:]+$/.test(p[0] || '') && /^[+-]?=$/.test(p[1] || '')) {
+			p = p.slice(2);
+			continue;
+		}
 		const prog = programa(p[0]);
-		if (EMBRULHOS[prog]) {
+		if (Object.hasOwn(EMBRULHOS, prog)) {
 			const o = leAteOComando(p.slice(1), EMBRULHOS[prog]);
 			const dividida = o.opcoes.find((x) => x.nome === '-S' || x.nome === '--split-string');
 			if (prog === 'env' && dividida) return { texto: [dividida.valor || '', juntaPalavras(o.resto)].join(' ') };
 			p = o.resto;
 			continue;
 		}
-		const texto = SHELLS[prog]?.(p.slice(1));
+		const texto = Object.hasOwn(SHELLS, prog) ? SHELLS[prog](p.slice(1)) : undefined;
 		return texto === undefined ? { palavras: p } : { texto };
 	}
 }
 
+// git add sem pathspec (via xargs), com pathspec que não é log, ou com opção que pega a árvore toda.
 function adicionaCodigo(args) {
-	return args.some((a) => /^(--all|--update|--pathspec-from-file)/.test(a) || /^-[^-]*[Au]/.test(a) || (!a.startsWith('-') && naoLog(a)));
+	const caminhos = args.filter((a) => !a.startsWith('-'));
+	return caminhos.length === 0 || caminhos.some(naoLog) || args.some((a) => /^(--all|--update|--pathspec-from-file)/.test(a) || /^-[^-]*[Au]/.test(a));
 }
 
-const nenhuma = () => ({ publica: false, commit: false, todos: false, nomeiaCodigo: false, mensagens: [], pasta: undefined });
-const bruta = (texto) => ({ ...nenhuma(), publica: PUBLICA_BRUTO.some((re) => re.test(texto)) });
-
-function doSegmento(palavras, profundidade) {
+function bruta(texto) {
 	const acao = nenhuma();
-	const alvo = desembrulha(palavras);
-	if (alvo.texto !== undefined) return profundidade < LIMITE_DE_SHELLS_ANINHADOS ? analisa(alvo.texto, profundidade + 1) : bruta(alvo.texto);
+	const git = texto.search(/\bgit\b/);
+	if (git >= 0) for (const [, verbo] of texto.slice(git).matchAll(VERBOS_DO_GIT)) acao.brutos.add(verbo);
+	if (PR_BRUTO.test(texto)) acao.brutos.add('pr');
+	acao.todos = acao.brutos.has('commit');
+	return acao;
+}
+
+const aninhado = (texto, profundidade, dir) => (profundidade < LIMITE_DE_SHELLS_ANINHADOS ? analisa(texto, profundidade + 1, dir) : bruta(texto));
+
+function pedePr(prog, args) {
+	const acao = nenhuma();
+	const depois = leAteOComando(args, OPCOES_DO_GH).resto;
+	if (depois[0] !== 'pr') return acao;
+	if (CLIS_DE_PR[prog].includes(leAteOComando(depois.slice(1), OPCOES_DO_GH).resto[0])) acao.verbos.add('pr');
+	return acao;
+}
+
+function doSegmento(seg, profundidade, dir) {
+	const alvo = desembrulha(seg.palavras);
+	if (alvo.texto !== undefined) return aninhado(alvo.texto, profundidade, dir);
 	const p = alvo.palavras;
 	const prog = programa(p[0]);
-	if (!p.length || SO_TEXTO.has(prog) || chamaScriptDoLog(p)) return acao;
-	if (prog === 'gh') return { ...acao, publica: p[1] === 'pr' && (p[2] === 'create' || p[2] === 'merge') };
-	if (prog !== 'git') return bruta(p.join(' '));
-	const git = subcomandoGit(p);
+	if (!p.length || SO_TEXTO.has(prog) || chamaScriptDoLog(p)) return nenhuma();
+	// Shell sem -c lê o comando da entrada: o heredoc e o <<< são comando.
+	if (Object.hasOwn(SHELLS, prog)) return seg.corpos.reduce((acao, corpo) => junta(acao, aninhado(corpo, profundidade, dir)), nenhuma());
+	if (Object.hasOwn(EXECUTORES, prog) && EXECUTORES[prog](p.slice(1), seg.corpos)) return bruta([...p, ...seg.corpos].join(' '));
+	if (Object.hasOwn(CLIS_DE_PR, prog)) return pedePr(prog, p.slice(1));
+	const git = prog === 'git' ? subcomandoGit(p) : null;
+	const acao = nenhuma();
 	if (!git) return acao;
-	if (git.sub === 'add') acao.nomeiaCodigo = adicionaCodigo(git.args);
+	if (git.sub === 'add' || git.sub === 'stage') acao.nomeiaCodigo = adicionaCodigo(git.args);
+	if (git.sub === 'rm' || git.sub === 'mv') acao.nomeiaCodigo = true;
+	if (!Object.hasOwn(SUBCOMANDOS, git.sub)) return acao;
 	const regras = SUBCOMANDOS[git.sub];
-	if (!regras) return acao;
 	const { opcoes, caminhos } = leOpcoes(git.args, regras);
 	if (opcoes.some((o) => regras.isentas.includes(o.nome))) return acao;
-	acao.publica = true;
+	acao.verbos.add(git.sub);
 	if (git.sub !== 'commit') return acao;
+	const mensagem = opcoes.find((o) => o.nome === '-m' || o.nome === '--message')?.valor;
 	return {
 		...acao,
-		commit: true,
-		pasta: git.pasta,
+		pasta: combina(dir, git.pasta),
 		todos: opcoes.some((o) => o.nome === '-a' || o.nome === '--all'),
 		nomeiaCodigo: caminhos.some(naoLog),
-		mensagens: opcoes.filter((o) => o.nome === '-m' || o.nome === '--message').map((o) => assunto(o.valor || '')),
+		mensagens: mensagem === undefined || dinamica(mensagem) ? [] : [assunto(mensagem)],
 	};
 }
 
-function analisa(comando, profundidade = 0) {
+// O segmento muda arquivo do projeto? Na dúvida, sim.
+function escreve(seg) {
+	if (seg.alvos.some((a) => !SEM_EFEITO.test(a) && naoLog(a))) return true;
+	const alvo = desembrulha(seg.palavras);
+	if (alvo.texto !== undefined) return true;
+	const p = alvo.palavras;
+	const prog = programa(p[0]);
+	if (!p.length || p[0].startsWith('$') || chamaScriptDoLog(p) || NAVEGA.has(prog) || PALAVRAS_DO_SHELL.has(prog) || Object.hasOwn(CLIS_DE_PR, prog)) return false;
+	if (SO_TEXTO.has(prog)) return Object.hasOwn(ESCREVE_COM, prog) && ESCREVE_COM[prog](p.slice(1));
+	if (prog !== 'git') return true;
+	const git = subcomandoGit(p);
+	return Boolean(git) && !GIT_SEM_ESCRITA.has(git.sub) && !Object.hasOwn(SUBCOMANDOS, git.sub);
+}
+
+function navega(prog, args, dir, pilha) {
+	if (prog === 'popd' || prog === 'pop-location') return pilha.length ? pilha.pop() : dir;
+	if (prog === 'pushd' || prog === 'push-location') pilha.push(dir);
+	const alvo = args.find((a) => !a.startsWith('-'));
+	return alvo === undefined ? dir : combina(dir, alvo);
+}
+
+// dir: a pasta em que o comando começa, relativa à cwd do hook; undefined é a própria cwd.
+function analisa(comando, profundidade = 0, dir = undefined) {
+	const lido = le(comando);
+	// Aspa ou substituição sem fechar: o texto bruto decide o comando inteiro.
+	if (lido.aberta) return bruta(String(comando));
 	const acao = nenhuma();
-	for (const { palavras } of segmentos(comando)) {
-		const s = doSegmento(palavras, profundidade);
-		acao.publica ||= s.publica;
-		acao.commit ||= s.commit;
-		acao.todos ||= s.todos;
-		acao.nomeiaCodigo ||= s.nomeiaCodigo;
-		acao.mensagens.push(...s.mensagens);
-		acao.pasta ??= s.pasta;
+	const pilha = [];
+	let escreveu = false;
+	for (const seg of lido.segmentos) {
+		const p = desembrulha(seg.palavras).palavras || [];
+		const prog = programa(p[0]);
+		if (NAVEGA.has(prog)) {
+			dir = navega(prog, p.slice(1), dir, pilha);
+			continue;
+		}
+		const s = doSegmento(seg, profundidade, dir);
+		if (tem(s, ['commit'])) {
+			s.pasta ??= dir;
+			s.nomeiaCodigo ||= escreveu;
+		}
+		junta(acao, s);
+		escreveu ||= escreve(seg);
 	}
-	if (SUBSTITUICAO_DE_COMANDO_OU_PROCESSO.test(comando) || EXPANDE_VARIAVEL.test(comando)) {
-		acao.mensagens = [];
-		if (PUBLICA_BRUTO.some((re) => re.test(comando))) acao.publica = true;
-	}
+	for (const texto of lido.internos) junta(acao, aninhado(texto, profundidade, dir));
 	return acao;
 }
 
@@ -212,12 +354,13 @@ function textoDe(conteudo) {
 }
 
 function dentroDe(raiz, arquivo) {
-	const rel = path.relative(raiz, path.resolve(raiz, arquivo));
+	const rel = path.relative(raiz, arquivo);
 	return rel !== '' && !rel.startsWith('..') && !path.isAbsolute(rel);
 }
 
 // O arquivo repete chamadas, uma cópia sem timestamp: conta cada id uma vez.
-function linhaDoTempo(principal, subagentes, raiz) {
+// raizes: as worktrees do repositório; a primeira resolve caminho relativo.
+function linhaDoTempo(principal, subagentes, raizes) {
 	// Sem espalhar a lista em Math.max: um transcript longo estoura a pilha.
 	const fim = principal.reduce((maior, e) => Math.max(maior, Date.parse(e.timestamp) || -Infinity), -Infinity);
 	const resultados = new Map();
@@ -233,6 +376,10 @@ function linhaDoTempo(principal, subagentes, raiz) {
 		if (!Array.isArray(conteudo)) continue;
 		for (const b of conteudo) if (b?.type === 'tool_result') resultados.set(b.tool_use_id, { erro: b.is_error === true, texto: textoDe(b.content) });
 	}
+	const noProjeto = (arquivo) => {
+		const absoluto = path.resolve(raizes[0], caminhoLocal(arquivo));
+		return naoLog(absoluto) && raizes.some((raiz) => dentroDe(raiz, absoluto));
+	};
 	const eventos = [];
 	const vistos = new Set();
 	const usos = (entradas, origem) => {
@@ -250,11 +397,11 @@ function linhaDoTempo(principal, subagentes, raiz) {
 		const input = b.input || {};
 		if (['Edit', 'Write', 'NotebookEdit'].includes(b.name)) {
 			const arquivo = String(input.file_path || input.notebook_path || '');
-			return dentroDe(raiz, arquivo) && naoLog(arquivo) ? [evento.mudanca(ts, arquivo, origem)] : [];
+			return noProjeto(arquivo) ? [evento.mudanca(ts, arquivo, origem)] : [];
 		}
 		if (b.name === 'Bash' || b.name === 'PowerShell') {
 			const comando = String(input.command || '');
-			if (!analisa(comando).publica) return [];
+			if (!publica(analisa(comando))) return [];
 			if (origem === 'subagente') return [evento.commitDeSubagente(ts, comando)];
 			const r = resultados.get(b.id);
 			return r && !r.erro ? [evento.publicacao(ts, comando)] : [];
@@ -286,7 +433,7 @@ function faltaNaRevisao(janela) {
 function decide(eventos, acao, fatos) {
 	const inicio = Math.max(...eventos.filter((e) => e.tipo === 'publicacao').map((e) => e.ts));
 	const janela = eventos.filter((e) => e.ts > inicio);
-	const levaCodigo = acao.commit && (acao.nomeiaCodigo || fatos.indice.some(naoLog) || (acao.todos && fatos.arvore.some(naoLog)));
+	const levaCodigo = acao.nomeiaCodigo || (tem(acao, ['commit']) && (fatos.indice.some(naoLog) || (acao.todos && fatos.arvore.some(naoLog))));
 	const falta = janela.some(mudaOProjeto) || levaCodigo ? faltaNaRevisao(janela) : [];
 	if (acao.mensagens.some((m) => !FORMATO.test(m))) falta.push('mensagem');
 	return falta.length ? { libera: false, falta } : { libera: true };
@@ -300,14 +447,14 @@ const FALTA = {
 
 function motivo(falta) {
 	const partes = [];
-	const revisao = falta.filter((f) => FALTA[f]).map((f) => FALTA[f]);
+	const revisao = falta.filter((f) => Object.hasOwn(FALTA, f)).map((f) => FALTA[f]);
 	if (revisao.length) {
-		partes.push(`Portão de revisão do alicerce: o projeto mudou desde a última publicação aceita, e falta ${revisao.join('; e ')}. A janela começa na última publicação aceita desta sessão (commit, merge, cherry-pick, revert, am, push ou PR): só contam revisões lançadas depois dela e já concluídas. Siga o playbook antes-do-commit, em ${PLAYBOOK}. O usuário pode publicar ele mesmo, fora do portão, com \`! git commit ...\`.`);
+		partes.push(`o projeto mudou desde a última publicação aceita, e falta ${revisao.join('; e ')}. A janela começa na última publicação aceita desta sessão (commit, merge, cherry-pick, revert, am, push ou PR): só contam revisões lançadas depois dela e já concluídas. Siga o playbook antes-do-commit, em ${PLAYBOOK}. O usuário pode publicar ele mesmo, fora do portão, com \`! git commit ...\`.`);
 	}
 	if (falta.includes('mensagem')) {
-		partes.push('A mensagem do commit precisa começar com type(scope): subject, com type entre feat, fix, docs, style, refactor, perf, test, build, ci, chore e revert; o scope e o ! são opcionais. Exemplo: fix(hooks): confere o -C do git.');
+		partes.push('A mensagem do commit precisa começar com type(scope): subject, com type entre feat, fix, docs, style, refactor, perf, test, build, ci, chore e revert; o scope e o ! são opcionais. Exemplo: fix(hooks): confere o -C do git. Também valem fixup!, squash!, amend!, Merge e Revert ".');
 	}
-	return partes.join(' ');
+	return `${MARCA}: ${partes.join(' ')}`;
 }
 
 function linhasJson(arquivo) {
@@ -333,23 +480,36 @@ function arquivosDoGit(pasta, args) {
 	}
 }
 
+// As worktrees do repositório de cwd, lidas uma vez. A primeira é a raiz do projeto.
+function raizesDoRepositorio(cwd) {
+	const raizes = [raizDoProjeto(cwd)];
+	try {
+		const saida = execFileSync('git', ['-C', cwd, 'worktree', 'list', '--porcelain'], { encoding: 'utf8', timeout: 5000, stdio: ['ignore', 'pipe', 'ignore'] });
+		for (const linha of saida.split('\n')) if (linha.startsWith('worktree ')) raizes.push(path.resolve(caminhoLocal(linha.slice('worktree '.length).trim())));
+	} catch {
+		// Fora de um repositório, só a raiz do projeto.
+	}
+	return raizes;
+}
+
 function sai(objeto) {
 	if (objeto) process.stdout.write(JSON.stringify(objeto));
 	process.exit(0);
 }
 
 function principal() {
-	let evento;
+	let entrada;
 	try {
-		evento = JSON.parse(fs.readFileSync(0, 'utf8'));
+		entrada = JSON.parse(fs.readFileSync(0, 'utf8'));
 	} catch (erro) {
 		sai({ systemMessage: `alicerce portão: entrada ilegível, publicação liberada sem conferir a revisão (${erro.message})` });
 	}
-	const transcript = evento.transcript_path;
-	if (evento.agent_id || (transcript && path.basename(path.dirname(transcript)) === 'subagents')) sai();
-	const acao = analisa(String(evento.tool_input?.command || ''));
-	if (!acao.publica) sai();
+	if (!entrada || typeof entrada !== 'object' || Array.isArray(entrada)) sai({ systemMessage: 'alicerce portão: a entrada não é um objeto, publicação liberada sem conferir a revisão' });
 	try {
+		const transcript = entrada.transcript_path;
+		if (entrada.agent_id || (transcript && path.basename(path.dirname(String(transcript))) === 'subagents')) sai();
+		const acao = analisa(String(entrada.tool_input?.command || ''));
+		if (!publica(acao)) sai();
 		let entradas;
 		try {
 			entradas = linhasJson(transcript);
@@ -361,11 +521,12 @@ function principal() {
 		try {
 			subagentes = fs.readdirSync(pastaSub).filter((f) => f.endsWith('.jsonl')).map((f) => linhasJson(path.join(pastaSub, f)));
 		} catch {
+			// Sessão sem subagentes.
 		}
-		const cwd = evento.cwd || process.cwd();
-		const eventos = linhaDoTempo(entradas, subagentes, raizDoProjeto(cwd));
+		const cwd = entrada.cwd || process.cwd();
+		const eventos = linhaDoTempo(entradas, subagentes, raizesDoRepositorio(cwd));
 		const pasta = path.resolve(cwd, acao.pasta || '.');
-		const fatos = acao.commit ? { indice: arquivosDoGit(pasta, ['diff', '--cached']), arvore: acao.todos ? arquivosDoGit(pasta, ['diff']) : [] } : { indice: [], arvore: [] };
+		const fatos = tem(acao, ['commit']) ? { indice: arquivosDoGit(pasta, ['diff', '--cached']), arvore: acao.todos ? arquivosDoGit(pasta, ['diff']) : [] } : { indice: [], arvore: [] };
 		const r = decide(eventos, acao, fatos);
 		if (r.libera) sai();
 		sai({ hookSpecificOutput: { hookEventName: 'PreToolUse', permissionDecision: 'deny', permissionDecisionReason: motivo(r.falta) } });
@@ -376,4 +537,4 @@ function principal() {
 
 if (require.main === module) principal();
 
-module.exports = { analisa, linhaDoTempo, decide, evento };
+module.exports = { analisa, linhaDoTempo, decide, evento, publica, tem };

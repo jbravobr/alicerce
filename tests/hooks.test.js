@@ -108,6 +108,13 @@ espera('git -C: log do log', guard(B('git -C x log -- decisions.tsv')), 'livre')
 espera('git -C: checkout do log', guard(B('git -C x checkout decisions.tsv')), 'deny');
 espera('git.exe com caminho e --no-pager: log do log', guard(P('& "C:\\Program Files\\Git\\bin\\git.exe" --no-pager -C x log -- decisions.tsv')), 'livre');
 espera('git -c troca o pager: negado', guard(B('git -c core.pager="tee decisions.tsv" log -- decisions.tsv')), 'deny');
+// O leitor do comando: heredoc é dado do comando, < é entrada, # é comentário.
+espera('heredoc gravando no log', guard(B('cat <<EOF > decisions.tsv\nx\nEOF')), 'deny');
+espera('heredoc como script do bash', guard(B("bash <<'EOF'\nrm decisions.tsv\nEOF")), 'deny');
+espera('heredoc como mensagem do commit', guard(B("git commit -F - <<'EOF'\nchore: trilha em decisions.tsv\nEOF")), 'livre');
+espera('comentário com > depois do comando', guard(B('cat notas.md # depois > decisions.tsv')), 'livre');
+espera('log como entrada de programa desconhecido', guard(B('node x.js < decisions.tsv')), 'deny');
+espera('log como entrada de leitura', guard(B('wc -l < decisions.tsv')), 'livre');
 
 const { subcomandoGit } = require(path.join(HOOKS, 'comando.js'));
 for (const [palavras, esperado] of [

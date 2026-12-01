@@ -4,15 +4,22 @@ const os = require('os');
 const path = require('path');
 
 const PORTAO = path.join(__dirname, '..', 'hooks', 'portao.js');
-const { analisa, linhaDoTempo, decide, evento } = require(PORTAO);
+const { analisa, linhaDoTempo, decide, evento, publica, tem } = require(PORTAO);
 let falhas = 0;
 function espera(nome, obtido, esperado) {
 	const ok = obtido === esperado;
 	if (!ok) falhas++;
 	console.log(`${ok ? 'ok  ' : 'FALHA'} ${nome}: ${obtido}${ok ? '' : ` (esperado ${esperado})`}`);
 }
+function tenta(f) {
+	try {
+		return f();
+	} catch (erro) {
+		return `lançou ${erro.message}`;
+	}
+}
 
-const resumo = (a) => [a.publica && 'publica', a.commit && 'commit', a.todos && 'todos', a.nomeiaCodigo && 'código', a.pasta && `pasta=${a.pasta}`, ...a.mensagens.map((m) => `msg=${m}`)].filter(Boolean).join(' ') || 'nada';
+const resumo = (a) => [publica(a) && 'publica', tem(a, ['commit']) && 'commit', a.todos && 'todos', a.nomeiaCodigo && 'código', a.pasta && `pasta=${a.pasta}`, ...a.mensagens.map((m) => `msg=${m}`)].filter(Boolean).join(' ') || 'nada';
 for (const [comando, esperado] of [
 	['git commit -m "feat: x"', 'publica commit msg=feat: x'],
 	['git -C pasta commit -m "feat: x"', 'publica commit pasta=pasta msg=feat: x'],
@@ -87,8 +94,8 @@ for (const [comando, esperado] of [
 	['cmd /c cmd /c cmd /c cmd /c cmd /c cmd /c git push', 'publica'],
 	['timeout 10 git push', 'publica'],
 	['node -e "require(\'child_process\').execSync(\'git push\')"', 'publica'],
-	['find . -name x -exec git commit -m x ;', 'publica'],
-	['Start-Process git -ArgumentList "commit","-m","x"', 'publica'],
+	['find . -name x -exec git commit -m x ;', 'publica commit todos'],
+	['Start-Process git -ArgumentList "commit","-m","x"', 'publica commit todos'],
 	['git log --grep commit', 'nada'],
 	['git log --grep "push" --oneline', 'nada'],
 	['cd x && git log --grep commit', 'nada'],
@@ -101,7 +108,86 @@ for (const [comando, esperado] of [
 	['git log --oneline $(git merge-base HEAD main)..HEAD', 'nada'],
 	['git push origin $(git branch --show-current)', 'publica'],
 	['echo "git commit"', 'nada'],
-]) espera(`analisa(${JSON.stringify(comando)})`, resumo(analisa(comando)), esperado);
+	// P1: só o primeiro -m é o assunto; here-string do PowerShell; palavra vazia entre aspas.
+	['git commit -a -m "feat: x" -m "corpo"', 'publica commit todos msg=feat: x'],
+	['git commit --message "feat: x" --message "corpo"', 'publica commit msg=feat: x'],
+	['git commit -m "feat: x" -m "" -m "Co-Authored-By: X <x@y>"', 'publica commit msg=feat: x'],
+	["git commit -a -m @'\nfeat: x\n\nObjetivo: y\n'@", 'publica commit todos msg=feat: x'],
+	['git commit -m @"\r\nfeat: x\r\n\r\ncorpo\r\n"@', 'publica commit msg=feat: x'],
+	['git commit -m "$MSG"', 'publica commit'],
+	// P2: comentário e aspa aberta.
+	['git status # what\'s staged\ngit commit -m "feat: x"', 'publica commit msg=feat: x'],
+	["# don't forget the log\ngit add a.js\ngit commit -m \"feat: x\"", 'publica commit código msg=feat: x'],
+	['git log --format=%h#x', 'nada'],
+	['git commit -m "feat: x', 'publica commit todos'],
+	['echo "it\'s', 'nada'],
+	// P3: redirecionamento de entrada e heredoc são dado.
+	["git add decisions.tsv && git commit -F - <<'EOF'\nchore: trilha\n\nObjetivo: x\nEOF", 'publica commit'],
+	['git commit -m "chore: trilha" < /dev/null', 'publica commit msg=chore: trilha'],
+	["cat > notas.md <<'EOF'\nDepois rode git commit e git push.\nEOF", 'nada'],
+	['cat <<-EOF\n\tgit push\n\tEOF\ngit status', 'nada'],
+	["git commit -m \"$(cat <<'EOF'\nfix: it's fine\nEOF\n)\"", 'publica commit'],
+	['git commit -F - <<< "chore: trilha"', 'publica commit'],
+	["bash <<'EOF'\ngit push\nEOF", 'publica'],
+	['bash <<< "git push"', 'publica'],
+	["python - <<'EOF'\nimport subprocess; subprocess.run(['git', 'push'])\nEOF", 'publica'],
+	// P4: o texto bruto decide só com executor conhecido; substituição é lida de novo.
+	['rg -n "git push" docs', 'nada'],
+	['echo "x $(git log -1)"', 'nada'],
+	['chmod +x .git/hooks/pre-commit', 'nada'],
+	['git status && echo "Last commit: $(git log -1 --oneline)"', 'nada'],
+	['sed -n "/git push/p" README.md', 'nada'],
+	['npx commitlint --from HEAD~1', 'nada'],
+	['node tests/portao.test.js | findstr "git commit"', 'nada'],
+	['diff <(git show HEAD:a.js) a.js', 'nada'],
+	['timeout 60 git commit -m "arruma"', 'publica commit todos'],
+	['echo $(git push)', 'publica'],
+	['echo `git push`', 'publica'],
+	['Write-Output (git push)', 'publica'],
+	['$r = git push origin main', 'publica'],
+	['eval "git push"', 'publica'],
+	['git add a.js; if ($?) { git commit -m "feat: x" }', 'publica commit código msg=feat: x'],
+	['if git diff --quiet; then echo ok; else git commit -am "fix: x"; fi', 'publica commit todos msg=fix: x'],
+	// P5: segmento anterior que escreve, rm, mv, stage e add sem pathspec contam como código.
+	['sed -i s/1/2/ a.js && git commit -am "fix: x"', 'publica commit todos código msg=fix: x'],
+	['Set-Content a.js 2; git commit -am "fix: x"', 'publica commit todos código msg=fix: x'],
+	['echo x > a.js && git commit -am "fix: x"', 'publica commit todos código msg=fix: x'],
+	['node tests/run.js && git commit -m "chore: trilha"', 'publica commit código msg=chore: trilha'],
+	['git rm b.js && git commit -m "chore: remove b"', 'publica commit código msg=chore: remove b'],
+	['git mv a.js b.js; git commit -m "refactor: renomeia"', 'publica commit código msg=refactor: renomeia'],
+	['git stage -A && git commit -m "feat: x"', 'publica commit código msg=feat: x'],
+	['git ls-files -m | xargs git add && git commit -m "feat: x"', 'publica commit código msg=feat: x'],
+	['git status && git diff --stat && git commit -m "chore: trilha"', 'publica commit msg=chore: trilha'],
+	['echo ok > /dev/null && git commit -m "chore: trilha"', 'publica commit msg=chore: trilha'],
+	['git commit -m "chore: trilha" && sed -i s/a/b/ x', 'publica commit msg=chore: trilha'],
+	// P6: cd, pushd e Set-Location definem a pasta do git, combinada com -C.
+	['cd ../wt && git commit -am "feat: x"', `publica commit todos pasta=${path.join('..', 'wt')} msg=feat: x`],
+	['pushd ../x; git commit -m "feat: x"', `publica commit pasta=${path.join('..', 'x')} msg=feat: x`],
+	['Set-Location -Path ../x; git commit -m "feat: x"', `publica commit pasta=${path.join('..', 'x')} msg=feat: x`],
+	['cd a && git -C b commit -m "feat: x"', `publica commit pasta=${path.join('a', 'b')} msg=feat: x`],
+	['pushd a; popd; git commit -m "feat: x"', 'publica commit msg=feat: x'],
+	...(process.platform === 'win32' ? [
+		['git -C /c/x commit -m "feat: x"', 'publica commit pasta=C:\\x msg=feat: x'],
+		['cd /c/x && git commit -m "feat: x"', 'publica commit pasta=C:\\x msg=feat: x'],
+	] : []),
+	// P7: .audit como pathspec é log.
+	['git add .audit/ && git commit -m "chore: trilha"', 'publica commit msg=chore: trilha'],
+	['git add .audit && git commit -m "chore: trilha"', 'publica commit msg=chore: trilha'],
+	['git add ./decisions.tsv && git commit -m "chore: trilha"', 'publica commit msg=chore: trilha'],
+	// P8: opções do gh antes e depois de pr; a CLI do Origin.
+	['gh pr -R o/r create --fill', 'publica'],
+	['gh -R o/r pr merge 12', 'publica'],
+	['gh --repo=o/r pr create', 'publica'],
+	['origin pr create --status open', 'publica'],
+	['gh -R o/r pr view 12', 'nada'],
+	['origin pr view 3', 'nada'],
+	// R1: nomes do Object.prototype não derrubam o parser.
+	['git constructor -x', 'nada'],
+	['git __proto__', 'nada'],
+	['constructor git push', 'nada'],
+	['__proto__ git push', 'nada'],
+	['hasOwnProperty -c "git push"', 'nada'],
+]) espera(`analisa(${JSON.stringify(comando)})`, tenta(() => resumo(analisa(comando))), esperado);
 
 const T = (min) => Date.parse('2026-03-01T10:00:00Z') + min * 60000;
 const mudanca = (min, origem = 'principal') => evento.mudanca(T(min), 'src/a.js', origem);
@@ -148,11 +234,18 @@ for (const [mensagem, ok] of [
 	['feat(): x', false],
 	['wip: x', false],
 	['feat: ', false],
+	['fixup! feat: x', true],
+	['squash! qualquer coisa', true],
+	['amend! feat: x', true],
+	["Merge branch 'x' into y", true],
+	['Revert "feat: x"', true],
+	['Mergeado: x', false],
+	['Revert x', false],
 ]) espera(`mensagem ${JSON.stringify(mensagem)}`, String(decide([], { ...COMMIT, mensagens: [mensagem] }, SEM_FATOS).libera), String(ok));
 
 espera('linhaDoTempo: transcript com 300 mil linhas', (() => {
 	try {
-		return String(linhaDoTempo(new Array(300000).fill({ type: 'user', timestamp: '2026-03-01T10:00:00Z', message: { content: 'oi' } }), [], os.tmpdir()).length);
+		return String(linhaDoTempo(new Array(300000).fill({ type: 'user', timestamp: '2026-03-01T10:00:00Z', message: { content: 'oi' } }), [], [os.tmpdir()]).length);
 	} catch (erro) {
 		return erro.message;
 	}
@@ -294,6 +387,51 @@ espera('portão: mensagem fora do formato', msgRuim.veredito, 'deny');
 espera('portão: motivo dá o formato', String(msgRuim.motivo.includes('type(scope): subject') && !msgRuim.motivo.includes('comment-sicko')), 'true');
 espera('portão: mensagem no formato', v('git commit -m "fix(hooks): arruma coisa"'), 'livre');
 espera('portão: -F não confere a mensagem', v('git commit -F msg.txt'), 'livre');
+espera('portão: motivo da mensagem traz a marca do portão', String(msgRuim.motivo.startsWith('Portão de revisão do alicerce')), 'true');
+
+// Formas de comando que os revisores acharam.
+const posix = (p) => `/${p[0].toLowerCase()}${p.slice(2).replace(/\\/g, '/')}`;
+git('reset', '-q', '--hard');
+fs.writeFileSync(path.join(repo, 'a.js'), '2\n');
+git('add', 'a.js');
+transcript();
+espera('portão: comentário com apóstrofo não esconde o commit', v('git status # what\'s staged\ngit commit -m "feat: x"'), 'deny');
+espera('portão: commit atrás de timeout lê o índice', v('timeout 60 git commit -m "arruma coisa"'), 'deny');
+if (process.platform === 'win32') {
+	espera('portão: git -C /c/... nega como C:/...', `${v(`git -C ${posix(repo)} commit -m "feat: x"`)} ${v(`git -C ${repo.replace(/\\/g, '/')} commit -m "feat: x"`)}`, 'deny deny');
+}
+git('reset', '-q', '--hard');
+transcript(editaNoRepo(), revSicko(), revPainel());
+fs.writeFileSync(path.join(repo, 'a.js'), '2\n');
+espera('portão: dois -m com revisão', v('git commit -a -m "feat: x" -m "corpo"'), 'livre');
+espera('portão: here-string do PowerShell com revisão', v("git commit -a -m @'\nfeat: x\n\nObjetivo: y\n'@", { tool_name: 'PowerShell' }), 'livre');
+transcript(editaNoRepo());
+espera('portão: rg citando git push não é publicação', v('rg -n "git push" docs'), 'livre');
+git('reset', '-q', '--hard');
+transcript();
+espera('portão: sed -i antes do commit -a leva código', v('sed -i s/1/2/ a.js && git commit -am "fix: x"'), 'deny');
+fs.appendFileSync(path.join(repo, 'decisions.tsv'), '2026-03-01T10:00:00Z\tf\td\tw\te\tr\n');
+git('add', 'decisions.tsv');
+espera('portão: commit só de trilha com a mensagem por heredoc', v("git add decisions.tsv && git commit -F - <<'EOF'\nchore: trilha\n\nObjetivo: x\nEOF"), 'livre');
+if (process.platform === 'win32') {
+	transcript(uso('Edit', { file_path: posix(path.join(repo, 'a.js')), old_string: '1', new_string: '2' }));
+	espera('portão: Edit com caminho /c/... conta como mudança', v('git commit -m "chore: trilha"'), 'deny');
+}
+const wt = path.join(base, 'wt');
+git('worktree', 'add', '-q', wt, '-b', 'wt');
+fs.writeFileSync(path.join(wt, 'a.js'), '2\n');
+transcript(uso('Edit', { file_path: path.join(wt, 'a.js'), old_string: '1', new_string: '2' }));
+espera('portão: Edit em outra worktree conta como mudança', v('git commit -m "chore: trilha"'), 'deny');
+espera('portão: cd para a worktree e commit -a', v(`cd ../wt && git commit -am "feat: x"`), 'deny');
+transcript();
+espera('portão: cd para a worktree, a árvore de lá decide', v(`cd ${wt.replace(/\\/g, '/')} && git commit -am "feat: x"`), 'deny');
+espera('portão: sem cd, a árvore daqui decide', v('git commit -am "chore: trilha"'), 'livre');
+git('worktree', 'remove', '--force', wt);
+transcript(uso('Bash', { command: 'git constructor -x' }));
+espera('portão: comando antigo que derrubava o parser', v('git commit -m "chore: trilha"'), 'livre');
+espera('portão: git constructor -x', v('git constructor -x'), 'livre');
+espera('portão: entrada null', v('', 'null'), 'avisa');
+espera('portão: entrada que é número', v('', '5'), 'avisa');
 
 const REAL = path.join(os.homedir(), '.claude', 'projects', 'C--Users-jbrav-source-pm-interview', '7f37361e-f11a-4a36-be16-a6e27f9f1682.jsonl');
 if (!fs.existsSync(REAL)) {
