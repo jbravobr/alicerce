@@ -221,7 +221,31 @@ for (const [nome, eventos, acao, fatos, esperado] of [
 	['mensagem fora do formato com revisão completa', [mudanca(1), sicko(2), agente(3, 'fable'), agente(4, 'opus')], analisa('git commit -m "arruma coisa"'), SEM_FATOS, 'nega: mensagem'],
 	['mensagem fora do formato sem mudança', [], analisa('git commit -m "arruma coisa"'), SEM_FATOS, 'nega: mensagem'],
 	['mensagem e revisão faltando', [mudanca(1)], analisa('git commit -m "arruma coisa"'), SEM_FATOS, 'nega: sicko, painel, mensagem'],
-]) espera(`decide: ${nome}`, veredito(decide(eventos, acao, fatos)), esperado);
+	// W1: publicação sem mudança depois dela não recomeça a janela.
+	['commits seguidos usam a mesma revisão', [mudanca(1), sicko(2), agente(3, 'fable'), agente(4, 'opus'), publicacao(5), publicacao(6)], COMMIT, { indice: ['src/b.js'], arvore: [] }, 'libera'],
+	['mudança depois do commit recomeça a janela', [mudanca(1), sicko(2), agente(3, 'fable'), agente(4, 'opus'), publicacao(5), publicacao(6), mudanca(7)], COMMIT, SEM_FATOS, 'nega: sicko, painel'],
+	// W2: só conta a revisão lançada depois da primeira mudança da janela.
+	['painel de desenho antes do código não vale', [sicko(1), agente(2, 'fable'), agente(3, 'opus'), mudanca(4)], COMMIT, SEM_FATOS, 'nega: sicko, painel'],
+	['correção depois da revisão continua aceita', [mudanca(1), sicko(2), agente(3, 'fable'), agente(4, 'opus'), mudanca(5)], COMMIT, SEM_FATOS, 'libera'],
+	['sem mudança na janela, revisão na janela vale', [sicko(1), agente(2, 'fable'), agente(3, 'opus')], COMMIT, { indice: ['src/a.js'], arvore: [] }, 'libera'],
+	// W4: push, merge e PR pedem revisão só com commit de subagente na janela.
+	['push depois do commit aceito, com Edit sem commit', [mudanca(1), sicko(2), agente(3, 'fable'), agente(4, 'opus'), publicacao(5), mudanca(6)], PUSH, SEM_FATOS, 'libera'],
+	['push com Edit de subagente sem commit', [mudanca(1, 'subagente')], PUSH, SEM_FATOS, 'libera'],
+	['push com commit de subagente e revisão depois', [commitDeSubagente(1), sicko(2), agente(3, 'fable'), agente(4, 'opus')], PUSH, SEM_FATOS, 'libera'],
+	['merge com commit de subagente', [commitDeSubagente(1)], analisa('git merge feat/x'), SEM_FATOS, 'nega: sicko, painel'],
+	['gh pr create com commit de subagente', [commitDeSubagente(1)], analisa('gh pr create --fill'), SEM_FATOS, 'nega: sicko, painel'],
+	['origin pr create com commit de subagente', [commitDeSubagente(1)], analisa('origin pr create --status open'), SEM_FATOS, 'nega: sicko, painel'],
+	['cherry-pick com mudança na janela', [mudanca(1)], analisa('git cherry-pick abc'), SEM_FATOS, 'nega: sicko, painel'],
+	['commit e push juntos seguem a regra do commit', [mudanca(1)], analisa('git commit -am "feat: x" && git push'), SEM_FATOS, 'nega: sicko, painel'],
+	// P5: commit pelo texto bruto lê o índice e a árvore; nomeiaCodigo vale em toda publicação.
+	['commit pelo texto bruto com código na árvore', [], analisa('timeout 60 git commit -m x'), { indice: [], arvore: ['src/a.js'] }, 'nega: sicko, painel'],
+	// R2: o git falhou ao ler os fatos: não sei, e o commit conta como se levasse código.
+	['índice ilegível', [], COMMIT, { indice: null, arvore: [] }, 'nega: sicko, painel'],
+	['árvore ilegível com -a', [], analisa('git commit -a -m "chore: x"'), { indice: [], arvore: null }, 'nega: sicko, painel'],
+	// R3: transcript de subagente ilegível conta como mudança na janela.
+	['subagente ilegível e commit', [], COMMIT, { ...SEM_FATOS, subagentesIlegiveis: 1 }, 'nega: sicko, painel'],
+	['subagente ilegível e push', [], PUSH, { ...SEM_FATOS, subagentesIlegiveis: 1 }, 'nega: sicko, painel'],
+]) espera(`decide: ${nome}`, tenta(() => veredito(decide(eventos, acao, fatos))), esperado);
 for (const [mensagem, ok] of [
 	['fix(hooks): arruma coisa', true],
 	['feat: x', true],
@@ -352,7 +376,7 @@ transcript();
 espera('portão: Edit fora do projeto não conta', v('git commit -m "chore: trilha"'), 'livre');
 subagente(Object.assign(uso('Edit', { file_path: path.join(repo, 'a.js'), old_string: '1', new_string: '2' }), { timestamp: '2026-03-02T00:00:00.000Z' }));
 transcript();
-espera('portão: evento depois do fim do transcript principal não conta', v('git commit -m "chore: trilha"'), 'livre');
+espera('portão: Edit de subagente depois da última linha do principal conta', v('git commit -m "chore: trilha"'), 'deny');
 fs.rmSync(path.join(base, 'sessao'), { recursive: true, force: true });
 espera('portão: git add . leva código', v('git add . && git commit -m "chore: trilha"'), 'deny');
 fs.writeFileSync(path.join(repo, 'a.js'), '3\n');
@@ -362,6 +386,13 @@ fs.writeFileSync(path.join(repo, 'a.js'), '1\n');
 transcript(editaNoRepo());
 espera('portão: entrada com agent_id', v('git commit -m "feat: x"', { agent_id: 'a1', agent_type: 'general-purpose' }), 'livre');
 espera('portão: transcript de subagente', v('git commit -m "feat: x"', { transcript_path: path.join(pastaSub, 'agent-1.jsonl') }), 'livre');
+// S1: o subagente commita e faz merge local; push e PR são do principal.
+const DO_SUBAGENTE = { agent_id: 'a1', agent_type: 'general-purpose' };
+for (const c of ['git merge feat/x', 'git cherry-pick abc', 'git revert abc', 'git am x.patch']) espera(`portão: subagente livre em ${c}`, v(c, DO_SUBAGENTE), 'livre');
+for (const c of ['git push origin main', 'gh pr create --fill', 'gh pr merge 12', 'origin pr create --status open', 'git commit -am "feat: x" && git push', 'timeout 60 git push']) espera(`portão: subagente nega ${c}`, v(c, DO_SUBAGENTE), 'deny');
+espera('portão: push de transcript em subagents/', v('git push', { transcript_path: path.join(pastaSub, 'agent-1.jsonl') }), 'deny');
+const pushDoSubagente = portao('git push', DO_SUBAGENTE).motivo;
+espera('portão: motivo do push de subagente', String(pushDoSubagente.startsWith('Portão de revisão do alicerce') && pushDoSubagente.includes('agente principal') && pushDoSubagente.includes('antes-do-commit')), 'true');
 espera('portão: transcript ausente', v('git commit -m "feat: x"', { transcript_path: path.join(base, 'nao-existe.jsonl') }), 'avisa');
 espera('portão: sem transcript_path', v('git commit -m "feat: x"', { transcript_path: undefined }), 'avisa');
 espera('portão: transcript ilegível', v('git commit -m "feat: x"', { transcript_path: base }), 'avisa');
@@ -370,9 +401,16 @@ transcript(editaNoRepo(), revSicko(), revPainel(), commitAceito(), editaNoRepo()
 espera('portão: mudança nova depois do commit aceito', v('git commit -m "feat: y"'), 'deny');
 transcript(editaNoRepo(), revSicko(), revPainel(), commitAceito());
 espera('portão: push logo depois do commit aceito', v('git push origin main'), 'livre');
-const commitNegado = uso('Bash', { command: 'git commit -m "feat: x"' });
-transcript(editaNoRepo(), revSicko(), revPainel(), commitNegado, resultado(commitNegado.message.content[0].id, 'negado pelo hook', true), editaNoRepo());
-espera('portão: commit com erro não abre janela nova', v('git commit -m "feat: x"'), 'livre');
+function commitComErro(texto) {
+	const u = uso('Bash', { command: 'git commit -m "feat: x"' });
+	return [u, resultado(u.message.content[0].id, texto, true)];
+}
+transcript(editaNoRepo(), revSicko(), revPainel(), commitComErro('PreToolUse:Bash hook error: Portão de revisão do alicerce: falta a revisão'), editaNoRepo());
+espera('portão: commit negado pelo portão não abre janela nova', v('git commit -m "feat: x"'), 'livre');
+transcript(editaNoRepo(), revSicko(), revPainel(), commitComErro('PreToolUse:Bash hook error: O log de decisões é só de acréscimo.'), editaNoRepo());
+espera('portão: commit negado por outro hook não abre janela nova', v('git commit -m "feat: x"'), 'livre');
+transcript(editaNoRepo(), revSicko(), revPainel(), commitComErro('Exit code 1\n[master abc] feat: x\nfatal: The current branch has no upstream branch'), editaNoRepo());
+espera('portão: commit que entrou e terminou em erro abre janela nova', v('git commit -m "feat: x"'), 'deny');
 transcript(editaNoRepo(), uso('Bash', { command: 'git commit -m "feat: x"' }));
 espera('portão: o próprio commit, ainda sem resultado, não abre janela nova', v('git commit -m "feat: x"'), 'deny');
 transcript(editaNoRepo());
@@ -433,17 +471,100 @@ espera('portão: git constructor -x', v('git constructor -x'), 'livre');
 espera('portão: entrada null', v('', 'null'), 'avisa');
 espera('portão: entrada que é número', v('', '5'), 'avisa');
 
+// Modelo da janela: W1 a W5 no hook.
+const edita = (arquivo, erro) => {
+	const u = uso('Edit', { file_path: path.join(repo, arquivo), old_string: '1', new_string: '2' });
+	return [u, resultado(u.message.content[0].id, erro ? 'String to replace not found in file.' : 'ok', erro)];
+};
+const bash = (comando, saida = 'ok', erro = false) => {
+	const u = uso('Bash', { command: comando });
+	return [u, resultado(u.message.content[0].id, saida, erro)];
+};
+function completo(comando, extra = {}) {
+	const r = spawnSync('node', [PORTAO], { input: JSON.stringify({ session_id: 's', transcript_path: tr, cwd: repo, hook_event_name: 'PreToolUse', tool_name: 'Bash', tool_input: { command: comando }, ...extra }), encoding: 'utf8' });
+	const o = r.stdout.trim() ? JSON.parse(r.stdout) : {};
+	return `${o.hookSpecificOutput?.permissionDecision || 'livre'}${o.systemMessage ? ' com aviso' : ''}`;
+}
+git('reset', '-q', '--hard');
+fs.writeFileSync(path.join(repo, 'b.js'), '1\n');
+git('add', 'b.js');
+git('commit', '-q', '-m', 'chore: b');
+fs.writeFileSync(path.join(repo, 'b.js'), '2\n');
+git('add', 'b.js');
+transcript(edita('a.js'), edita('b.js'), revSicko(), revPainel(), bash('git commit -m "test: repro" -- a.js', '[master abc] test: repro'));
+espera('portão: revisão, commit de a.js, depois commit de b.js', v('git commit -m "fix: correção"'), 'livre');
+transcript(edita('a.js'), revSicko(), revPainel(), bash('git add decisions.tsv && git commit -m "chore: trilha"', '[master abc] chore: trilha'));
+espera('portão: revisão, commit da trilha, depois commit do código', v('git commit -m "feat: x"'), 'livre');
+transcript(edita('a.js'), revSicko(), revPainel(), bash('rg -n "git push" docs', 'docs/x.md:1:git push'));
+espera('portão: rg citando git push não consome a revisão', v('git commit -m "feat: x"'), 'livre');
+transcript(revSicko(), revPainel(), edita('a.js'));
+espera('portão: revisão antes da primeira mudança não vale', v('git commit -m "feat: x"'), 'deny');
+transcript(edita('a.js'), revSicko(), revPainel(), edita('b.js'));
+espera('portão: correção depois da revisão continua aceita', v('git commit -m "feat: x"'), 'livre');
+transcript(edita('a.js'), revSicko(), revPainel(), bash('git commit -am "feat: a" && git push', 'Exit code 128\n[master abc] feat: a\nfatal: The current branch has no upstream branch', true), edita('b.js'));
+espera('portão: commit && push com erro no push abre janela nova', v('git commit -am "feat: b"'), 'deny');
+transcript(edita('a.js'), revSicko(), revPainel(), bash('git commit -am "feat: x"', '[master abc] feat: x'), edita('b.js'));
+espera('portão: push depois do commit aceito, com Edit sem commit', v('git push origin main'), 'livre');
+git('reset', '-q', '--hard');
+fs.appendFileSync(path.join(repo, 'decisions.tsv'), '2026-03-01T10:00:00Z\tf\td\tw\te\tr\n');
+git('add', 'decisions.tsv');
+transcript(edita('a.js', true));
+espera('portão: Edit que falhou não conta como mudança', v('git commit -m "chore: trilha"'), 'livre');
+transcript();
+espera('portão: -C para pasta que não existe', v('git -C nao-existe commit -m "chore: trilha"'), 'deny');
+subagente(bash('git add b.js && git commit -m "feat: b"', '[master abc] feat: b'));
+transcript();
+espera('portão: commit de subagente pede revisão no push', v('git push origin main'), 'deny');
+espera('portão: commit de subagente pede revisão no origin pr create', v('origin pr create --status open'), 'deny');
+espera('portão: commit de subagente pede revisão no gh pr -R create', v('gh pr -R o/r create --fill'), 'deny');
+transcript(revSicko(), revPainel());
+espera('portão: commit de subagente e revisão depois, push', v('git push origin main'), 'livre');
+subagente(bash('git add b.js && git commit -m "feat: b"', 'fatal: pathspec b.js did not match', true));
+transcript();
+espera('portão: commit de subagente com erro não conta', v('git push origin main'), 'livre');
+subagente(bash('timeout 60 git commit -am "feat: b"', '[master abc] feat: b'));
+transcript();
+espera('portão: commit de subagente só pelo texto bruto não conta', v('git push origin main'), 'livre');
+subagente(bash('git add b.js && git commit -m "feat: b"', '[master abc] feat: b'));
+fs.mkdirSync(path.join(pastaSub, 'agent-2.jsonl'));
+transcript();
+espera('portão: transcript de subagente ilegível nega e avisa', completo('git push origin main'), 'deny com aviso');
+fs.rmSync(path.join(pastaSub, 'agent-1.jsonl'));
+espera('portão: só o ilegível também conta como mudança', completo('git push origin main'), 'deny com aviso');
+fs.rmSync(path.join(base, 'sessao'), { recursive: true, force: true });
+fs.mkdirSync(path.join(base, 'sessao'));
+fs.writeFileSync(pastaSub, 'não é pasta');
+espera('portão: pasta de subagentes ilegível nega e avisa', completo('git push origin main'), 'deny com aviso');
+fs.rmSync(path.join(base, 'sessao'), { recursive: true, force: true });
+espera('portão: sem pasta de subagentes, sem aviso', completo('git push origin main'), 'livre');
+
 const REAL = path.join(os.homedir(), '.claude', 'projects', 'C--Users-jbrav-source-pm-interview', '7f37361e-f11a-4a36-be16-a6e27f9f1682.jsonl');
 if (!fs.existsSync(REAL)) {
 	console.log('pulado: transcript real ausente nesta máquina');
 } else {
 	const copia = path.join(base, 'real.jsonl');
-	fs.cpSync(REAL.replace(/\.jsonl$/, ''), path.join(base, 'real'), { recursive: true });
+	const subReal = path.join(REAL.replace(/\.jsonl$/, ''), 'subagents');
+	const subCopia = path.join(base, 'real', 'subagents');
+	const instante = (linha) => {
+		try {
+			return Date.parse(JSON.parse(linha).timestamp);
+		} catch {
+			return NaN;
+		}
+	};
 	const linhas = fs.readFileSync(REAL, 'utf8').split('\n');
 	fs.writeFileSync(path.join(repo, 'decisions.tsv'), 'ts\tphase\tdecision\twhy\tevidence\tresult\nmodificado\n');
 	git('reset', '-q');
 	for (const corte of [635, 1457, 1853]) {
-		fs.writeFileSync(copia, linhas.slice(0, corte - 1).join('\n') + '\n');
+		const cortadas = linhas.slice(0, corte - 1);
+		fs.writeFileSync(copia, cortadas.join('\n') + '\n');
+		// Os subagentes cortados no mesmo instante que o principal.
+		const fim = cortadas.reduce((maior, l) => Math.max(maior, instante(l) || -Infinity), -Infinity);
+		fs.rmSync(subCopia, { recursive: true, force: true });
+		fs.mkdirSync(subCopia, { recursive: true });
+		for (const f of fs.readdirSync(subReal).filter((n) => n.endsWith('.jsonl'))) {
+			fs.writeFileSync(path.join(subCopia, f), fs.readFileSync(path.join(subReal, f), 'utf8').split('\n').filter((l) => instante(l) <= fim).join('\n') + '\n');
+		}
 		const inicio = process.hrtime.bigint();
 		const r = portao('git commit -a -m "chore: trilha"', { transcript_path: copia });
 		const ms = Number(process.hrtime.bigint() - inicio) / 1e6;
