@@ -20,7 +20,7 @@ function tenta(f) {
 }
 
 const resumo = (a) => [publica(a) && 'publica', tem(a, ['commit']) && 'commit', a.todos && 'todos', a.nomeiaCodigo && 'código', a.pasta && `pasta=${a.pasta}`, ...a.mensagens.map((m) => `msg=${m}`)].filter(Boolean).join(' ') || 'nada';
-for (const [comando, esperado] of [
+for (const [comando, esperado, dialeto] of [
 	['git commit -m "feat: x"', 'publica commit msg=feat: x'],
 	['git -C pasta commit -m "feat: x"', 'publica commit pasta=pasta msg=feat: x'],
 	['git add . && git commit -m "feat: x"', 'publica commit código msg=feat: x'],
@@ -70,13 +70,13 @@ for (const [comando, esperado] of [
 	['git push -nu origin main', 'nada'],
 	['env git commit -m "feat: x"', 'publica commit msg=feat: x'],
 	['env -i -u HOME PATH=/usr/bin git push', 'publica'],
-	['env -S "git commit -m \'feat: x\'"', 'publica commit msg=feat: x'],
+	['env -S "git commit -m \'feat: x\'"', 'publica commit todos'],
 	['VAR=1 OUTRA=2 git commit -m "feat: x"', 'publica commit msg=feat: x'],
 	['command git push', 'publica'],
 	['sudo -u root git push', 'publica'],
 	['nohup git push origin main &', 'publica'],
 	['time git push', 'publica'],
-	['echo x | xargs git commit -m "feat: x"', 'publica commit msg=feat: x'],
+	['echo x | xargs git commit -m "feat: x"', 'publica commit todos'],
 	['ls | xargs -I {} git add {}; git commit -m "feat: x"', 'publica commit código msg=feat: x'],
 	['bash -c "git commit -m \'feat: x\'"', 'publica commit msg=feat: x'],
 	['sh -c \'git add . && git commit -m "feat: x"\'', 'publica commit código msg=feat: x'],
@@ -101,7 +101,8 @@ for (const [comando, esperado] of [
 	['cd x && git log --grep commit', 'nada'],
 	['grep -rn "git commit" docs', 'nada'],
 	['Select-String -Path README.md -Pattern "git push"', 'nada'],
-	[`node ${path.join(__dirname, '..', 'scripts', 'log.js')} decisions.tsv F1 "git commit -a só depois do painel" w e r`, 'nada'],
+	[`node ${path.join(__dirname, '..', 'scripts', 'log.js').replace(/\\/g, '/')} decisions.tsv F1 "git commit -a só depois do painel" w e r`, 'nada'],
+	[`node ${path.join(__dirname, '..', 'scripts', 'log.js')} decisions.tsv F1 "git commit -a só depois do painel" w e r`, 'nada', 'powershell'],
 	['bash deploy.sh', 'nada'],
 	['git add decisions.tsv && git commit -m "chore: trilha" 2>&1', 'publica commit msg=chore: trilha'],
 	['git commit -m "chore: trilha" 2>/dev/null', 'publica commit msg=chore: trilha'],
@@ -184,10 +185,38 @@ for (const [comando, esperado] of [
 	// R1: nomes do Object.prototype não derrubam o parser.
 	['git constructor -x', 'nada'],
 	['git __proto__', 'nada'],
-	['constructor git push', 'nada'],
-	['__proto__ git push', 'nada'],
-	['hasOwnProperty -c "git push"', 'nada'],
-]) espera(`analisa(${JSON.stringify(comando)})`, tenta(() => resumo(analisa(comando))), esperado);
+	['constructor git push', 'publica'],
+	['__proto__ git push', 'publica'],
+	['hasOwnProperty -c "git push"', 'publica'],
+	// Programa desconhecido e leitor que executa comando: o texto bruto decide.
+	[`awk 'BEGIN{system("git push")}'`, 'publica'],
+	['awk "/git push/" README.md', 'nada'],
+	['awk -f prog.awk "git push"', 'publica'],
+	['sed -n 1e\\ git\\ push x', 'publica'],
+	['sed "s/x/git push/w out" f', 'publica'],
+	['sed -i "s/git push/x/" f', 'nada'],
+	['rg --pre ./x "git push"', 'publica'],
+	['sort --compress-program "git push" f', 'publica'],
+	['jq ".git.push" x', 'nada'],
+	['xargs -a f git push', 'publica'],
+	['ssh h git push', 'publica'],
+	['parallel git push ::: a b', 'publica'],
+	['npx foo "git push"', 'publica'],
+	// Escapes do bash: \ fora de aspas e em aspas duplas, $'...' e continuação de linha.
+	['git commit -m feat\\:\\ x', 'publica commit msg=feat: x'],
+	["echo it\\'s; git commit -m \"feat: x\"", 'publica commit msg=feat: x'],
+	['git status \\\n&& git commit -m "feat: x"', 'publica commit msg=feat: x'],
+	['git commit -m "feat: \\"x\\""', 'publica commit msg=feat: "x"'],
+	['git commit -m "feat: x \\y"', 'publica commit msg=feat: x \\y'],
+	["git commit -m $'feat: x\\nbody'", 'publica commit msg=feat: x'],
+	["$'\\x67it' push", 'publica'],
+	['git push \\', 'publica'],
+	// No PowerShell, a crase é o escape, e a barra é literal.
+	['git com`mit -m "feat: x"', 'publica commit msg=feat: x', 'powershell'],
+	['git commit -qa -m "chore: trilha`n`ncorpo"', 'publica commit todos msg=chore: trilha', 'powershell'],
+	['cd C:\\x && git commit -m "feat: x"', 'publica commit pasta=C:\\x msg=feat: x', 'powershell'],
+	['git push `', 'publica', 'powershell'],
+]) espera(`analisa(${JSON.stringify(comando)})${dialeto ? ` no ${dialeto}` : ''}`, tenta(() => resumo(analisa(comando, dialeto))), esperado);
 
 const T = (min) => Date.parse('2026-03-01T10:00:00Z') + min * 60000;
 const mudanca = (min, origem = 'principal') => evento.mudanca(T(min), 'src/a.js', origem);
@@ -438,6 +467,8 @@ espera('portão: commit atrás de timeout lê o índice', v('timeout 60 git comm
 if (process.platform === 'win32') {
 	espera('portão: git -C /c/... nega como C:/...', `${v(`git -C ${posix(repo)} commit -m "feat: x"`)} ${v(`git -C ${repo.replace(/\\/g, '/')} commit -m "feat: x"`)}`, 'deny deny');
 }
+espera('portão: apóstrofo escapado não esconde o commit', v("echo it\\'s; git commit -m \"feat: x\""), 'deny');
+espera('portão: continuação de linha antes do commit', v('git status \\\n&& git commit -m "feat: x"'), 'deny');
 git('reset', '-q', '--hard');
 transcript(editaNoRepo(), revSicko(), revPainel());
 fs.writeFileSync(path.join(repo, 'a.js'), '2\n');
@@ -525,6 +556,18 @@ espera('portão: commit de subagente com erro não conta', v('git push origin ma
 subagente(bash('timeout 60 git commit -am "feat: b"', '[master abc] feat: b'));
 transcript();
 espera('portão: commit de subagente só pelo texto bruto não conta', v('git push origin main'), 'livre');
+// Com commit de subagente na janela, o push pede revisão: o leitor que executa comando e o programa desconhecido caem no texto bruto.
+subagente(bash('git add b.js && git commit -m "feat: b"', '[master abc] feat: b'));
+transcript();
+for (const c of [`awk 'BEGIN{system("git push")}'`, 'sed -n 1e\\ git\\ push x', 'rg --pre ./x "git push"', 'xargs -a f git push', 'ssh h git push', 'npx foo "git push"']) espera(`portão: ${c} com commit de subagente, sem revisão`, v(c), 'deny');
+espera('portão: rg -n citando git push continua livre', v('rg -n "git push" docs'), 'livre');
+const primeiroCommit = bash('git add b.js && git commit -m "feat: b"', '[master abc] feat: b');
+const revisaoDepois = [...revSicko(), ...revPainel()];
+const desconhecido = bash('npx foo "git push"');
+const segundoCommit = bash('git add c.js && git commit -m "feat: c"', '[master abd] feat: c');
+subagente(primeiroCommit, segundoCommit);
+transcript(revisaoDepois, desconhecido);
+espera('portão: programa desconhecido citando git push não gasta a revisão', v('git push origin main'), 'livre');
 subagente(bash('git add b.js && git commit -m "feat: b"', '[master abc] feat: b'));
 fs.mkdirSync(path.join(pastaSub, 'agent-2.jsonl'));
 transcript();

@@ -17,11 +17,32 @@ const LIMITE_DE_ANINHAMENTO = 50;
 // de um heredoc ou de <<<, que é dado do comando e não comando.
 const novoSegmento = () => ({ palavras: [], alvos: [], entradas: [], corpos: [] });
 
-// Lê texto a partir de inicio como o shell lê. Dentro de $( ), para no ) que a
-// fecha e devolve o índice dele em fim. O texto de $( ), da crase, de <( ) e de
-// >( ) fica na palavra e vai também para internos. aberta: aspa, here-string ou
-// substituição sem fechar.
-function leTrecho(texto, inicio, emSubstituicao, nivel) {
+// Os escapes de $'...' no bash.
+const ESCAPES_ANSI_C = { a: '\x07', b: '\b', e: '\x1b', E: '\x1b', f: '\f', n: '\n', r: '\r', t: '\t', v: '\v', '\\': '\\', "'": "'", '"': '"', '?': '?' };
+// Os escapes da crase entre aspas duplas no PowerShell.
+const ESCAPES_DA_CRASE = { 0: '\0', a: '\x07', b: '\b', e: '\x1b', f: '\f', n: '\n', r: '\r', t: '\t', v: '\v' };
+
+// O texto que o escape de $'...' em i produz e o índice do último caractere dele,
+// ou null quando o código não forma um caractere.
+function escapeAnsiC(texto, i) {
+	const resto = texto.slice(i + 1, i + 10);
+	if (Object.hasOwn(ESCAPES_ANSI_C, resto[0])) return { valor: ESCAPES_ANSI_C[resto[0]], fim: i + 1 };
+	const codigo = /^(?:x([0-9a-fA-F]{1,2})|u([0-9a-fA-F]{1,4})|U([0-9a-fA-F]{1,8})|([0-7]{1,3}))/.exec(resto);
+	if (codigo) {
+		const n = codigo[4] === undefined ? parseInt(codigo[1] ?? codigo[2] ?? codigo[3], 16) : parseInt(codigo[4], 8);
+		return n > 0x10ffff ? null : { valor: String.fromCodePoint(n), fim: i + codigo[0].length };
+	}
+	if (resto[0] === 'c' && resto.length > 1) return { valor: String.fromCharCode(resto.charCodeAt(1) & 0x1f), fim: i + 2 };
+	return resto.length ? { valor: `\\${resto[0]}`, fim: i + 1 } : null;
+}
+
+// Lê texto a partir de inicio como o shell do dialeto lê: 'bash', 'powershell' ou
+// 'cmd'. Dentro de $( ), para no ) que a fecha e devolve o índice dele em fim. O
+// texto de $( ), da crase, de <( ) e de >( ) fica na palavra e vai também para
+// internos. aberta: aspa, escape ou substituição que o leitor não resolve.
+function leTrecho(texto, inicio, emSubstituicao, nivel, dialeto) {
+	const bash = dialeto === 'bash';
+	const powershell = dialeto === 'powershell';
 	const r = { segmentos: [], internos: [], aberta: false, fim: texto.length };
 	const heredocs = [];
 	let atual = novoSegmento();
@@ -51,16 +72,18 @@ function leTrecho(texto, inicio, emSubstituicao, nivel) {
 	};
 	const substituicao = (i) => {
 		if (nivel >= LIMITE_DE_ANINHAMENTO) return -1;
-		const dentro = leTrecho(texto, i + 2, true, nivel + 1);
+		const dentro = leTrecho(texto, i + 2, true, nivel + 1, dialeto);
 		if (dentro.aberta) return -1;
 		r.internos.push(texto.slice(i + 2, dentro.fim));
 		acrescenta(texto.slice(i, dentro.fim + 1));
 		return dentro.fim;
 	};
-	// Sem a crase que fecha, ela é o escape do PowerShell, e não substituição.
+	// Fora do PowerShell, a crase é substituição de comando. Sem a que fecha, o bash
+	// não roda a linha; o cmd a lê como caractere.
 	const crase = (i) => {
 		const fim = texto.indexOf('`', i + 1);
 		if (fim < 0) {
+			if (bash) return -1;
 			acrescenta('`');
 			return i;
 		}
@@ -85,27 +108,61 @@ function leTrecho(texto, inicio, emSubstituicao, nivel) {
 		}
 		return i;
 	};
+	const aberta = () => {
+		r.aberta = true;
+		return r;
+	};
 	for (let i = inicio; i < texto.length; i++) {
 		const c = texto[i];
 		const depois = texto[i + 1];
+		if (aspa === "$'") {
+			if (c === "'") aspa = null;
+			else if (c === '\\') {
+				const escape = escapeAnsiC(texto, i);
+				if (!escape) return aberta();
+				palavra += escape.valor;
+				i = escape.fim;
+			} else palavra += c;
+			continue;
+		}
 		if (aspa) {
 			const expande = aspa === '"' || aspa === '@"';
 			if (aspa.length === 2 && c === '\n' && texto.startsWith(`${aspa[1]}@`, i + 1)) {
 				aspa = null;
 				i += 2;
 			} else if (c === aspa) aspa = null;
-			else if (expande && c === '$' && depois === '(') {
+			else if (expande && bash && c === '\\' && depois !== undefined && '$`"\\\n'.includes(depois)) {
+				// Entre aspas duplas, a barra do bash só escapa $, a crase, ", \ e a quebra de linha.
+				if (depois !== '\n') palavra += depois;
+				i++;
+			} else if (expande && powershell && c === '`') {
+				if (depois === undefined) return aberta();
+				palavra += Object.hasOwn(ESCAPES_DA_CRASE, depois) ? ESCAPES_DA_CRASE[depois] : depois;
+				i++;
+			} else if (expande && c === '$' && depois === '(') {
 				i = substituicao(i);
-				if (i < 0) {
-					r.aberta = true;
-					return r;
-				}
-			} else if (expande && c === '`') i = crase(i);
-			else palavra += c;
+				if (i < 0) return aberta();
+			} else if (expande && c === '`') {
+				i = crase(i);
+				if (i < 0) return aberta();
+			} else palavra += c;
 			continue;
 		}
 		const comecoDePalavra = !temPalavra;
-		if (c === '"' || c === "'") {
+		if ((bash && c === '\\') || (powershell && c === '`')) {
+			// Fora de aspas, o escape torna literal o caractere seguinte. Antes da quebra
+			// de linha, continua a linha: os dois somem e o segmento não fecha.
+			if (depois === undefined) return aberta();
+			if (depois === '\r' && texto[i + 2] === '\n') i += 2;
+			else {
+				if (depois !== '\n') acrescenta(depois);
+				i++;
+			}
+		} else if (bash && c === '$' && (depois === "'" || depois === '"')) {
+			aspa = depois === "'" ? "$'" : '"';
+			temPalavra = true;
+			i++;
+		} else if (c === '"' || c === "'") {
 			aspa = c;
 			temPalavra = true;
 		} else if (c === '@' && comecoDePalavra && (depois === "'" || depois === '"') && /^\r?\n/.test(texto.slice(i + 2, i + 4))) {
@@ -117,12 +174,11 @@ function leTrecho(texto, inicio, emSubstituicao, nivel) {
 			i = (quebra < 0 ? texto.length : quebra) - 1;
 		} else if ((c === '$' || c === '<' || c === '>') && depois === '(') {
 			i = substituicao(i);
-			if (i < 0) {
-				r.aberta = true;
-				return r;
-			}
-		} else if (c === '`') i = crase(i);
-		else if (c === '\n') {
+			if (i < 0) return aberta();
+		} else if (c === '`') {
+			i = crase(i);
+			if (i < 0) return aberta();
+		} else if (c === '\n') {
 			fechaSegmento();
 			i = leCorpos(i);
 		} else if (c === ';' || c === '|' || c === '&') fechaSegmento();
@@ -181,12 +237,11 @@ function leTrecho(texto, inicio, emSubstituicao, nivel) {
 	return r;
 }
 
-function le(comando) {
-	const { segmentos, internos, aberta } = leTrecho(String(comando), 0, false, 0);
+// dialeto: o shell que roda o comando, 'bash', 'powershell' ou 'cmd'.
+function le(comando, dialeto = 'bash') {
+	const { segmentos, internos, aberta } = leTrecho(String(comando), 0, false, 0, dialeto);
 	return { segmentos, internos, aberta };
 }
-
-const segmentos = (comando) => le(comando).segmentos;
 
 function programa(palavra) {
 	return String(palavra || '').split(/[\\/]/).pop().toLowerCase().replace(/\.exe$/, '');
@@ -215,4 +270,4 @@ function subcomandoGit(palavras) {
 	return { sub: palavras[i].toLowerCase(), args: palavras.slice(i + 1), pasta };
 }
 
-module.exports = { SUBSTITUICAO_DE_COMANDO_OU_PROCESSO, NOME_LOG, EH_LOG, LEITURA, SCRIPT_DO_LOG, le, segmentos, programa, chamaScriptDoLog, subcomandoGit };
+module.exports = { SUBSTITUICAO_DE_COMANDO_OU_PROCESSO, NOME_LOG, EH_LOG, LEITURA, SCRIPT_DO_LOG, le, programa, chamaScriptDoLog, subcomandoGit };

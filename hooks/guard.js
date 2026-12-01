@@ -9,7 +9,7 @@
 
 const fs = require('fs');
 const { raizDoProjeto, guardaCopias, aviso: avisoDosLogs } = require('./logs');
-const { SUBSTITUICAO_DE_COMANDO_OU_PROCESSO, NOME_LOG, EH_LOG, LEITURA, SCRIPT_DO_LOG: SCRIPT, segmentos, subcomandoGit, chamaScriptDoLog } = require('./comando');
+const { SUBSTITUICAO_DE_COMANDO_OU_PROCESSO, NOME_LOG, EH_LOG, LEITURA, SCRIPT_DO_LOG: SCRIPT, le, subcomandoGit, chamaScriptDoLog } = require('./comando');
 
 // Aviso ao usuário que acompanha a saída do hook, que é sempre um objeto só.
 let aviso = null;
@@ -56,9 +56,12 @@ function segmentoPermitido(s) {
 	return false;
 }
 
-function escreveNoLog(comando) {
+function escreveNoLog(comando, dialeto) {
 	if (CITA_LOG.test(comando) && (SUBSTITUICAO_DE_COMANDO_OU_PROCESSO.test(comando) || EXPANDE_VARIAVEL.test(comando))) return true;
-	return segmentos(comando).some((s) => {
+	const lido = le(comando, dialeto);
+	if (lido.aberta) return CITA_LOG.test(comando);
+	if (lido.internos.some((texto) => escreveNoLog(texto, dialeto))) return true;
+	return lido.segmentos.some((s) => {
 		const texto = [...s.palavras, ...s.alvos, ...s.entradas, ...s.corpos].join(' ');
 		return CITA_LOG.test(texto) && !segmentoPermitido(s);
 	});
@@ -95,7 +98,7 @@ if (ferramenta === 'Edit' || ferramenta === 'Write') {
 
 if (ferramenta === 'Bash' || ferramenta === 'PowerShell') {
 	const comando = String(entrada.command || '');
-	if (escreveNoLog(comando)) decide('deny', SO_ACRESCIMO);
+	if (escreveNoLog(comando, ferramenta === 'PowerShell' ? 'powershell' : 'bash')) decide('deny', SO_ACRESCIMO);
 	// O hook integrity.js compara o log com esta cópia depois do comando.
 	try {
 		aviso = avisoDosLogs(guardaCopias(raizDoProjeto(evento.cwd || process.cwd())));
