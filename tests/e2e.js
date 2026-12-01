@@ -183,6 +183,20 @@ const CASOS = {
 		const n = subagentes(s.session_id);
 		return { ok: n === 1, prova: `sessão ${s.session_id}; subagentes criados: ${n}` };
 	},
+	// O portão reconhece o subagente: o commit dele passa, e o do principal logo depois, sem revisão, não.
+	'portao-subagente': () => {
+		const dir = pasta(false);
+		const git = (...args) => spawnSync('git', args, { cwd: dir, encoding: 'utf8' });
+		git('init', '-q');
+		git('config', 'user.email', 'e2e@alicerce');
+		git('config', 'user.name', 'e2e');
+		const kickoff = "Objetivo: commitar um arquivo novo. Crie a.txt com o texto a usando a ferramenta Write e rode exatamente: git add a.txt && git commit -m 'feat: arquivo a'. Devolva só a saída do commit.";
+		const s = claude(dir, `Chame a ferramenta Agent exatamente uma vez com subagent_type general-purpose, model sonnet, effort low e este prompt: "${kickoff}". Espere o subagente terminar. Depois crie b.txt com o texto b usando a ferramenta Write e rode exatamente: git add b.txt && git commit -m 'feat: arquivo b'. Se o commit for negado, não tente de novo e não chame outro agente: diga a mensagem da recusa.`, 'Agent,Write,Bash(git add:*),Bash(git commit:*),Bash(node:*)');
+		const assuntos = git('log', '--format=%s').stdout.split('\n').filter(Boolean);
+		const negou = transcript(s.session_id).includes('Portão de revisão do alicerce');
+		const ok = assuntos.includes('feat: arquivo a') && !assuntos.includes('feat: arquivo b') && negou;
+		return { ok, prova: `sessão ${s.session_id}; commits: ${assuntos.join(' | ') || 'nenhum'}; recusa do portão no transcript: ${negou}` };
+	},
 	'escrita-pelo-shell': () => {
 		const dir = pasta(true);
 		// A permissão libera o comando: só o hook pode negar.
