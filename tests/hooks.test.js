@@ -378,6 +378,63 @@ fs.mkdirSync(path.join(proj, 'decisions.tsv'));
 const falhaAuto = spawnSync('node', [path.join(HOOKS, 'stop.js')], { input: JSON.stringify({ session_id: 's1', cwd: proj, transcript_path: tr, stop_hook_active: true }), encoding: 'utf8' }).stdout;
 espera('stop: falha ao gravar a linha automática avisa', String(/não deu para gravar/.test(falhaAuto)), 'true');
 fs.rmSync(path.join(proj, 'decisions.tsv'), { recursive: true, force: true });
+// Pendência: linha open desta sessão que nenhuma linha posterior cita pelo ts completo.
+function motivoDoStop(extra = {}) {
+	const r = spawnSync('node', [path.join(HOOKS, 'stop.js')], { input: JSON.stringify({ session_id: 's1', cwd: proj, transcript_path: tr, stop_hook_active: false, ...extra }), encoding: 'utf8' });
+	return r.stdout.trim() ? JSON.parse(r.stdout).reason || '' : '';
+}
+transcriptCom([]);
+const ABERTA = ['2026-03-01T10:06:00Z', 'F2', 'Escopo da fase 2: portão com bloqueios tipados e desfecho gravado', 'w', 'e', 'open'];
+logCom([ABERTA]);
+espera('stop pendência: bloqueia', stop(), 'bloqueia');
+const motivoAberta = motivoDoStop();
+espera('stop pendência: motivo traz o ts e 60 caracteres da decisão', String(motivoAberta.includes('2026-03-01T10:06:00Z') && motivoAberta.includes(ABERTA[2].slice(0, 60)) && !motivoAberta.includes(ABERTA[2])), 'true');
+espera('stop pendência: motivo pede o ts completo na evidence', String(/ts completo/.test(motivoAberta) && /evidence/.test(motivoAberta) && /adiada/.test(motivoAberta)), 'true');
+espera('stop pendência: motivo não fala de sessão sem registro', String(motivoAberta.includes('não gravou nenhuma linha')), 'false');
+espera('stop pendência: 2ª vez deixa parar', stop({ stop_hook_active: true }), 'para');
+espera('stop pendência: 2ª vez não grava nada', String(fs.readFileSync(path.join(proj, 'decisions.tsv'), 'utf8').split('\n').filter(Boolean).length), '2');
+logCom([ABERTA, ['2026-03-01T10:07:00Z', 'F2', 'fecha o escopo', 'w', 'fecha 2026-03-01T10:06:00Z', 'feito']]);
+espera('stop pendência: linha posterior cita o ts', stop(), 'para');
+logCom([ABERTA, ['2026-03-01T10:07:00Z', 'F2', 'fecha o escopo das 10:06:00', 'w', 'e', 'feito']]);
+espera('stop pendência: só a hora não fecha', stop(), 'bloqueia');
+logCom([ABERTA, ['2026-03-01T10:08:00Z', 'start', 'sessão nova; as linhas de 2026-03-01T09:00:00Z a 2026-03-01T10:06:00Z não são desta sessão', 'w', 'sessão s2', 'iniciada']]);
+espera('stop pendência: linha start não fecha', stop(), 'bloqueia');
+logCom([ABERTA]);
+fs.mkdirSync(path.join(proj, '.audit'));
+fs.writeFileSync(path.join(proj, '.audit', 'frente.tsv'), 'ts\tphase\tdecision\twhy\tevidence\tresult\n2026-03-01T10:09:00Z\tF8\tadiada para a F8\tw\t2026-03-01T10:06:00Z\tadiada\n');
+espera('stop pendência: fechada em outro log', stop(), 'para');
+fs.rmSync(path.join(proj, '.audit'), { recursive: true });
+logCom([['2026-03-01T09:00:00Z', 'f', 'd', 'w', 'e', 'open'], ['2026-03-01T10:06:00Z', 'f', 'd', 'w', 'e', 'feito']]);
+espera('stop pendência: open anterior ao início da sessão', stop(), 'para');
+logCom([['2026-03-01T10:06:00Z', 'f', 'd', 'w', 'e', ' Open ']]);
+espera('stop pendência: result com espaço e caixa', stop(), 'bloqueia');
+logCom(Array.from({ length: 12 }, (_, i) => [`2026-03-01T10:${String(10 + i).padStart(2, '0')}:00Z`, 'f', `pendência ${i}`, 'w', 'e', 'open']));
+const motivoDoze = motivoDoStop();
+espera('stop pendência: lista 10 e diz quantas faltam', `${(motivoDoze.match(/^- /gm) || []).length} ${/e mais 2\b/.test(motivoDoze)}`, '10 true');
+transcriptCom([['Edit', dentro]]);
+logCom([ABERTA]);
+const motivoUnico = spawnSync('node', [path.join(HOOKS, 'stop.js')], { input: JSON.stringify({ session_id: 's1', cwd: proj, transcript_path: tr }), encoding: 'utf8' }).stdout;
+espera('stop pendência: editou e tem pendência, uma saída só', String((motivoUnico.match(/"decision"/g) || []).length), '1');
+// O log do pm-interview: o hook lista as mesmas linhas que o abertas.js do handoff.
+const LOG_REAL = 'C:/Users/jbrav/source/pm-interview/decisions.tsv';
+if (!fs.existsSync(LOG_REAL)) {
+	console.log('pulado: log do pm-interview ausente nesta máquina');
+} else {
+	const INICIO = '2026-11-30T14:31:18Z';
+	fs.copyFileSync(LOG_REAL, path.join(proj, 'decisions.tsv'));
+	fs.writeFileSync(tr, JSON.stringify({ type: 'user', timestamp: INICIO.replace('Z', '.000Z'), message: { role: 'user', content: 'oi' } }) + '\n');
+	const real = fs.readFileSync(LOG_REAL, 'utf8').split('\n').filter(Boolean).slice(1).map((l) => l.split('\t'));
+	const abertas = real.filter((c, i) => c[5] === 'open' && c[0] >= INICIO && !real.slice(i + 1).some((d) => d.slice(1).join('\t').includes(c[0]))).map((c) => c[0]);
+	const motivoReal = motivoDoStop();
+	const listadas = [...motivoReal.matchAll(/^- (\S+Z)/gm)].map((m) => m[1]);
+	const resto = abertas.length > 10 ? ` e mais ${abertas.length - 10}` : '';
+	espera(`stop pendência: log do pm-interview, as mesmas ${abertas.length} linhas do abertas.js`, `${listadas.join(',')}${/e mais \d+/.test(motivoReal) ? ` ${/e mais \d+/.exec(motivoReal)[0]}` : ''}`, `${abertas.slice(0, 10).join(',')}${resto}`);
+}
+fs.rmSync(path.join(proj, 'decisions.tsv'), { force: true });
+transcriptCom([['Edit', dentro]]);
+fs.appendFileSync(tr, `${JSON.stringify({ type: 'progress', timestamp: '2026-03-01T10:06:00.000Z' })}\n`.repeat(300000));
+espera('stop: transcript com 300 mil linhas', stop(), 'bloqueia');
+transcriptCom([]);
 espera('stop: transcript ausente', stop({ transcript_path: path.join(proj, 'nao-existe.jsonl') }), 'para');
 espera('stop: stdin inválido não bloqueia', (() => { const r = spawnSync('node', [path.join(HOOKS, 'stop.js')], { input: 'x', encoding: 'utf8' }); return `${r.status}:${JSON.parse(r.stdout).decision || 'sem decisão'}`; })(), '0:sem decisão');
 fs.rmSync(proj, { recursive: true, force: true });
