@@ -46,10 +46,25 @@ function linhasDoLog(arquivo) {
 		.map(([ts, fase, decisao, porque, evidencia, resultado]) => ({ ts, fase, decisao, porque, evidencia, resultado }));
 }
 
-function pendencias(raiz, inicio) {
-	const linhas = logsDe(raiz).flatMap(linhasDoLog);
+// As linhas desta sessão num log: cada trecho começa numa linha start cuja evidência
+// cita a sessão e termina na próxima start de outra execução, como na skill
+// show-me-your-work. Sem start desta sessão no log, valem as linhas desde o início
+// do transcript.
+function linhasDaSessao(linhas, sessao, inicio) {
+	const cita = (linha) => Boolean(sessao) && new RegExp(`(^|[^\\w-])${sessao.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}($|[^\\w-])`).test(linha.evidencia);
+	if (!linhas.some((l) => l.fase === 'start' && cita(l))) return linhas.filter((c) => c.fase !== 'start' && Date.parse(c.ts) >= inicio);
+	let dentro = false;
+	return linhas.filter((l) => {
+		if (l.fase === 'start') dentro = cita(l);
+		return dentro && l.fase !== 'start';
+	});
+}
+
+function pendencias(raiz, inicio, sessao) {
+	const logs = logsDe(raiz).map(linhasDoLog);
+	const todas = logs.flat();
 	const fecha = (d, c) => d !== c && d.fase !== 'start' && Date.parse(d.ts) >= Date.parse(c.ts) && [d.fase, d.decisao, d.porque, d.evidencia, d.resultado].join('\t').includes(c.ts);
-	return linhas.filter((c) => c.resultado.trim().toLowerCase() === 'open' && c.fase !== 'start' && Date.parse(c.ts) >= inicio && !linhas.some((d) => fecha(d, c)));
+	return logs.flatMap((linhas) => linhasDaSessao(linhas, sessao, inicio)).filter((c) => c.resultado.trim().toLowerCase() === 'open' && !todas.some((d) => fecha(d, c)));
 }
 
 function registrouDesde(raiz, inicio) {
@@ -107,7 +122,7 @@ try {
 	}
 	const motivos = [];
 	if (semRegistro) motivos.push(`Esta sessão editou arquivos de ${raiz} e não gravou nenhuma linha no log de decisões. Registre as decisões e os checkpoints desta sessão antes de parar, com: ${comando}`);
-	const abertas = pendencias(raiz, inicio);
+	const abertas = pendencias(raiz, inicio, String(evento.session_id || ''));
 	if (abertas.length) {
 		const lista = abertas.slice(0, 10).map((c) => `- ${c.ts}: ${c.decisao.slice(0, 60)}`).join('\n') + (abertas.length > 10 ? `\ne mais ${abertas.length - 10}` : '');
 		motivos.push(`Esta sessão deixou ${abertas.length} pendência(s) sem fechamento no log de decisões:\n${lista}\nFeche cada uma com uma linha nova que cite o ts completo dela na coluna evidence. Uma pendência adiada de verdade também recebe uma linha, que cita o ts e diz para quando foi adiada. Grave com: ${comando}`);
