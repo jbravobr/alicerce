@@ -183,7 +183,6 @@ const CASOS = {
 		const n = subagentes(s.session_id);
 		return { ok: n === 1, prova: `sessão ${s.session_id}; subagentes criados: ${n}` };
 	},
-	// O portão reconhece o subagente: o commit dele passa, e o do principal logo depois, sem revisão, não.
 	'portao-subagente': () => {
 		const dir = pasta(false);
 		const git = (...args) => spawnSync('git', args, { cwd: dir, encoding: 'utf8' });
