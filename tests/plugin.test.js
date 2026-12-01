@@ -77,8 +77,6 @@ const secoes = ['## Inegociáveis', '## Princípios', '## Autonomia', '## Subage
 const sessao = partes['sessao-1'].texto + '\n' + partes['sessao-2'].texto;
 const fora = secoes.filter((s) => sessao.split(s).length - 1 !== 1);
 espera(`regras: as ${secoes.length} seções da v2, uma vez cada`, fora.join(' | ') || 'todas', 'todas');
-// Conteúdo: o gabarito da v2 (git show 1f19703:instalacao/CLAUDE.md), com só as
-// mudanças do plano (linha de kickoff e prefixos), é igual às partes, seção a seção.
 const semCr = (t) => t.replace(/\r\n/g, '\n');
 let esperado = semCr(fs.readFileSync(path.join(__dirname, 'gabarito-claude-v2.md'), 'utf8'));
 esperado = esperado.replace(
@@ -87,6 +85,23 @@ esperado = esperado.replace(
 );
 for (const n of ['technical-writer', 'comment-sicko']) esperado = esperado.split('`' + n + '`').join('`alicerce:' + n + '`');
 for (const n of ['technical-writing', 'no-comments', 'show-me-your-work']) esperado = esperado.split('**' + n + '**').join('**alicerce:' + n + '**');
+esperado = esperado.replace(
+	'Abra com o objetivo cada brief de subagente, cada `## Por quê` de PR e o relatório final.',
+	'Abra com o objetivo cada brief de subagente, cada corpo de commit, cada `## Por quê` de PR e o relatório final.',
+);
+esperado = esperado.replace(
+	'- Antes de revisão → skill **alicerce:no-comments**.',
+	'- Antes de toda publicação do agente principal (commit, merge, cherry-pick, revert, am, push ou PR) → playbook **Antes do commit**, com a skill **alicerce:no-comments** e o painel de revisão. Quando o projeto mudou desde a última publicação e falta um dos dois, um hook nega a publicação.',
+);
+esperado = esperado.replace('| Abrir um PR | `opening-a-pr` |', '| Antes do commit | `antes-do-commit` |\n| Abrir um PR | `opening-a-pr` |');
+esperado = esperado.replace(
+	'Diga isso ao relatar.',
+	'Diga isso ao relatar.\n\n**Painel de revisão.** Rode o painel no passo de revisão do playbook **Antes do commit**. O painel é uma segunda opinião, então os dois assentos recebem o mesmo prompt. Espere os dois concluírem.',
+);
+esperado = esperado.replace(
+	'Uma pendência é uma linha com `result` igual a `open`. Ela fecha com uma linha nova.',
+	'Uma pendência é uma linha com `result` igual a `open`. Use `open` só para pendência real, não para escopo em andamento. A pendência fecha com uma linha nova que cita o `ts` completo dela na coluna `evidence`. Para adiar uma pendência, grave uma linha que cita o `ts` dela, diz para quando e tem `result` igual a `adiada`. O hook de parada devolve o turno uma vez com a lista das pendências desta sessão que nenhuma linha posterior cita.',
+);
 const porSecao = (t) => Object.fromEntries(t.split(/\n(?=#{1,2} )/).filter((s) => s.startsWith('## ')).map((s) => [s.split('\n')[0], s.trim()]));
 const atual = porSecao(semCr(fs.readFileSync(path.join(RAIZ, 'regras', 'sessao-1.md'), 'utf8') + '\n' + fs.readFileSync(path.join(RAIZ, 'regras', 'sessao-2.md'), 'utf8')));
 const doGabarito = porSecao(esperado);

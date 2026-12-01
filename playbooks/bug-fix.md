@@ -8,7 +8,7 @@ Seja científico. Cada linha entregue tem origem em evidência de execução. Re
 2. Faça busca binária da causa. Monte as hipóteses candidatas e elimine até sobrar uma. Parta de um rastreio do subsistema afetado. A cada passada, escolha o corte que elimina a maior parte do espaço restante, colha evidência de execução e descarte. Quando o estado do programa não estiver claro, adicione instrumentação ou log e leia enquanto o código roda. Não adivinhe. Para uma caçada longa ou teimosa, use o comando `/loop` do Claude Code. Confirme o *mecanismo* sobrevivente com evidência de execução antes do passo 3.
 3. Planeje a correção. Delegue a implementação a um subagente no modelo de código (padrão `opus` com `xhigh`), com escopo específico.
 4. Verifique na mesma superfície. O repro original agora passa. "Inconclusivo" ou superfície errada não é aprovação. Sinalize. Teste unitário mostra comportamento de ramo, não ausência de bug.
-5. Organize os commits para que o repro que falha entre no histórico antes da correção. Este é o caso canônico do princípio **Sequencie em unidades verificáveis**: primeiro o teste que falha, depois a correção por cima.
-6. Rode **Abrir um PR**.
+5. Organize os commits para que o repro que falha entre no histórico antes da correção. Este é o caso canônico do princípio **Sequencie em unidades verificáveis**: primeiro o teste que falha, depois a correção por cima. Antes de cada commit do agente principal, rode **Antes do commit**.
+6. No agente principal, rode **Antes do commit** e depois **Abrir um PR**. Um subagente dono da fase para no commit e devolve a branch no relatório.
 
 **Resposta:** o que estava quebrado, a causa raiz, a correção, como você verificou. Cole literalmente a saída do repro falhando e depois passando.

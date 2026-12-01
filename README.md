@@ -27,8 +27,9 @@ O `hooks/hooks.json` registra estes hooks:
 | `session-start.js` | `SessionStart` | O agente recebe o id da sessão, o caminho do transcript e o caminho do log. Numa sessão nova, aberta ao iniciar o Claude Code ou por `/clear`, o hook grava a linha `start` quando o log já tem linhas. Nessa sessão, ele também informa o caminho e a data da nota `.audit/*-resume.md` mais recente, sem o conteúdo dela. |
 | `pre-compact.js` | `PreCompact`, na compactação manual e na automática | O resumo da compactação recebe instruções para guardar o objetivo, a condição de saída, os arquivos editados com a verificação de cada um, as pendências e o próximo passo. As instruções apontam pelo caminho os logs de decisões e o transcript. O hook não repete o texto que você passa em `/compact <texto>`, porque o próprio Claude Code junta esse texto às instruções do hook. O hook nunca bloqueia a compactação. |
 | `guard.js` | Antes de `Edit`, `Write`, `Bash`, `PowerShell` e `Agent` | `Edit` e `Write` não alteram o log. Um comando de shell que cita o log é negado, a não ser que só leia o log ou chame o `scripts/log.js` pelo caminho literal. Uma chamada `Agent` sem `model` e `effort` da política é negada. Um push forçado pede a sua confirmação. |
+| `portao.js` | Antes de `Bash` e `PowerShell` | Toda publicação do agente principal passa por revisão. Publicação é `git commit`, `merge`, `cherry-pick`, `revert`, `am` e `push`, e também `gh pr create`, `gh pr merge` e `origin pr create`. A janela começa na última publicação aceita do agente principal que tem mudança depois dela. Uma publicação sem mudança depois dela não recomeça a janela, então commits pequenos seguidos usam a mesma revisão. Mudança é um `Edit`, `Write` ou `NotebookEdit` sem erro, do agente principal ou de subagente, em arquivo fora dos logs, em qualquer worktree do repositório, ou um commit de subagente. A revisão é um `alicerce:comment-sicko` concluído e um par de painel concluído, lançados depois da primeira mudança da janela. O par é duas chamadas `Agent` com o mesmo `prompt`, uma em `fable` e outra em `opus`. Um commit, `cherry-pick`, `revert` ou `am` exige revisão quando a janela tem mudança ou quando o commit leva arquivo fora dos logs. Um push, merge ou PR exige revisão só quando a janela tem commit de subagente. O hook nega push e PR de subagente e deixa passar as outras chamadas de subagente. Ele também nega o `git commit` cujo primeiro `-m` não começa com `type(scope): subject`, `fixup!`, `squash!`, `amend!`, `Merge ` ou `Revert "`. |
 | `integrity.js` | Depois de `Bash` e `PowerShell` | O log ainda começa com a cópia guardada antes do comando. Se não começa, o hook restaura a cópia, explica o motivo ao agente e avisa você. |
-| `stop.js` | No fim de cada turno | Uma sessão que editou o projeto deixa uma linha no log. Sem ela, o hook devolve o turno uma vez. Na segunda tentativa, ele mesmo grava uma linha com `result` igual a `open`. |
+| `stop.js` | No fim de cada turno | Uma sessão que editou o projeto deixa uma linha no log. Sem ela, o hook devolve o turno uma vez. Na segunda tentativa, ele mesmo grava uma linha com `result` igual a `open`. O hook também devolve o turno uma vez quando a sessão gravou uma linha `open`, no trecho do log que começa na linha `start` dela, e nenhuma linha posterior cita o `ts` completo dela. O motivo traz a lista dessas linhas. |
 
 A política do `Agent` aceita `model` igual a `opus`, `fable` ou `sonnet`, e `effort` igual a `low`, `medium`, `high` ou `xhigh`. Um fork fica de fora. O `hooks/logs.js` é o código comum dos hooks do log.
 
@@ -44,9 +45,10 @@ Um playbook é um arquivo com os passos de um tipo de tarefa. O agente lê o pla
 | Feature | `playbooks/feature.md` | Um checkpoint de vazão antes de dividir o trabalho. A implementação vai para subagentes. |
 | Refatoração | `playbooks/refactoring.md` | Um teste de caracterização fixa o comportamento antes de a estrutura mudar. |
 | Protótipo | `playbooks/prototype.md` | Código descartável num diretório isolado. A saída é uma decisão de desenho. |
+| Antes do commit | `playbooks/antes-do-commit.md` | O `alicerce:comment-sicko` e o painel de revisão rodam antes de toda publicação do agente principal. O `portao.js` confere. |
 | Abrir um PR | `playbooks/opening-a-pr.md` | Título `type(scope): subject`, corpo com menos de 40 linhas e PR pronto para revisão. |
 | Retomada de sessão | `playbooks/session-pickup.md` | O agente lê a trilha anterior e não refaz trabalho concluído. |
-| Pausar com segurança | `playbooks/pause-safely.md` | Só quando você pede. Um commit `wip:` e uma nota de retomada em `.audit/`. |
+| Pausar com segurança | `playbooks/pause-safely.md` | Só quando você pede. Um commit `chore(wip):` e uma nota de retomada em `.audit/`. |
 | Execução autônoma | `playbooks/autonomous-run.md` | Uma condição de saída verificável, definida antes da primeira iteração. |
 
 ### Skills e agentes
@@ -56,7 +58,7 @@ Skills e agentes levam o prefixo `alicerce:`.
 | Nome | Tipo | O que faz |
 | --- | --- | --- |
 | `/alicerce:technical-writing` | Skill | O padrão de escrita para documentação, PR e commit: Diátaxis, estilo Google para desenvolvedores, regras STE e Global English. |
-| `/alicerce:no-comments` | Skill | Antes de revisão, dispara o `alicerce:comment-sicko` e corrige os achados aceitos. |
+| `/alicerce:no-comments` | Skill | Antes de toda publicação do agente principal (commit, merge, cherry-pick, revert, am, push ou PR), dispara o `alicerce:comment-sicko` e corrige os achados aceitos. |
 | `/alicerce:show-me-your-work` | Skill | No fim de trabalho longo ou desassistido, audita o log contra o transcript e manda outro modelo revisar a trilha. |
 | `/alicerce:setup` | Skill | Configura o plugin depois de instalar. Roda só quando você chama. |
 | `alicerce:technical-writer` | Agente | O dono da documentação. Carrega a skill `technical-writing` e tem `Bash` e `PowerShell` para rodar o que documenta. |
@@ -66,7 +68,7 @@ Skills e agentes levam o prefixo `alicerce:`.
 
 Cada decisão vira uma linha no `decisions.tsv`, na raiz do repositório de trabalho. A raiz é a pasta mais próxima com `.git`, subindo a partir da pasta da sessão. Fora de um repositório, o log fica na pasta da sessão. Com vários esforços ao mesmo tempo, cada um usa um `.audit/<slug-da-tarefa>.tsv`.
 
-Cada linha tem seis colunas: `ts`, `phase`, `decision`, `why`, `evidence` e `result`. O log é só de acréscimo. Uma decisão errada recebe uma linha nova que a substitui. Uma pendência é uma linha com `result` igual a `open`, e outra linha a fecha.
+Cada linha tem seis colunas: `ts`, `phase`, `decision`, `why`, `evidence` e `result`. O log é só de acréscimo. Uma decisão errada recebe uma linha nova que a substitui. Uma pendência é uma linha com `result` igual a `open`, e outra linha a fecha citando o `ts` completo dela.
 
 O `scripts/log.js` é o único escritor do log:
 
@@ -179,7 +181,7 @@ Antes de mudar um arquivo, o `install.js` guarda a versão anterior com o sufixo
 	node tests/run.js
 	```
 
-	O comando imprime a contagem de cada uma das cinco suítes e sai com 1 se um caso falha. Na versão 3.1.1, a última linha é `total: 280 ok, 0 falha(s)`.
+	O comando imprime a contagem de cada uma das seis suítes e sai com 1 se um caso falha. Na versão 3.2.0, a última linha é `total: 677 ok, 0 falha(s)`.
 
 As suítes chamam os hooks e os scripts com entradas fixas. Elas não abrem sessão nem chamam modelo.
 
@@ -195,7 +197,17 @@ Para repetir um caso só, passe o nome dele, como em `node tests/e2e.js regras-n
 ## Limites conhecidos
 
 - O hook entrega as regras, mas o modelo decide se segue. As regras novas valem só numa sessão nova.
-- Os hooks falham abertos. Uma falha libera a chamada que o hook devia conferir e mostra um aviso.
+- Os hooks falham abertos. Uma falha libera a chamada que o hook devia conferir e mostra um aviso. No `portao.js`, um transcript ausente ou ilegível libera a publicação sem revisão.
+- O `portao.js` confere que as revisões rodaram, não o que elas acharam. Ele não sabe se os achados foram levados a sério nem se o revisor recebeu o escopo certo. Um `alicerce:comment-sicko` chamado com escopo vazio passa.
+- Uma revisão lançada em segundo plano conta para o `portao.js` só depois da notificação de conclusão. Uma publicação feita antes dessa notificação é negada.
+- Uma revisão vale para a janela inteira, inclusive para o que mudou depois dela. Se você revisa a fase 1 e faz a fase 2 sem publicar no meio, a publicação da fase 2 passa com a revisão da fase 1.
+- O `portao.js` confere a mensagem de todo `git commit -m`. Num repositório com convenção própria de mensagem, o commit só escapa da conferência com `-F` ou pelo editor.
+- O `portao.js` não confere a mensagem montada por variável, como `-m "$MSG"`, nem a mensagem de `-F`.
+- Um commit do agente principal que o `portao.js` só reconhece pelo texto bruto, como `timeout 60 git commit`, passa pela revisão mas não recomeça a janela.
+- O `portao.js` não reconhece a publicação feita por alias do git (`git ci`), por `gh api`, por um script em arquivo (`bash deploy.sh`) ou por texto ofuscado.
+- O motivo do `stop.js` traz até 60 caracteres da decisão de cada pendência. Esse texto vem do log, que pode chegar de uma branch de terceiros.
+- Um commit que você faz com `!` não recomeça a janela do `portao.js`. A próxima publicação do agente ainda vê as mudanças anteriores e pede revisão.
+- Para publicar sem revisão, rode o comando você mesmo no prompt, com `!` na frente, como em `! git commit -m "docs(readme): corrige link"`. O `portao.js` confere só os comandos que os agentes chamam.
 - O `guard.js` nega por engano um comando que cita o log sem escrever nele, como um `node -e` com o nome do log no texto. Ele também nega o `log.js` chamado por variável ou por caminho relativo depois de um `cd`. Para seguir, leia o log com `cat`, `grep` ou `Get-Content`, e grave pelo `log.js` com o caminho literal.
 - O `guard.js` confere a família do modelo e o teto do esforço, não o papel do subagente. Uma tarefa de julgamento em `sonnet` com `low` passa.
 - A trava de push forçado é uma expressão regular. Um alias do git passa por ela.
@@ -206,6 +218,7 @@ Para repetir um caso só, passe o nome dele, como em `node tests/e2e.js regras-n
 - As cópias do log ficam na pasta temporária do usuário, ao alcance de qualquer processo dele. Contra adulteração deliberada, a barreira é o histórico no servidor git. Neste repositório, a branch `master` recusa push forçado e deleção e exige histórico linear.
 - A segunda opinião usa outro modelo do mesmo fornecedor, porque o Claude Code só oferece modelos Claude. A garantia é mais fraca que a revisão por outro fornecedor, pedida no original.
 - O `tests/e2e.js` lê os transcripts em `~/.claude/projects` e não segue o `CLAUDE_CONFIG_DIR`.
+- Os casos que leem o transcript e o log reais do pm-interview rodam só na máquina onde esses arquivos existem. Em outra máquina, eles pulam: três casos no `tests/portao.test.js` e um no `tests/hooks.test.js`. Ali, o total do `node tests/run.js` fica quatro abaixo do número citado em **Rodar os testes**.
 - A recusa de `Edit` e `Write` no log e a confirmação de push forçado têm só testes de unidade, sem caso de ponta a ponta. O mesmo vale para a linha `open` automática e para os eventos `resume` e `compact`. Nenhum teste cobre o `/alicerce:setup` como skill, o agente `alicerce:comment-sicko` e a junção de branches com `merge=union`.
 - O `pre-compact.js` e o aviso da nota de retomada têm só testes de unidade. Nenhum teste de ponta a ponta prova que o Claude Code segue no resumo as instruções do hook.
 - O `session-start.js` e o `pre-compact.js` ignoram um arquivo de `.audit/` cujo nome tem espaço ou outro caractere que não seja letra, dígito, ponto, hífen ou sublinhado. Esse arquivo não aparece no aviso da sessão nova nem nas instruções da compactação, porque o nome dele entraria no contexto do modelo.
