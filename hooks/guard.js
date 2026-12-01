@@ -10,6 +10,7 @@
 const fs = require('fs');
 const path = require('path');
 const { raizDoProjeto, guardaCopias, aviso: avisoDosLogs } = require('./logs');
+const { SUBSTITUI, NOME_LOG, EH_LOG, segmentos, subcomandoGit } = require('./comando');
 
 // Aviso ao usuário que acompanha a saída do hook, que é sempre um objeto só.
 let aviso = null;
@@ -31,57 +32,14 @@ const MODELOS = new Set(['opus', 'fable', 'sonnet']);
 const ESFORCOS = new Set(['low', 'medium', 'high', 'xhigh']);
 const SO_ACRESCIMO = `O log de decisões é só de acréscimo. Grave com: node ${SCRIPT} <logfile> <phase> <decision> <why> <evidence> <result>, com o caminho literal. Para ler, use cat, head, tail, grep, wc, Get-Content ou Select-String. Uma decisão errada recebe uma linha nova que a substitui.`;
 
-// Um caminho de log: decisions.tsv ou .audit/<algo>.tsv, com barra de qualquer tipo.
-const NOME = String.raw`(?:decisions\.tsv|\.audit[\\/][^\\/\s"';|&()]+\.tsv)`;
 // Cita o log quando o nome não está colado a outra letra, dígito, ponto ou hífen.
-const CITA_LOG = new RegExp(String.raw`(?<![\w.-])` + NOME + String.raw`(?![\w.-])`, 'i');
-const EH_LOG = new RegExp(String.raw`(?:^|[\\/])` + NOME + '$', 'i');
+const CITA_LOG = new RegExp(String.raw`(?<![\w.-])` + NOME_LOG + String.raw`(?![\w.-])`, 'i');
 
 // Comandos que só leem os argumentos e não escrevem em nenhum deles.
 const LEITURA = new Set(['cat', 'head', 'tail', 'grep', 'egrep', 'fgrep', 'wc', 'cut', 'less', 'more', 'diff', 'cmp', 'sha256sum', 'md5sum', 'file', 'stat', 'ls', 'column', 'get-content', 'gc', 'type', 'select-string', 'sls', 'import-csv', 'measure-object', 'get-filehash', 'get-item', 'test-path', 'get-childitem', 'dir']);
 // Subcomandos do git que não mexem no arquivo da pasta de trabalho.
 const GIT_LEITURA = new Set(['add', 'commit', 'diff', 'log', 'show', 'status', 'blame', 'check-attr', 'ls-files']);
-// Substituição de comando e de processo: o que roda dentro não passa pelo parser.
-const SUBSTITUI = /\$\(|`|<\(|>\(|\$\{/;
 const COPIA = new Set(['cp', 'copy', 'copy-item', 'cpi']);
-
-// Divide o comando em segmentos e cada segmento em palavras, respeitando aspas.
-// Marca o segmento que tem ">" fora de aspas e guarda o alvo do redirecionamento.
-function segmentos(comando) {
-	const lista = [];
-	let atual = { palavras: [], alvos: [] };
-	let palavra = '';
-	let aspa = null;
-	let redireciona = false;
-	const fechaPalavra = () => {
-		if (palavra === '') return;
-		if (redireciona) {
-			atual.alvos.push(palavra);
-			redireciona = false;
-		} else atual.palavras.push(palavra);
-		palavra = '';
-	};
-	const fechaSegmento = () => {
-		fechaPalavra();
-		if (atual.palavras.length || atual.alvos.length) lista.push(atual);
-		atual = { palavras: [], alvos: [] };
-	};
-	for (let i = 0; i < comando.length; i++) {
-		const c = comando[i];
-		if (aspa) {
-			if (c === aspa) aspa = null;
-			else palavra += c;
-		} else if (c === '"' || c === "'") aspa = c;
-		else if (c === ';' || c === '|' || c === '&' || c === '\n') fechaSegmento();
-		else if (c === '>') {
-			fechaPalavra();
-			redireciona = true;
-		} else if (/\s/.test(c)) fechaPalavra();
-		else palavra += c;
-	}
-	fechaSegmento();
-	return lista;
-}
 
 // `node <o script do log desta instalação>`, pelo caminho resolvido, e mais nada.
 function chamaScriptDoLog(p) {
@@ -95,7 +53,12 @@ function segmentoPermitido(s) {
 	const programa = (p[0] || '').toLowerCase();
 	if (chamaScriptDoLog(p)) return true;
 	if (LEITURA.has(programa)) return true;
-	if (programa === 'git') return GIT_LEITURA.has((p[1] || '').toLowerCase()) && !p.some((x) => x.startsWith('--output'));
+	const git = subcomandoGit(p);
+	if (git) {
+		// -c, --config-env e --exec-path trocam o programa que o git roda, como o pager: fora da leitura.
+		const globais = p.slice(1, p.length - git.args.length - 1);
+		return GIT_LEITURA.has(git.sub) && !globais.some((x) => /^(-c|--config-env|--exec-path)/.test(x)) && !p.some((x) => x.startsWith('--output'));
+	}
 	if (COPIA.has(programa)) return !EH_LOG.test(p[p.length - 1] || '');
 	return false;
 }
