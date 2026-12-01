@@ -134,3 +134,4 @@ ts	phase	decision	why	evidence	result
 2026-12-01T14:35:38Z	revisao-retomada	recusado: desempate de ts entre logs	raro e sem dano real	opus achado 9	recusado
 2026-12-01T14:35:38Z	revisao-retomada	recusado: citar a nota em regras/sessao-2.md	o motivo do hook se explica; mudar regras exige troca no gabarito	fable achado 11	recusado
 2026-12-01T14:48:45Z	revisao-retomada	correções aceitas aplicadas: marcador Fase atual, estados da nota, fase saneada, slug só da branch, portão trata a nota como log, retomar sempre pergunta; ponto final do marcador ignorado	achados aceitos do painel e do comment-sicko; 'Fase atual: F2.' bloqueava à toa	hooks/stop.js; hooks/portao.js; skills/retomar/SKILL.md; node tests/run.js	728 ok, 0 falha(s)
+2026-12-01T15:13:57Z	publicacao	abriu o PR 4 e faz merge por rebase, a pedido do usuário	master exige histórico linear; mesmo caminho do PR 3	https://github.com/jbravobr/alicerce/pull/4	feito
