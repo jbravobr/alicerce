@@ -102,6 +102,27 @@ espera('esc: uniq com saída', guard(B('uniq decisions.tsv decisions.tsv')), 'de
 espera('esc: rg --pre', guard(B('rg --pre "rm decisions.tsv" x')), 'deny');
 espera('esc: git --output=', guard(B('git diff --output=decisions.tsv')), 'deny');
 espera('git commit citando o log', guard(B('git commit -m "registra decisions.tsv"')), 'livre');
+// Opções globais do git antes do subcomando: a lista de leitura confere o subcomando real.
+espera('git -C: log do log', guard(B('git -C x log -- decisions.tsv')), 'livre');
+espera('git -C: checkout do log', guard(B('git -C x checkout decisions.tsv')), 'deny');
+espera('git.exe com caminho e --no-pager: log do log', guard(P('& "C:\\Program Files\\Git\\bin\\git.exe" --no-pager -C x log -- decisions.tsv')), 'livre');
+espera('git -c troca o pager: negado', guard(B('git -c core.pager="tee decisions.tsv" log -- decisions.tsv')), 'deny');
+
+const { subcomandoGit } = require(path.join(HOOKS, 'comando.js'));
+for (const [palavras, esperado] of [
+	[['git', 'commit', '-m', 'x'], { sub: 'commit', args: ['-m', 'x'] }],
+	[['git', '-C', 'a', '-C', 'b', 'push'], { sub: 'push', args: [], pasta: 'a/b' }],
+	[['git', '-C', 'C:/r', 'status'], { sub: 'status', args: [], pasta: 'C:/r' }],
+	[['/usr/bin/git', '--git-dir', '.git', '--work-tree=.', '-c', 'a=b', '--no-pager', 'log', '-1'], { sub: 'log', args: ['-1'] }],
+	[['C:\\Git\\bin\\GIT.EXE', '-P', '--namespace=x', 'merge', 'y'], { sub: 'merge', args: ['y'] }],
+	[['git', '--exec-path', 'add', '.'], { sub: 'add', args: ['.'] }],
+	[['git'], null],
+	[['gitk', 'commit'], null],
+	[['echo', 'git', 'commit'], null],
+]) {
+	const r = subcomandoGit(palavras);
+	espera(`subcomandoGit(${palavras.join(' ')})`, JSON.stringify(r && { ...r, ...(r.pasta ? { pasta: r.pasta.replace(/\\/g, '/') } : {}) }), JSON.stringify(esperado));
+}
 
 // Chamada Agent: exige model e effort da política. O worker.md chega pelo hook
 // SubagentStart, então o kickoff não precisa citá-lo. Fork herda tudo.
