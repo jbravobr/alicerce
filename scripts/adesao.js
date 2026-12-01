@@ -32,6 +32,13 @@ function regrasInjetadas(e) {
 // Projetos criados por tests/e2e.js, que violam as regras de propósito.
 const DE_TESTE = /alicerce-e2e-/;
 const SCRIPT_DO_LOG = /[\\/]scripts[\\/]log\.(?:js|ps1)\b/;
+const GIT_COMMIT = /\bgit\b[^\n;|&]*\bcommit\b/;
+
+function temPainel(chamadas) {
+	const modelos = new Map();
+	for (const c of chamadas) modelos.set(c.prompt, (modelos.get(c.prompt) || new Set()).add(String(c.model).toLowerCase()));
+	return [...modelos.values()].some((s) => s.has('fable') && s.has('opus'));
+}
 
 function transcripts(pasta) {
 	const lista = [];
@@ -59,6 +66,7 @@ const m = {
 	escritasNegadas: 0,
 	logsRestaurados: 0,
 	paradasDevolvidas: 0,
+	revisao: { sessoesQueCommitaram: 0, comCommentSicko: 0, comPainel: 0 },
 };
 
 for (const arquivo of transcripts(PROJETOS)) {
@@ -68,6 +76,9 @@ for (const arquivo of transcripts(PROJETOS)) {
 	let gravou = false;
 	let contou = false;
 	let recebeuRegras = false;
+	let commitou = false;
+	let sicko = false;
+	const chamadas = [];
 	for (const linha of fs.readFileSync(arquivo, 'utf8').split('\n')) {
 		if (!linha) continue;
 		let e;
@@ -88,9 +99,12 @@ for (const arquivo of transcripts(PROJETOS)) {
 					m.agente.chamadas++;
 					if (i.model) m.agente.comModel++;
 					if (i.effort) m.agente.comEffort++;
+					if (i.subagent_type === 'alicerce:comment-sicko') sicko = true;
+					else chamadas.push(i);
 				}
 				if (['Edit', 'Write', 'NotebookEdit'].includes(b.name)) editou = true;
 				if (['Bash', 'PowerShell'].includes(b.name) && SCRIPT_DO_LOG.test(String(i.command || ''))) gravou = true;
+					if (['Bash', 'PowerShell'].includes(b.name) && GIT_COMMIT.test(String(i.command || ''))) commitou = true;
 			}
 			if (b.type === 'tool_result') {
 				const r = typeof b.content === 'string' ? b.content : (Array.isArray(b.content) ? b.content.map((x) => x.text || '').join('') : '');
@@ -111,6 +125,11 @@ for (const arquivo of transcripts(PROJETOS)) {
 		m.sessoesQueEditaram++;
 		if (gravou) m.sessoesQueEditaramComLinha++;
 	}
+	if (commitou) {
+		m.revisao.sessoesQueCommitaram++;
+		if (sicko) m.revisao.comCommentSicko++;
+		if (temPainel(chamadas)) m.revisao.comPainel++;
+	}
 }
 
 if (process.argv.includes('--json')) {
@@ -122,5 +141,7 @@ if (process.argv.includes('--json')) {
 	console.log(`subagentes: ${m.subagentes.total}; com as regras ${m.subagentes.comRegras} de ${m.subagentes.total} (${pct(m.subagentes.comRegras, m.subagentes.total)})`);
 	console.log(`chamadas Agent: ${a.chamadas}; com model ${a.comModel} (${pct(a.comModel, a.chamadas)}), com effort ${a.comEffort} (${pct(a.comEffort, a.chamadas)}); negadas pelo hook ${a.negadas}`);
 	console.log(`transcripts que editaram: ${m.sessoesQueEditaram}; com chamada ao script do log ${m.sessoesQueEditaramComLinha} (${pct(m.sessoesQueEditaramComLinha, m.sessoesQueEditaram)})`);
+	const r = m.revisao;
+	console.log(`transcripts que commitaram: ${r.sessoesQueCommitaram}; com comment-sicko ${r.comCommentSicko} (${pct(r.comCommentSicko, r.sessoesQueCommitaram)}), com painel no mesmo prompt ${r.comPainel} (${pct(r.comPainel, r.sessoesQueCommitaram)})`);
 	console.log(`escritas no log negadas: ${m.escritasNegadas}; logs restaurados: ${m.logsRestaurados}; paradas devolvidas pelo Stop: ${m.paradasDevolvidas}`);
 }
