@@ -8,9 +8,8 @@
 // Falha de leitura da entrada libera a chamada: a trava nunca derruba a sessão.
 
 const fs = require('fs');
-const path = require('path');
 const { raizDoProjeto, guardaCopias, aviso: avisoDosLogs } = require('./logs');
-const { SUBSTITUI, NOME_LOG, EH_LOG, segmentos, subcomandoGit } = require('./comando');
+const { SUBSTITUI, NOME_LOG, EH_LOG, LEITURA, SCRIPT_DO_LOG: SCRIPT, segmentos, subcomandoGit, chamaScriptDoLog } = require('./comando');
 
 // Aviso ao usuário que acompanha a saída do hook, que é sempre um objeto só.
 let aviso = null;
@@ -27,7 +26,6 @@ function decide(decisao, motivo) {
 	process.exit(0);
 }
 
-const SCRIPT = path.join(__dirname, '..', 'scripts', 'log.js');
 const MODELOS = new Set(['opus', 'fable', 'sonnet']);
 const ESFORCOS = new Set(['low', 'medium', 'high', 'xhigh']);
 const SO_ACRESCIMO = `O log de decisões é só de acréscimo. Grave com: node ${SCRIPT} <logfile> <phase> <decision> <why> <evidence> <result>, com o caminho literal. Para ler, use cat, head, tail, grep, wc, Get-Content ou Select-String. Uma decisão errada recebe uma linha nova que a substitui.`;
@@ -35,17 +33,9 @@ const SO_ACRESCIMO = `O log de decisões é só de acréscimo. Grave com: node $
 // Cita o log quando o nome não está colado a outra letra, dígito, ponto ou hífen.
 const CITA_LOG = new RegExp(String.raw`(?<![\w.-])` + NOME_LOG + String.raw`(?![\w.-])`, 'i');
 
-// Comandos que só leem os argumentos e não escrevem em nenhum deles.
-const LEITURA = new Set(['cat', 'head', 'tail', 'grep', 'egrep', 'fgrep', 'wc', 'cut', 'less', 'more', 'diff', 'cmp', 'sha256sum', 'md5sum', 'file', 'stat', 'ls', 'column', 'get-content', 'gc', 'type', 'select-string', 'sls', 'import-csv', 'measure-object', 'get-filehash', 'get-item', 'test-path', 'get-childitem', 'dir']);
 // Subcomandos do git que não mexem no arquivo da pasta de trabalho.
 const GIT_LEITURA = new Set(['add', 'commit', 'diff', 'log', 'show', 'status', 'blame', 'check-attr', 'ls-files']);
 const COPIA = new Set(['cp', 'copy', 'copy-item', 'cpi']);
-
-// `node <o script do log desta instalação>`, pelo caminho resolvido, e mais nada.
-function chamaScriptDoLog(p) {
-	const programa = path.basename(p[0] || '').toLowerCase().replace(/\.exe$/, '');
-	return programa === 'node' && Boolean(p[1]) && path.resolve(p[1]).toLowerCase() === path.resolve(SCRIPT).toLowerCase();
-}
 
 function segmentoPermitido(s) {
 	if (s.alvos.some((a) => EH_LOG.test(a))) return false;
