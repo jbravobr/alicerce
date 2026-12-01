@@ -49,16 +49,30 @@ sessao(path.join('a', 'subagents', 'agent-1'), [usa('Edit', { file_path: 's.js' 
 sessao(path.join('a', 'subagents', 'agent-2'), [usa('Read', { file_path: 's.js' })]);
 // Sessão de teste de ponta a ponta fica de fora sem --com-testes.
 sessao('e2e', [usa('Agent', { prompt: 'x' }), usa('Edit', { file_path: 'e.js' })], T, 'C--Temp-alicerce-e2e-abc');
+sessao('rev1', [
+	usa('Agent', { subagent_type: 'alicerce:comment-sicko', prompt: 'p', model: 'opus', effort: 'high' }),
+	usa('Agent', { prompt: 'revise X', model: 'fable', effort: 'high' }),
+	usa('Agent', { prompt: 'revise X', model: 'opus', effort: 'high' }),
+	usa('Bash', { command: 'git add a.js && git commit -m x' }),
+]);
+sessao('rev2', [
+	usa('Agent', { prompt: 'revise X', model: 'fable', effort: 'high' }),
+	usa('Agent', { prompt: 'revise Y', model: 'opus', effort: 'high' }),
+	usa('PowerShell', { command: 'git commit -am x' }),
+]);
 fs.writeFileSync(path.join(raiz, 'proj', 'quebrado.jsonl'), 'não é json\n');
 
 const r = spawnSync('node', [SCRIPT, '--projetos', raiz, '--desde', '2026-01-01', '--json'], { encoding: 'utf8' });
 espera('sai com 0', String(r.status), '0');
 const m = JSON.parse(r.stdout);
-espera('sessões no período', String(m.sessoes), '3');
-espera('chamadas Agent', String(m.agente.chamadas), '2');
+espera('sessões no período', String(m.sessoes), '5');
+espera('chamadas Agent', String(m.agente.chamadas), '7');
+espera('revisão: sessões que commitaram', String(m.revisao.sessoesQueCommitaram), '2');
+espera('revisão: commitaram com comment-sicko', String(m.revisao.comCommentSicko), '1');
+espera('revisão: commitaram com painel no mesmo prompt', String(m.revisao.comPainel), '1');
 espera('subagentes com as regras injetadas', `${m.subagentes.comRegras}/${m.subagentes.total}`, '1/2');
-espera('com model', String(m.agente.comModel), '1');
-espera('com effort', String(m.agente.comEffort), '1');
+espera('com model', String(m.agente.comModel), '6');
+espera('com effort', String(m.agente.comEffort), '6');
 espera('Agent negadas', String(m.agente.negadas), '1');
 espera('sessões que editaram', String(m.sessoesQueEditaram), '2');
 espera('editaram e gravaram', String(m.sessoesQueEditaramComLinha), '1');
@@ -68,7 +82,7 @@ espera('paradas devolvidas', String(m.paradasDevolvidas), '1');
 const t = spawnSync('node', [SCRIPT, '--projetos', raiz, '--desde', '2026-01-01'], { encoding: 'utf8' });
 espera('texto: percentual de subagentes com regras', String(/com as regras 1 de 2 \(50%\)/.test(t.stdout)), 'true');
 const comTestes = JSON.parse(spawnSync('node', [SCRIPT, '--projetos', raiz, '--desde', '2026-01-01', '--json', '--com-testes'], { encoding: 'utf8' }).stdout);
-espera('--com-testes: inclui a sessão de teste', `${comTestes.sessoes}/${comTestes.agente.chamadas}/${comTestes.sessoesQueEditaram}`, '4/3/3');
+espera('--com-testes: inclui a sessão de teste', `${comTestes.sessoes}/${comTestes.agente.chamadas}/${comTestes.sessoesQueEditaram}`, '6/8/3');
 
 fs.rmSync(raiz, { recursive: true, force: true });
 console.log(falhas === 0 ? '\nTODOS OK' : `\n${falhas} FALHA(S)`);
