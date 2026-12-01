@@ -73,6 +73,8 @@ const SEM_EFEITO = /^(\d+|&\d+|-|\/dev\/null|nul|\$null)$/i;
 const VERBOS_DO_GIT = /(?<![\w-])(commit|merge|cherry-pick|revert|am|push)(?![\w-])/g;
 const PR_BRUTO = /\bgh\b[\s\S]*?\bpr\b[\s\S]*?\b(?:create|merge)\b|\borigin\b[\s\S]*?\bpr\b[\s\S]*?\bcreate\b/;
 const GRAVA = ['commit', 'cherry-pick', 'revert', 'am'];
+const ENVIA = ['merge', 'push', 'pr'];
+const REMOTO = ['push', 'pr'];
 const FORMATO = /^(?:(?:fixup|squash|amend)! |Merge |Revert ")|^(feat|fix|docs|style|refactor|perf|test|build|ci|chore|revert)(\([^()]+\))?!?: \S/;
 const PLAYBOOK = path.join(__dirname, '..', 'playbooks', 'antes-do-commit.md');
 const SICKO = 'alicerce:comment-sicko';
@@ -358,68 +360,83 @@ function dentroDe(raiz, arquivo) {
 	return rel !== '' && !rel.startsWith('..') && !path.isAbsolute(rel);
 }
 
-// O arquivo repete chamadas, uma cópia sem timestamp: conta cada id uma vez.
-// raizes: as worktrees do repositório; a primeira resolve caminho relativo.
-function linhaDoTempo(principal, subagentes, raizes) {
-	// Sem espalhar a lista em Math.max: um transcript longo estoura a pilha.
-	const fim = principal.reduce((maior, e) => Math.max(maior, Date.parse(e.timestamp) || -Infinity), -Infinity);
+// O resultado de cada chamada de ferramenta de um transcript, pelo id.
+function resultadosDe(entradas) {
 	const resultados = new Map();
-	const notificados = new Set();
-	for (const e of principal) {
+	for (const e of entradas) {
 		const conteudo = e.type === 'user' ? e.message?.content : undefined;
-		// A notificação de fim de um agente chega como mensagem do usuário ou, com o modelo ocupado, como comando na fila.
-		const avisos = e.attachment?.type === 'queued_command' ? textoDe(e.attachment.prompt) : textoDe(conteudo);
+		if (!Array.isArray(conteudo)) continue;
+		for (const b of conteudo) if (b?.type === 'tool_result') resultados.set(b.tool_use_id, { erro: b.is_error === true, texto: textoDe(b.content) });
+	}
+	return resultados;
+}
+
+// Os ids das chamadas Agent que terminaram. A notificação chega como mensagem do
+// usuário ou, com o modelo ocupado, como comando na fila.
+function notificadosDe(entradas) {
+	const notificados = new Set();
+	for (const e of entradas) {
+		const avisos = e.attachment?.type === 'queued_command' ? textoDe(e.attachment.prompt) : e.type === 'user' ? textoDe(e.message?.content) : '';
 		for (const aviso of avisos.split('<task-notification>').slice(1)) {
 			const id = /<tool-use-id>([^<]*)<\/tool-use-id>/.exec(aviso);
 			if (id && /<status>completed<\/status>/.test(aviso)) notificados.add(id[1]);
 		}
-		if (!Array.isArray(conteudo)) continue;
-		for (const b of conteudo) if (b?.type === 'tool_result') resultados.set(b.tool_use_id, { erro: b.is_error === true, texto: textoDe(b.content) });
 	}
+	return notificados;
+}
+
+// O comando não rodou: o portão ou outro hook PreToolUse o negou.
+const NAO_RODOU = new RegExp(`^PreToolUse:\\S+ hook error:|${MARCA}`);
+
+// O arquivo repete chamadas, uma cópia sem timestamp: conta cada id uma vez.
+// raizes: as worktrees do repositório; a primeira resolve caminho relativo.
+// Publicação e commit de subagente entram só quando o parser confirma.
+function linhaDoTempo(principal, subagentes, raizes) {
+	const notificados = notificadosDe(principal);
 	const noProjeto = (arquivo) => {
 		const absoluto = path.resolve(raizes[0], caminhoLocal(arquivo));
 		return naoLog(absoluto) && raizes.some((raiz) => dentroDe(raiz, absoluto));
 	};
-	const eventos = [];
-	const vistos = new Set();
-	const usos = (entradas, origem) => {
-		for (const e of entradas) {
-			const ts = Date.parse(e.timestamp);
-			if (!Number.isFinite(ts) || ts > fim || !Array.isArray(e.message?.content)) continue;
-			for (const b of e.message.content) {
-				if (b?.type !== 'tool_use' || vistos.has(b.id)) continue;
-				vistos.add(b.id);
-				eventos.push(...eventoDe(b, ts, origem));
-			}
-		}
-	};
-	const eventoDe = (b, ts, origem) => {
+	const eventoDe = (b, ts, origem, r) => {
 		const input = b.input || {};
 		if (['Edit', 'Write', 'NotebookEdit'].includes(b.name)) {
 			const arquivo = String(input.file_path || input.notebook_path || '');
-			return noProjeto(arquivo) ? [evento.mudanca(ts, arquivo, origem)] : [];
+			return !r?.erro && noProjeto(arquivo) ? evento.mudanca(ts, arquivo, origem) : null;
 		}
 		if (b.name === 'Bash' || b.name === 'PowerShell') {
 			const comando = String(input.command || '');
-			if (!publica(analisa(comando))) return [];
-			if (origem === 'subagente') return [evento.commitDeSubagente(ts, comando)];
-			const r = resultados.get(b.id);
-			return r && !r.erro ? [evento.publicacao(ts, comando)] : [];
+			if (!analisa(comando).verbos.size) return null;
+			if (origem === 'subagente') return r?.erro ? null : evento.commitDeSubagente(ts, comando);
+			return r && (!r.erro || !NAO_RODOU.test(r.texto)) ? evento.publicacao(ts, comando) : null;
 		}
 		if (b.name === 'Agent' && origem === 'principal') {
-			const r = resultados.get(b.id);
 			const concluido = (Boolean(r) && !r.erro && !r.texto.trimStart().startsWith('Async agent launched')) || (notificados.has(b.id) && !r?.erro);
-			return [evento.revisao(ts, { id: b.id, agente: String(input.subagent_type || ''), prompt: String(input.prompt || ''), model: String(input.model || ''), concluido })];
+			return evento.revisao(ts, { id: b.id, agente: String(input.subagent_type || ''), prompt: String(input.prompt || ''), model: String(input.model || ''), concluido });
 		}
-		return [];
+		return null;
 	};
-	usos(principal, 'principal');
-	for (const entradas of subagentes) usos(entradas, 'subagente');
+	const eventos = [];
+	const vistos = new Set();
+	const percorre = (entradas, origem) => {
+		const resultados = resultadosDe(entradas);
+		for (const e of entradas) {
+			const ts = Date.parse(e.timestamp);
+			if (!Number.isFinite(ts) || !Array.isArray(e.message?.content)) continue;
+			for (const b of e.message.content) {
+				if (b?.type !== 'tool_use' || vistos.has(b.id)) continue;
+				vistos.add(b.id);
+				const novo = eventoDe(b, ts, origem, resultados.get(b.id));
+				if (novo) eventos.push(novo);
+			}
+		}
+	};
+	percorre(principal, 'principal');
+	for (const entradas of subagentes) percorre(entradas, 'subagente');
 	return eventos;
 }
 
-function faltaNaRevisao(janela) {
-	const concluidas = janela.filter((e) => e.tipo === 'revisao' && e.concluido);
+function faltaNaRevisao(revisoes) {
+	const concluidas = revisoes.filter((e) => e.concluido);
 	const painel = concluidas.filter((e) => e.agente !== SICKO);
 	const em = (modelo) => painel.filter((e) => e.model.toLowerCase() === modelo);
 	const falta = [];
@@ -430,11 +447,24 @@ function faltaNaRevisao(janela) {
 	return falta;
 }
 
+// A decisão, pura. fatos: { indice, arvore, subagentesIlegiveis }. indice e arvore
+// são os arquivos de git diff --cached e de git diff, ou null quando o git falhou.
+// A janela começa na última publicação aceita com mudança depois dela. Só conta a
+// revisão lançada depois da primeira mudança da janela.
 function decide(eventos, acao, fatos) {
-	const inicio = Math.max(...eventos.filter((e) => e.tipo === 'publicacao').map((e) => e.ts));
+	// Sem espalhar a lista em Math.max: um transcript longo estoura a pilha.
+	const ultimaMudanca = eventos.reduce((m, e) => (mudaOProjeto(e) ? Math.max(m, e.ts) : m), -Infinity);
+	const inicio = eventos.reduce((m, e) => (e.tipo === 'publicacao' && e.ts < ultimaMudanca ? Math.max(m, e.ts) : m), -Infinity);
 	const janela = eventos.filter((e) => e.ts > inicio);
-	const levaCodigo = acao.nomeiaCodigo || (tem(acao, ['commit']) && (fatos.indice.some(naoLog) || (acao.todos && fatos.arvore.some(naoLog))));
-	const falta = janela.some(mudaOProjeto) || levaCodigo ? faltaNaRevisao(janela) : [];
+	const primeiraMudanca = janela.reduce((m, e) => (mudaOProjeto(e) ? Math.min(m, e.ts) : m), Infinity);
+	const desde = Number.isFinite(primeiraMudanca) ? primeiraMudanca : inicio;
+	const incerto = fatos.subagentesIlegiveis > 0;
+	const mudou = incerto || janela.some(mudaOProjeto);
+	const subagenteCommitou = incerto || janela.some((e) => e.tipo === 'commit-de-subagente');
+	const temCodigo = (arquivos) => arquivos === null || arquivos.some(naoLog);
+	const levaCodigo = acao.nomeiaCodigo || (tem(acao, ['commit']) && (temCodigo(fatos.indice) || (acao.todos && temCodigo(fatos.arvore))));
+	const precisa = levaCodigo || (tem(acao, GRAVA) && mudou) || (tem(acao, ENVIA) && subagenteCommitou);
+	const falta = precisa ? faltaNaRevisao(janela.filter((e) => e.tipo === 'revisao' && e.ts > desde)) : [];
 	if (acao.mensagens.some((m) => !FORMATO.test(m))) falta.push('mensagem');
 	return falta.length ? { libera: false, falta } : { libera: true };
 }
@@ -449,13 +479,15 @@ function motivo(falta) {
 	const partes = [];
 	const revisao = falta.filter((f) => Object.hasOwn(FALTA, f)).map((f) => FALTA[f]);
 	if (revisao.length) {
-		partes.push(`o projeto mudou desde a última publicação aceita, e falta ${revisao.join('; e ')}. A janela começa na última publicação aceita desta sessão (commit, merge, cherry-pick, revert, am, push ou PR): só contam revisões lançadas depois dela e já concluídas. Siga o playbook antes-do-commit, em ${PLAYBOOK}. O usuário pode publicar ele mesmo, fora do portão, com \`! git commit ...\`.`);
+		partes.push(`o projeto mudou desde a última publicação aceita, e falta ${revisao.join('; e ')}. A janela começa na última publicação aceita desta sessão (commit, merge, cherry-pick, revert, am, push ou PR) que teve mudança depois dela. Só contam revisões lançadas depois da primeira mudança da janela e já concluídas. Push, merge e PR pedem a revisão só quando um subagente commitou na janela. Siga o playbook antes-do-commit, em ${PLAYBOOK}. O usuário pode publicar ele mesmo, fora do portão, com \`! git commit ...\`.`);
 	}
 	if (falta.includes('mensagem')) {
 		partes.push('A mensagem do commit precisa começar com type(scope): subject, com type entre feat, fix, docs, style, refactor, perf, test, build, ci, chore e revert; o scope e o ! são opcionais. Exemplo: fix(hooks): confere o -C do git. Também valem fixup!, squash!, amend!, Merge e Revert ".');
 	}
 	return `${MARCA}: ${partes.join(' ')}`;
 }
+
+const MOTIVO_DO_SUBAGENTE = `${MARCA}: push e PR são do agente principal, depois do playbook antes-do-commit, em ${PLAYBOOK}. Um subagente commita, faz cherry-pick, revert, am e merge local. Devolva ao agente principal o que falta publicar.`;
 
 function linhasJson(arquivo) {
 	return fs
@@ -472,12 +504,35 @@ function linhasJson(arquivo) {
 		.filter(Boolean);
 }
 
+// Os arquivos que o git lista, ou null quando ele falha: o portão não sabe o que entra.
 function arquivosDoGit(pasta, args) {
 	try {
 		return execFileSync('git', ['-C', pasta, ...args, '--name-only', '-z'], { encoding: 'utf8', timeout: 5000, stdio: ['ignore', 'pipe', 'ignore'] }).split('\0').filter(Boolean);
 	} catch {
-		return [];
+		return null;
 	}
+}
+
+// Os transcripts dos subagentes. Só a pasta ausente quer dizer sessão sem subagentes;
+// o que não deu para ler vai em ilegiveis.
+function leSubagentes(transcript) {
+	const pasta = path.join(transcript.replace(/\.jsonl$/, ''), 'subagents');
+	let nomes;
+	try {
+		nomes = fs.readdirSync(pasta);
+	} catch (erro) {
+		return { transcripts: [], ilegiveis: erro.code === 'ENOENT' ? [] : [`${pasta}: ${erro.message}`] };
+	}
+	const transcripts = [];
+	const ilegiveis = [];
+	for (const nome of nomes.filter((f) => f.endsWith('.jsonl'))) {
+		try {
+			transcripts.push(linhasJson(path.join(pasta, nome)));
+		} catch (erro) {
+			ilegiveis.push(`${nome}: ${erro.message}`);
+		}
+	}
+	return { transcripts, ilegiveis };
 }
 
 // As worktrees do repositório de cwd, lidas uma vez. A primeira é a raiz do projeto.
@@ -497,6 +552,8 @@ function sai(objeto) {
 	process.exit(0);
 }
 
+const nega = (razao, aviso) => ({ ...(aviso ? { systemMessage: aviso } : {}), hookSpecificOutput: { hookEventName: 'PreToolUse', permissionDecision: 'deny', permissionDecisionReason: razao } });
+
 function principal() {
 	let entrada;
 	try {
@@ -507,29 +564,31 @@ function principal() {
 	if (!entrada || typeof entrada !== 'object' || Array.isArray(entrada)) sai({ systemMessage: 'alicerce portão: a entrada não é um objeto, publicação liberada sem conferir a revisão' });
 	try {
 		const transcript = entrada.transcript_path;
-		if (entrada.agent_id || (transcript && path.basename(path.dirname(String(transcript))) === 'subagents')) sai();
 		const acao = analisa(String(entrada.tool_input?.command || ''));
 		if (!publica(acao)) sai();
+		if (entrada.agent_id || (transcript && path.basename(path.dirname(String(transcript))) === 'subagents')) {
+			if (tem(acao, REMOTO)) sai(nega(MOTIVO_DO_SUBAGENTE));
+			sai();
+		}
 		let entradas;
 		try {
 			entradas = linhasJson(transcript);
 		} catch (erro) {
 			sai({ systemMessage: `alicerce portão: transcript ausente ou ilegível, publicação liberada sem conferir a revisão (${erro.message})` });
 		}
-		const pastaSub = path.join(transcript.replace(/\.jsonl$/, ''), 'subagents');
-		let subagentes = [];
-		try {
-			subagentes = fs.readdirSync(pastaSub).filter((f) => f.endsWith('.jsonl')).map((f) => linhasJson(path.join(pastaSub, f)));
-		} catch {
-			// Sessão sem subagentes.
-		}
+		const subagentes = leSubagentes(transcript);
+		const aviso = subagentes.ilegiveis.length ? `alicerce portão: não deu para ler ${subagentes.ilegiveis.length} transcript(s) de subagente (${subagentes.ilegiveis.join('; ')}); a publicação conta como se eles tivessem mudado o projeto.` : undefined;
 		const cwd = entrada.cwd || process.cwd();
-		const eventos = linhaDoTempo(entradas, subagentes, raizesDoRepositorio(cwd));
+		const eventos = linhaDoTempo(entradas, subagentes.transcripts, raizesDoRepositorio(cwd));
 		const pasta = path.resolve(cwd, acao.pasta || '.');
-		const fatos = tem(acao, ['commit']) ? { indice: arquivosDoGit(pasta, ['diff', '--cached']), arvore: acao.todos ? arquivosDoGit(pasta, ['diff']) : [] } : { indice: [], arvore: [] };
+		const fatos = { indice: [], arvore: [], subagentesIlegiveis: subagentes.ilegiveis.length };
+		if (tem(acao, ['commit'])) {
+			fatos.indice = arquivosDoGit(pasta, ['diff', '--cached']);
+			if (acao.todos) fatos.arvore = arquivosDoGit(pasta, ['diff']);
+		}
 		const r = decide(eventos, acao, fatos);
-		if (r.libera) sai();
-		sai({ hookSpecificOutput: { hookEventName: 'PreToolUse', permissionDecision: 'deny', permissionDecisionReason: motivo(r.falta) } });
+		if (r.libera) sai(aviso && { systemMessage: aviso });
+		sai(nega(motivo(r.falta), aviso));
 	} catch (erro) {
 		sai({ systemMessage: `alicerce portão: a revisão desta publicação não foi conferida (${erro.message})` });
 	}
