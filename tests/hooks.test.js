@@ -46,6 +46,8 @@ espera('git push; rm -f x', guard(B('git push; rm -f x')), 'livre');
 espera('sh: echo >> decisions.tsv', guard(B('echo x >> decisions.tsv')), 'deny');
 espera('sh: printf > ./decisions.tsv', guard(B('printf "a\\tb\\n" > ./decisions.tsv')), 'deny');
 espera('sh: echo >> .audit/t.tsv', guard(B('echo x >>.audit/tarefa.tsv')), 'deny');
+espera('sh: 2>> no log', guard(B('git log 2>>decisions.tsv')), 'deny');
+espera('sh: cat do log com 2>&1', guard(B('cat decisions.tsv 2>&1')), 'livre');
 espera('sh: tee -a', guard(B('echo x | tee -a decisions.tsv')), 'deny');
 espera('sh: sed -i', guard(B("sed -i 's/a/b/' decisions.tsv")), 'deny');
 espera('sh: rm', guard(B('rm -f decisions.tsv')), 'deny');
