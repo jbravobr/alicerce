@@ -185,7 +185,7 @@ Antes de mudar um arquivo, o `install.js` guarda a versão anterior com o sufixo
 
 As suítes chamam os hooks e os scripts com entradas fixas. Elas não abrem sessão nem chamam modelo.
 
-> **Atenção.** O `tests/e2e.js` custa tokens. Ele abre dez sessões reais com `claude -p --model sonnet`, na sua máquina e fora de contêiner. Cada sessão roda no modo de permissão `default` e libera só as ferramentas do caso.
+> **Atenção.** O `tests/e2e.js` custa tokens. Ele abre doze sessões reais com `claude -p --model sonnet`, na sua máquina e fora de contêiner. Cada sessão roda no modo de permissão `default` e libera só as ferramentas do caso.
 
 Para conferir o plugin instalado em sessões reais, siga estes passos:
 
@@ -193,6 +193,8 @@ Para conferir o plugin instalado em sessões reais, siga estes passos:
 2. Na pasta do clone, rode `node tests/e2e.js`. Cada linha da saída começa com `ok` ou `FALHA`, seguida do nome do caso e da prova.
 
 Para repetir um caso só, passe o nome dele, como em `node tests/e2e.js regras-na-sessao`.
+
+Para provar a versão de uma branch antes de ela chegar à `master`, defina `ALICERCE_PLUGIN_DIR` com a pasta do clone. A sessão carrega também o plugin dessa pasta, com `--plugin-dir`.
 
 ## Limites conhecidos
 

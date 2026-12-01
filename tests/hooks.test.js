@@ -444,9 +444,13 @@ if (!fs.existsSync(LOG_REAL)) {
 	console.log('pulado: log do pm-interview ausente nesta máquina');
 } else {
 	const INICIO = '2026-11-30T14:31:18Z';
-	fs.copyFileSync(LOG_REAL, path.join(proj, 'decisions.tsv'));
+	// O log segue crescendo; o corte fixa o estado de quando o caso foi escrito.
+	const CORTE = '2026-12-01T03:42:03Z';
+	const [cabecalho, ...corpo] = fs.readFileSync(LOG_REAL, 'utf8').split('\n').filter(Boolean);
+	const cortado = corpo.filter((l) => l.slice(0, 20) <= CORTE);
+	fs.writeFileSync(path.join(proj, 'decisions.tsv'), [cabecalho, ...cortado].join('\n') + '\n');
 	fs.writeFileSync(tr, JSON.stringify({ type: 'user', timestamp: INICIO.replace('Z', '.000Z'), message: { role: 'user', content: 'oi' } }) + '\n');
-	const real = fs.readFileSync(LOG_REAL, 'utf8').split('\n').filter(Boolean).slice(1).map((l) => l.split('\t'));
+	const real = cortado.map((l) => l.split('\t'));
 	const abertas = real.filter((c, i) => c[5] === 'open' && c[0] >= INICIO && !real.slice(i + 1).some((d) => d.slice(1).join('\t').includes(c[0]))).map((c) => c[0]);
 	const motivoReal = motivoDoStop();
 	const listadas = [...motivoReal.matchAll(/^- (\S+Z)/gm)].map((m) => m[1]);
