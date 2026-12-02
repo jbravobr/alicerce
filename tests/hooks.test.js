@@ -140,10 +140,12 @@ for (const [palavras, esperado] of [
 
 const projetoAgent = fs.mkdtempSync(path.join(os.tmpdir(), 'alicerce-agent-'));
 fs.mkdirSync(path.join(projetoAgent, '.git'));
-const TS_A = '2026-12-02T10:00:00Z';
-const TS_B = '2026-12-02T10:40:00Z';
-const TS_OK = '2026-12-02T10:50:00Z';
-const TS_OUTRO_GATE = '2026-12-02T11:00:00Z';
+// O guard lê o relógio: as falhas da escala ficam nas últimas 24 horas.
+const horasAtras = (h) => new Date(Date.now() - h * 3600e3).toISOString().replace(/\.\d{3}Z$/, 'Z');
+const TS_OK = horasAtras(3);
+const TS_A = horasAtras(2);
+const TS_B = horasAtras(1);
+const TS_OUTRO_GATE = horasAtras(0.5);
 fs.writeFileSync(path.join(projetoAgent, 'decisions.tsv'), `ts\tphase\tdecision\twhy\tevidence\tresult\n${TS_A}\tcorrecao\td\tw\te\tfalhou\n${TS_B}\tcorrecao\td\tw\te\tfalhou\n${TS_OK}\tcorrecao\td\tw\te\ttestes verdes\n${TS_OUTRO_GATE}\tlint\td\tw\te\tfalhou\n`);
 function guardSaida(ev) {
 	const r = spawnSync('node', [path.join(HOOKS, 'guard.js')], { input: JSON.stringify({ cwd: projetoAgent, ...ev }), encoding: 'utf8' });
@@ -194,16 +196,33 @@ espera('agent linhas em branco antes do papel', efetivo(A({ prompt: `\n\nPapel: 
 const { decidePapel } = require(path.join(HOOKS, 'papeis.js'));
 const TS1 = '2026-12-01T10:00:00Z';
 const TS2 = '2026-12-01T11:30:00Z';
-const TS_VERDE = '2026-12-01T12:00:00Z';
+const TS_VERDE = '2026-12-01T09:00:00Z';
+const TS_PARCIAL = '2026-12-01T09:30:00Z';
 const TS_LINT = '2026-12-01T12:30:00Z';
+const TS_GEMEO = '2026-12-01T12:40:00Z';
+const [TS_SEM_FASE1, TS_SEM_FASE2] = ['2026-12-01T12:41:00Z', '2026-12-01T12:42:00Z'];
+const [TS_Y1, TS_Y2, TS_Y_VERDE] = ['2026-12-01T12:10:00Z', '2026-12-01T12:20:00Z', '2026-12-01T12:25:00Z'];
+const [TS_Z1, TS_Z_VERDE, TS_Z2] = ['2026-12-01T12:11:00Z', '2026-12-01T12:12:00Z', '2026-12-01T12:13:00Z'];
 const LOG = [
 	{ ts: 'ts', phase: 'phase', result: 'result' },
+	{ ts: TS_VERDE, phase: 'gate-x', result: 'testes verdes' },
+	{ ts: TS_PARCIAL, phase: 'gate-x', result: 'falhou parcialmente' },
 	{ ts: TS1, phase: 'gate-x', result: 'falhou' },
 	{ ts: TS2, phase: ' Gate-X ', result: 'FALHOU' },
-	{ ts: TS_VERDE, phase: 'gate-x', result: 'testes verdes' },
+	{ ts: TS_Y1, phase: 'gate-y', result: 'falhou' },
+	{ ts: TS_Z1, phase: 'gate-z', result: 'falhou' },
+	{ ts: TS_Z_VERDE, phase: 'gate-z', result: 'testes verdes' },
+	{ ts: TS_Z2, phase: 'gate-z', result: 'falhou' },
+	{ ts: TS_Y2, phase: 'gate-y', result: 'falhou' },
+	{ ts: TS_Y_VERDE, phase: 'gate-y', result: 'testes verdes' },
 	{ ts: TS_LINT, phase: 'lint', result: 'falhou' },
+	{ ts: TS_GEMEO, phase: 'gemeo', result: 'falhou' },
+	{ ts: TS_GEMEO, phase: 'gemeo', result: 'falhou' },
+	{ ts: TS_SEM_FASE1, phase: '', result: 'falhou' },
+	{ ts: TS_SEM_FASE2, phase: '  ', result: 'falhou' },
 ];
-const papel = (prompt, effort, linhas = LOG) => decidePapel(prompt, effort, linhas);
+const AGORA = Date.parse('2026-12-01T13:00:00Z');
+const papel = (prompt, effortPedido, linhas = LOG, agora = AGORA) => decidePapel({ prompt, effortPedido, linhas, agora });
 const define = (r) => (r.tipo === 'define' ? JSON.stringify(r) : `nega: ${r.motivo}`);
 espera('papel: mecanica com xhigh pedido', define(papel('Papel: mecanica\nObjetivo: x', 'xhigh')), JSON.stringify({ tipo: 'define', papel: 'mecanica', effort: 'high', escalou: false, reescreveu: true }));
 espera('papel: desenho sem effort', define(papel('Papel: desenho\nObjetivo: x', undefined)), JSON.stringify({ tipo: 'define', papel: 'desenho', effort: 'xhigh', escalou: false, reescreveu: true }));
@@ -234,7 +253,16 @@ espera('papel: Escala: no meio da segunda linha é ignorada', define(papel(`Pape
 espera('papel: revisão que cita o formato Escala: não nega', define(papel('Papel: revisao\nObjetivo: revisar o hook.\nO prompt traz Escala: <motivo>.\nEscala: 2026-01-01T00:00:00Z', 'high')), JSON.stringify({ tipo: 'define', papel: 'revisao', effort: 'high', escalou: false, reescreveu: false }));
 espera('papel: YAML com escala: 2 não nega', define(papel('Papel: mecanica\nObjetivo: editar o YAML.\n```yaml\nescala: 2\n```', 'high')), JSON.stringify({ tipo: 'define', papel: 'mecanica', effort: 'high', escalou: false, reescreveu: false }));
 espera('papel: ts fora da linha Escala: é ignorado', negaCom(papel(`Papel: correcao\nEscala: ${TS1}\nObjetivo: ver também ${TS2}`, 'high'), `Citados: ${TS1} falhou na phase gate-x.`), 'nega');
-espera('papel: escala com log vazio nega',negaCom(papel(`Papel: correcao\nEscala: ${TS1} ${TS2}`, 'high', []), `${TS1} fora do log`), 'nega');
+espera('papel: duas falhas no mesmo segundo valem', define(papel(`Papel: correcao\nEscala: ${TS_GEMEO}`, 'high')), ESCALOU);
+espera('papel: falhas sem phase não contam', negaCom(papel(`Papel: correcao\nEscala: ${TS_SEM_FASE1} ${TS_SEM_FASE2}`, 'high'), `${TS_SEM_FASE1} falhou sem phase; ${TS_SEM_FASE2} falhou sem phase.`), 'nega');
+espera('papel: falha com mais de 24 horas não conta', negaCom(papel(`Papel: correcao\nEscala: ${TS1} ${TS2}`, 'high', LOG, AGORA + 24 * 3600e3), `${TS1} fora das últimas 24 horas`), 'nega');
+espera('papel: falha com ts no futuro não conta', negaCom(papel(`Papel: correcao\nEscala: ${TS1} ${TS2}`, 'high', LOG, Date.parse(TS1) + 60e3), `${TS2} fora das últimas 24 horas`), 'nega');
+espera('papel: falha com 24 horas exatas conta', define(papel(`Papel: correcao\nEscala: ${TS1} ${TS2}`, 'high', LOG, Date.parse(TS1) + 24 * 3600e3)), ESCALOU);
+espera('papel: gate que passou depois das falhas nega', negaCom(papel(`Papel: correcao\nEscala: ${TS_Y1} ${TS_Y2}`, 'high'), `a phase gate-y passou em ${TS_Y_VERDE}`), 'nega');
+espera('papel: verde entre as falhas não impede a escala', define(papel(`Papel: correcao\nEscala: ${TS_Z1} ${TS_Z2}`, 'high')), ESCALOU);
+espera('papel: result falhou parcialmente não conta', negaCom(papel(`Papel: correcao\nEscala: ${TS1} ${TS_PARCIAL}`, 'high'), `${TS_PARCIAL} sem result falhou`), 'nega');
+espera('papel: o motivo nomeia o mínimo de falhas', negaCom(papel(`Papel: correcao\nEscala: ${TS1}`, 'high'), 'citar o ts de 2 linhas'), 'nega');
+espera('papel: escala com log vazio nega', negaCom(papel(`Papel: correcao\nEscala: ${TS1} ${TS2}`, 'high', []), `${TS1} fora do log`), 'nega');
 espera('stdin inválido', guard('não é json'), 'livre');
 espera('Read ignorado', guard({ tool_name: 'Read', tool_input: { file_path: 'decisions.tsv' } }), 'livre');
 

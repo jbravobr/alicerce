@@ -29,22 +29,40 @@ function nega(motivo) {
 	return { tipo: 'nega', motivo };
 }
 
-function escalaValida(texto, linhasDoLog) {
-	const citados = [...new Set(texto.match(TS) || [])];
-	const ocorrencias = new Map();
-	const situacao = citados.map((ts) => {
-		const linhas = linhasDoLog.filter((linha) => linha.ts === ts);
-		const falhas = linhas.filter((linha) => normaliza(linha.result) === 'falhou');
-		const fases = new Set(falhas.map((linha) => normaliza(linha.phase)));
-		for (const fase of fases) ocorrencias.set(fase, (ocorrencias.get(fase) || 0) + 1);
-		if (!linhas.length) return `${ts} fora do log`;
-		if (!falhas.length) return `${ts} sem result falhou`;
-		return `${ts} falhou na phase ${[...fases].join(', ')}`;
-	});
-	return { valida: [...ocorrencias.values()].some((n) => n >= 2), situacao };
+function define(papel, effort, escalou, effortPedido) {
+	return { tipo: 'define', papel, effort, escalou, reescreveu: String(effortPedido ?? '').toLowerCase() !== effort };
 }
 
-function decidePapel(prompt, effortPedido, linhasDoLog) {
+const FALHAS_PARA_ESCALAR = 2;
+const JANELA_DA_ESCALA_MS = 24 * 60 * 60 * 1000;
+const FALHOU = 'falhou';
+
+function escalaValida(texto, linhas, agora) {
+	const citados = [...new Set(texto.match(TS) || [])];
+	const falhasPorFase = new Map();
+	const situacao = citados.map((ts) => {
+		const doTs = linhas.filter((linha) => linha.ts === ts);
+		if (!doTs.length) return `${ts} fora do log`;
+		const quando = Date.parse(ts);
+		if (!(quando <= agora && agora - quando <= JANELA_DA_ESCALA_MS)) return `${ts} fora das últimas 24 horas`;
+		const falhas = doTs.filter((linha) => normaliza(linha.result) === FALHOU);
+		if (!falhas.length) return `${ts} sem result falhou`;
+		const fases = falhas.map((linha) => normaliza(linha.phase)).filter(Boolean);
+		if (!fases.length) return `${ts} falhou sem phase`;
+		for (const fase of fases) falhasPorFase.set(fase, [...(falhasPorFase.get(fase) || []), quando]);
+		return `${ts} falhou na phase ${[...new Set(fases)].join(', ')}`;
+	});
+	for (const [fase, quandos] of falhasPorFase) {
+		if (quandos.length < FALHAS_PARA_ESCALAR) continue;
+		const ultima = Math.max(...quandos);
+		const passou = linhas.find((linha) => normaliza(linha.phase) === fase && normaliza(linha.result) !== FALHOU && Date.parse(linha.ts) > ultima);
+		if (!passou) return { valida: true, situacao };
+		situacao.push(`a phase ${fase} passou em ${passou.ts}`);
+	}
+	return { valida: false, situacao };
+}
+
+function decidePapel({ prompt, effortPedido, linhas, agora }) {
 	const [primeira = '', segunda = ''] = prompt
 		.split(/\r?\n/)
 		.filter((linha) => linha.trim())
@@ -63,16 +81,14 @@ function decidePapel(prompt, effortPedido, linhasDoLog) {
 		return nega(`o papel ${papel} não aceita Escala:. Só ${COM_ESCALA.join(', ')} escala.`);
 	}
 	if (escala) {
-		const { valida, situacao } = escalaValida(escala[1], linhasDoLog);
+		const { valida, situacao } = escalaValida(escala[1], linhas, agora);
 		if (!valida) {
-			return nega(`Escala: precisa citar o ts de duas linhas do log de decisões com result falhou e a mesma phase, que é o mesmo gate. Citados: ${situacao.join('; ') || 'nenhum'}.`);
+			return nega(`Escala: precisa citar o ts de ${FALHAS_PARA_ESCALAR} linhas do log de decisões, das últimas 24 horas, com result falhou e a mesma phase, que é o mesmo gate, sem linha mais nova da phase com outro result. Citados: ${situacao.join('; ') || 'nenhum'}.`);
 		}
 	}
 
 	const passo = ESFORCOS.indexOf(regra.effort) + (escala ? 1 : 0);
-	const effort = ESFORCOS[Math.min(passo, ESFORCOS.length - 1)];
-	const reescreveu = String(effortPedido ?? '').toLowerCase() !== effort;
-	return { tipo: 'define', papel, effort, escalou: Boolean(escala), reescreveu };
+	return define(papel, ESFORCOS[Math.min(passo, ESFORCOS.length - 1)], Boolean(escala), effortPedido);
 }
 
 module.exports = { PAPEIS, decidePapel };

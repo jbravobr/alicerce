@@ -80,7 +80,7 @@ function linhasDosLogs(cwd) {
 
 function checaAgente(entrada, cwd) {
 	if (entrada.subagent_type === 'fork') return;
-	const papel = decidePapel(String(entrada.prompt || ''), entrada.effort, linhasDosLogs(cwd));
+	const papel = decidePapel({ prompt: String(entrada.prompt || ''), effortPedido: entrada.effort, linhas: linhasDosLogs(cwd), agora: Date.now() });
 	const erros = [];
 	if (!entrada.model) erros.push('falta model');
 	else if (!MODELOS.has(String(entrada.model).toLowerCase())) erros.push(`model da política (${[...MODELOS].join(', ')}), não ${entrada.model}`);
