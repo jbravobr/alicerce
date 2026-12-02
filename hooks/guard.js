@@ -16,17 +16,16 @@ const { SUBSTITUICAO_DE_COMANDO_OU_PROCESSO, NOME_LOG, EH_LOG, LEITURA, SCRIPT_D
 // Aviso ao usuário que acompanha a saída do hook, que é sempre um objeto só.
 let aviso = null;
 
-function decide(decisao, motivo, updatedInput) {
+function sai(especifico) {
 	process.stdout.write(JSON.stringify({
 		...(aviso ? { systemMessage: aviso } : {}),
-		hookSpecificOutput: {
-			hookEventName: 'PreToolUse',
-			permissionDecision: decisao,
-			permissionDecisionReason: motivo,
-			...(updatedInput ? { updatedInput } : {}),
-		},
+		hookSpecificOutput: { hookEventName: 'PreToolUse', ...especifico },
 	}));
 	process.exit(0);
+}
+
+function decide(decisao, motivo) {
+	sai({ permissionDecision: decisao, permissionDecisionReason: motivo });
 }
 
 const MODELOS = new Set(['opus', 'fable', 'sonnet']);
@@ -99,7 +98,8 @@ function checaAgente(entrada, cwd) {
 	}
 	const notas = (papel.reescreveu ? ` (reescrito de ${entrada.effort || 'ausente'})` : '') + (papel.escalou ? ' (escala)' : '');
 	aviso = `alicerce: papel ${papel.papel} -> ${entrada.model}/${papel.effort}${notas}`;
-	decide('allow', `Papel ${papel.papel}: effort ${papel.effort} pela tabela de papéis do alicerce.`, { ...entrada, effort: papel.effort });
+	// Sem permissionDecision: a avaliação normal de permissão do Agent continua valendo.
+	sai({ updatedInput: { ...entrada, effort: papel.effort } });
 }
 
 let evento;
