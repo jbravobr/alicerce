@@ -100,7 +100,7 @@ esperado = esperado.replace(
 );
 esperado = esperado.replace(
 	'e faça commit dele só quando a trilha precisar ser auditável depois.',
-	'e faça commit dele só quando a trilha precisar ser auditável depois. Teste o que o usuário do código observa, de modo que o teste falhe quando o comportamento quebra e continue passando quando só o interno muda.',
+	'e faça commit dele só quando a trilha precisar ser auditável depois. Ao escrever, mudar ou manter um teste, verifique o que o usuário do código observa. Assim o teste falha quando o comportamento quebra e continua passando quando só o interno muda. Um teste que continua passando quando você quebra o comportamento não prova nada.',
 );
 esperado = esperado.replace(
 	'Diga isso ao relatar.',
