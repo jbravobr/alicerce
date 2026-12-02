@@ -138,25 +138,157 @@ for (const [palavras, esperado] of [
 	espera(`subcomandoGit(${palavras.join(' ')})`, JSON.stringify(r && { ...r, ...(r.pasta ? { pasta: r.pasta.replace(/\\/g, '/') } : {}) }), JSON.stringify(esperado));
 }
 
-// Chamada Agent: exige model e effort da política. O worker.md chega pelo hook
-// SubagentStart, então o kickoff não precisa citá-lo. Fork herda tudo.
+const projetoAgent = fs.mkdtempSync(path.join(os.tmpdir(), 'alicerce-agent-'));
+fs.mkdirSync(path.join(projetoAgent, '.git'));
+// O guard lê o relógio: as falhas da escala ficam nas últimas 24 horas.
+const horasAtras = (h) => new Date(Date.now() - h * 3600e3).toISOString().replace(/\.\d{3}Z$/, 'Z');
+const TS_OK = horasAtras(3);
+const TS_A = horasAtras(2);
+const TS_B = horasAtras(1);
+const TS_OUTRO_GATE = horasAtras(0.5);
+fs.writeFileSync(path.join(projetoAgent, 'decisions.tsv'), `ts\tphase\tdecision\twhy\tevidence\tresult\n${TS_A}\tcorrecao\td\tw\te\tfalhou\n${TS_B}\tcorrecao\td\tw\te\tfalhou\n${TS_OK}\tcorrecao\td\tw\te\ttestes verdes\n${TS_OUTRO_GATE}\tlint\td\tw\te\tfalhou\n`);
+function guardSaida(ev) {
+	const r = spawnSync('node', [path.join(HOOKS, 'guard.js')], { input: JSON.stringify({ cwd: projetoAgent, ...ev }), encoding: 'utf8' });
+	return r.stdout ? JSON.parse(r.stdout) : {};
+}
 const KICK = 'Objetivo: y';
 const A = (i) => ({ tool_name: 'Agent', tool_input: { description: 'd', subagent_type: 'general-purpose', ...i } });
-espera('agent completo', guard(A({ prompt: KICK, model: 'opus', effort: 'xhigh' })), 'livre');
-espera('agent sem a linha do worker.md passa', guard(A({ prompt: 'Objetivo: y', model: 'opus', effort: 'xhigh' })), 'livre');
-espera('agent com nome de plugin', guard(A({ subagent_type: 'alicerce:technical-writer', prompt: KICK, model: 'opus', effort: 'xhigh' })), 'livre');
-espera('agent sem model', guard(A({ prompt: KICK, effort: 'xhigh' })), 'deny');
-espera('agent sem effort', guard(A({ prompt: KICK, model: 'opus' })), 'deny');
-// Valores da política de subagentes do CLAUDE.md.
-espera('agent model haiku', guard(A({ prompt: KICK, model: 'haiku', effort: 'low' })), 'deny');
-espera('agent effort max', guard(A({ prompt: KICK, model: 'opus', effort: 'max' })), 'deny');
-espera('agent model inventado', guard(A({ prompt: KICK, model: 'gpt', effort: 'high' })), 'deny');
-espera('agent sonnet high', guard(A({ prompt: KICK, model: 'sonnet', effort: 'high' })), 'livre');
-espera('agent fable high', guard(A({ prompt: KICK, model: 'fable', effort: 'high' })), 'livre');
-espera('agent opus low', guard(A({ prompt: KICK, model: 'opus', effort: 'low' })), 'livre');
-espera('agent sem tipo', guard({ tool_name: 'Agent', tool_input: { prompt: KICK, model: 'opus', effort: 'high' } }), 'livre');
-espera('agent fork', guard(A({ subagent_type: 'fork', prompt: 'continue' })), 'livre');
-espera('agent linhas em branco antes', guard(A({ prompt: '\n\n' + KICK, model: 'opus', effort: 'high' })), 'livre');
+const efetivo = (ev) => {
+	const o = guardSaida(ev).hookSpecificOutput || {};
+	if (o.permissionDecision) return o.permissionDecision;
+	return o.updatedInput ? `define ${o.updatedInput.effort}` : 'livre';
+};
+const motivo = (ev) => guardSaida(ev).hookSpecificOutput?.permissionDecisionReason || '';
+espera('agent sem papel', efetivo(A({ prompt: KICK, model: 'opus', effort: 'xhigh' })), 'deny');
+espera('agent sem papel: motivo traz a tabela', String(motivo(A({ prompt: KICK, model: 'opus' })).includes('correcao (high, aceita Escala:)')), 'true');
+espera('agent sem papel: motivo começa como antes', String(motivo(A({ prompt: KICK, model: 'opus' })).startsWith('Chamada Agent fora da regra')), 'true');
+espera('agent papel inválido', efetivo(A({ prompt: `Papel: faxina\n${KICK}`, model: 'opus', effort: 'high' })), 'deny');
+for (const [p, e] of Object.entries({ desenho: 'xhigh', diagnostico: 'xhigh', prosa: 'xhigh', correcao: 'high', localizacao: 'high', mecanica: 'high', verificacao: 'high', revisao: 'high' })) {
+	espera(`agent papel ${p} define ${e}`, efetivo(A({ prompt: `Papel: ${p}\n${KICK}`, model: 'opus' })), `define ${e}`);
+}
+const reescrito = guardSaida(A({ prompt: `Papel: mecanica\n${KICK}`, model: 'opus', effort: 'xhigh' }));
+espera('agent effort pedido é reescrito', reescrito.hookSpecificOutput?.updatedInput?.effort, 'high');
+espera('agent define sem permissionDecision nem motivo', Object.keys(reescrito.hookSpecificOutput || {}).join(','), 'hookEventName,updatedInput');
+espera('agent reescrito: aviso ao usuário', reescrito.systemMessage, 'alicerce: papel mecanica -> opus/high (reescrito de xhigh)');
+espera('agent reescrito: resto da entrada intacto', JSON.stringify({ ...reescrito.hookSpecificOutput?.updatedInput, effort: 'xhigh' }), JSON.stringify(A({ prompt: `Papel: mecanica\n${KICK}`, model: 'opus', effort: 'xhigh' }).tool_input));
+const preenchido = guardSaida(A({ prompt: `Papel: desenho\n${KICK}`, model: 'fable' }));
+espera('agent effort ausente é preenchido', preenchido.hookSpecificOutput?.updatedInput?.effort, 'xhigh');
+espera('agent preenchido: aviso ao usuário', preenchido.systemMessage, 'alicerce: papel desenho -> fable/xhigh (reescrito de ausente)');
+espera('agent effort igual: aviso sem reescrita', guardSaida(A({ prompt: `Papel: revisao\n${KICK}`, model: 'opus', effort: 'high' })).systemMessage, 'alicerce: papel revisao -> opus/high');
+espera('agent effort max vira o do papel', efetivo(A({ prompt: `Papel: verificacao\n${KICK}`, model: 'opus', effort: 'max' })), 'define high');
+const escala = guardSaida(A({ prompt: `Papel: correcao\nEscala: o gate falhou em ${TS_A} e em ${TS_B}\n${KICK}`, model: 'opus', effort: 'high' }));
+espera('agent escala válida em correcao', escala.hookSpecificOutput?.updatedInput?.effort, 'xhigh');
+espera('agent escala: aviso ao usuário', escala.systemMessage, 'alicerce: papel correcao -> opus/xhigh (reescrito de high) (escala)');
+const [TS_AUDIT1, TS_AUDIT2] = [horasAtras(1.5), horasAtras(1.2)];
+fs.mkdirSync(path.join(projetoAgent, '.audit'));
+fs.writeFileSync(path.join(projetoAgent, '.audit', 'frente.tsv'), `ts\tphase\tdecision\twhy\tevidence\tresult\n${TS_AUDIT1}\tgate-audit\td\tw\te\tfalhou\n${TS_AUDIT2}\tgate-audit\td\tw\te\tfalhou\n`);
+espera('agent escala com as falhas num log de .audit', efetivo(A({ prompt: `Papel: correcao\nEscala: ${TS_AUDIT1} ${TS_AUDIT2}`, model: 'opus' })), 'define xhigh');
+// Um preload faz a leitura do log de .audit falhar, como um arquivo sem permissão.
+const falhaLeitura = path.join(projetoAgent, 'falha-leitura.js');
+fs.writeFileSync(falhaLeitura, "const fs = require('fs'); const ler = fs.readFileSync; fs.readFileSync = function (f, ...r) { if (String(f).endsWith('frente.tsv')) throw Object.assign(new Error('negado'), { code: 'EACCES' }); return ler.call(this, f, ...r); };");
+const comLogIlegivel = spawnSync('node', ['-r', falhaLeitura, path.join(HOOKS, 'guard.js')], { input: JSON.stringify({ cwd: projetoAgent, ...A({ prompt: `Papel: correcao\nEscala: ${TS_AUDIT1} ${TS_AUDIT2}`, model: 'opus' }) }), encoding: 'utf8' });
+const motivoIlegivel = JSON.parse(comLogIlegivel.stdout || '{}').hookSpecificOutput?.permissionDecisionReason || '';
+espera('agent com log ilegível: motivo nomeia o log', String(motivoIlegivel.includes(`fora dos logs legíveis`) && motivoIlegivel.includes(`${path.join('.audit', 'frente.tsv')} (EACCES)`)), 'true');
+const subpasta = path.join(projetoAgent, 'src', 'mod');
+fs.mkdirSync(subpasta, { recursive: true });
+espera('agent em subpasta lê o log da raiz', efetivo({ ...A({ prompt: `Papel: correcao\nEscala: ${TS_A} ${TS_B}`, model: 'opus' }), cwd: subpasta }), 'define xhigh');
+espera('agent escala com result diferente de falhou', efetivo(A({ prompt: `Papel: correcao\nEscala: ${TS_A} ${TS_OK}`, model: 'opus' })), 'deny');
+espera('agent escala com phases diferentes', efetivo(A({ prompt: `Papel: correcao\nEscala: ${TS_A} ${TS_OUTRO_GATE}`, model: 'opus' })), 'deny');
+espera('agent escala com ts fora do log', efetivo(A({ prompt: `Papel: correcao\nEscala: ${TS_A} e 2026-01-01T00:00:00Z`, model: 'opus' })), 'deny');
+espera('agent escala sem log no projeto', efetivo({ ...A({ prompt: `Papel: correcao\nEscala: ${TS_A} ${TS_B}`, model: 'opus' }), cwd: fs.mkdtempSync(path.join(os.tmpdir(), 'alicerce-semlog-')) }), 'deny');
+espera('agent escala em localizacao', efetivo(A({ prompt: `Papel: localizacao\nEscala: ${TS_A} ${TS_B}`, model: 'opus' })), 'deny');
+espera('agent com nome de plugin', efetivo(A({ subagent_type: 'alicerce:technical-writer', prompt: `Papel: prosa\n${KICK}`, model: 'opus' })), 'define xhigh');
+espera('agent technical-writer com papel errado', efetivo(A({ subagent_type: 'alicerce:technical-writer', prompt: `Papel: mecanica\n${KICK}`, model: 'opus' })), 'deny');
+espera('agent comment-sicko com papel errado: motivo', String(motivo(A({ subagent_type: 'alicerce:comment-sicko', prompt: `Papel: desenho\n${KICK}`, model: 'opus' })).includes('roda com Papel: revisao, não com desenho')), 'true');
+espera('agent Explore também declara papel', efetivo(A({ subagent_type: 'Explore', prompt: KICK, model: 'sonnet', effort: 'low' })), 'deny');
+espera('agent sem model', efetivo(A({ prompt: `Papel: mecanica\n${KICK}`, effort: 'high' })), 'deny');
+espera('agent model haiku', efetivo(A({ prompt: `Papel: mecanica\n${KICK}`, model: 'haiku', effort: 'high' })), 'deny');
+espera('agent model inventado', efetivo(A({ prompt: `Papel: mecanica\n${KICK}`, model: 'gpt' })), 'deny');
+espera('agent sonnet', efetivo(A({ prompt: `Papel: localizacao\n${KICK}`, model: 'sonnet' })), 'define high');
+espera('agent sem tipo', efetivo({ tool_name: 'Agent', tool_input: { prompt: `Papel: mecanica\n${KICK}`, model: 'opus' } }), 'define high');
+espera('agent fork', efetivo(A({ subagent_type: 'fork', prompt: 'continue' })), 'livre');
+espera('agent linhas em branco antes do papel', efetivo(A({ prompt: `\n\nPapel: mecanica\n${KICK}`, model: 'opus' })), 'define high');
+const { decidePapel } = require(path.join(HOOKS, 'papeis.js'));
+const TS1 = '2026-12-01T10:00:00Z';
+const TS2 = '2026-12-01T11:30:00Z';
+const TS_VERDE = '2026-12-01T09:00:00Z';
+const TS_PARCIAL = '2026-12-01T09:30:00Z';
+const TS_LINT = '2026-12-01T12:30:00Z';
+const TS_GEMEO = '2026-12-01T12:40:00Z';
+const [TS_SEM_FASE1, TS_SEM_FASE2] = ['2026-12-01T12:41:00Z', '2026-12-01T12:42:00Z'];
+const [TS_Y1, TS_Y2, TS_Y_VERDE] = ['2026-12-01T12:10:00Z', '2026-12-01T12:20:00Z', '2026-12-01T12:25:00Z'];
+const [TS_Z1, TS_Z_VERDE, TS_Z2] = ['2026-12-01T12:11:00Z', '2026-12-01T12:12:00Z', '2026-12-01T12:13:00Z'];
+const LOG = [
+	{ ts: 'ts', phase: 'phase', result: 'result' },
+	{ ts: TS_VERDE, phase: 'gate-x', result: 'testes verdes' },
+	{ ts: TS_PARCIAL, phase: 'gate-x', result: 'falhou parcialmente' },
+	{ ts: TS1, phase: 'gate-x', result: 'falhou' },
+	{ ts: TS2, phase: ' Gate-X ', result: 'FALHOU' },
+	{ ts: TS_Y1, phase: 'gate-y', result: 'falhou' },
+	{ ts: TS_Z1, phase: 'gate-z', result: 'falhou' },
+	{ ts: TS_Z_VERDE, phase: 'gate-z', result: 'testes verdes' },
+	{ ts: TS_Z2, phase: 'gate-z', result: 'falhou' },
+	{ ts: TS_Y2, phase: 'gate-y', result: 'falhou' },
+	{ ts: TS_Y_VERDE, phase: 'gate-y', result: 'testes verdes' },
+	{ ts: TS_LINT, phase: 'lint', result: 'falhou' },
+	{ ts: TS_GEMEO, phase: 'gemeo', result: 'falhou' },
+	{ ts: TS_GEMEO, phase: 'gemeo', result: 'falhou' },
+	{ ts: TS_SEM_FASE1, phase: '', result: 'falhou' },
+	{ ts: TS_SEM_FASE2, phase: '  ', result: 'falhou' },
+];
+const AGORA = Date.parse('2026-12-01T13:00:00Z');
+const papel = (prompt, effortPedido, linhas = LOG, agora = AGORA, ilegiveis = []) => decidePapel({ prompt, effortPedido, linhas, ilegiveis, agora });
+const define = (r) => (r.tipo === 'define' ? JSON.stringify(r) : `nega: ${r.motivo}`);
+espera('papel: mecanica com xhigh pedido', define(papel('Papel: mecanica\nObjetivo: x', 'xhigh')), JSON.stringify({ tipo: 'define', papel: 'mecanica', effort: 'high', escalou: false, reescreveu: true }));
+espera('papel: desenho sem effort', define(papel('Papel: desenho\nObjetivo: x', undefined)), JSON.stringify({ tipo: 'define', papel: 'desenho', effort: 'xhigh', escalou: false, reescreveu: true }));
+espera('papel: effort pedido igual ao da tabela', define(papel('Papel: revisao', 'HIGH')), JSON.stringify({ tipo: 'define', papel: 'revisao', effort: 'high', escalou: false, reescreveu: false }));
+espera('papel: maiúsculas, espaços e acento', define(papel('\n\n  PAPEL :  Mecânica  \nx', 'high')), JSON.stringify({ tipo: 'define', papel: 'mecanica', effort: 'high', escalou: false, reescreveu: false }));
+espera('papel: escala válida em correcao', define(papel(`Papel: correcao\nEscala: falhou o gate em ${TS1} e em ${TS2}\nObjetivo: x`, 'high')), JSON.stringify({ tipo: 'define', papel: 'correcao', effort: 'xhigh', escalou: true, reescreveu: true }));
+const negaCom = (r, trecho) => (r.tipo === 'nega' && r.motivo.includes(trecho) ? 'nega' : define(r));
+espera('papel: sem a linha Papel: nega com a tabela', negaCom(papel('Objetivo: x', 'high'), 'desenho (xhigh)'), 'nega');
+espera('papel: Papel: fora da primeira linha nega', negaCom(papel('Objetivo: x\nPapel: mecanica', 'high'), 'falta a linha Papel:'), 'nega');
+espera('papel: desconhecido nega com a tabela', negaCom(papel('Papel: faxina', 'high'), 'o papel faxina não existe'), 'nega');
+espera('papel: vazio nega', negaCom(papel('Papel:', 'high'), 'correcao (high, aceita Escala:)'), 'nega');
+espera('papel: herdado do Object nega', negaCom(papel('Papel: constructor', 'high'), 'não existe'), 'nega');
+espera('papel: escala em localizacao nega', negaCom(papel(`Papel: localizacao\nEscala: ${TS1} ${TS2}`, 'high'), 'não aceita Escala:'), 'nega');
+espera('papel: escala com result diferente de falhou nega', negaCom(papel(`Papel: correcao\nEscala: ${TS1} ${TS_VERDE}`, 'high'), `${TS_VERDE} sem result falhou`), 'nega');
+espera('papel: escala com phases diferentes nega', negaCom(papel(`Papel: correcao\nEscala: ${TS1} ${TS_LINT}`, 'high'), `${TS_LINT} falhou na phase lint`), 'nega');
+espera('papel: escala com ts fora do log nega', negaCom(papel('Papel: correcao\nEscala: 2020-01-01T00:00:00Z e 2020-01-02T00:00:00Z', 'high'), '2020-01-02T00:00:00Z fora do log'), 'nega');
+espera('papel: escala com o mesmo ts duas vezes nega', negaCom(papel(`Papel: correcao\nEscala: ${TS1} e de novo ${TS1}`, 'high'), `Citados: ${TS1} falhou na phase gate-x.`), 'nega');
+espera('papel: escala sem ts nega', negaCom(papel('Papel: correcao\nEscala: falhou duas vezes', 'high'), 'Citados: nenhum'), 'nega');
+const ESCALOU = JSON.stringify({ tipo: 'define', papel: 'correcao', effort: 'xhigh', escalou: true, reescreveu: true });
+const SEM_ESCALA = JSON.stringify({ tipo: 'define', papel: 'correcao', effort: 'high', escalou: false, reescreveu: false });
+espera('papel: valor entre crases', define(papel('Papel: `revisao`', 'high')), JSON.stringify({ tipo: 'define', papel: 'revisao', effort: 'high', escalou: false, reescreveu: false }));
+espera('papel: palavra Papel em negrito', define(papel('**Papel:** revisao', 'high')), JSON.stringify({ tipo: 'define', papel: 'revisao', effort: 'high', escalou: false, reescreveu: false }));
+espera('papel: ponto final no valor', define(papel('Papel: revisao.', 'high')), JSON.stringify({ tipo: 'define', papel: 'revisao', effort: 'high', escalou: false, reescreveu: false }));
+espera('papel: Escala: decorada na segunda linha vale', define(papel(`**Papel:** correcao\n**Escala:** \`${TS1}\` e \`${TS2}\`.`, 'xhigh')), JSON.stringify({ tipo: 'define', papel: 'correcao', effort: 'xhigh', escalou: true, reescreveu: false }));
+espera('papel: ESCALA: em maiúsculas vale', define(papel(`Papel: correcao\nESCALA: ${TS1} ${TS2}`, 'high')), ESCALOU);
+espera('papel: Escala: depois da segunda linha é ignorada', define(papel(`Papel: correcao\nObjetivo: x\nEscala: ${TS1} ${TS2}`, 'high')), SEM_ESCALA);
+espera('papel: Escala: no meio da segunda linha é ignorada', define(papel(`Papel: correcao\nObjetivo: ver a Escala: ${TS1} ${TS2}`, 'high')), SEM_ESCALA);
+espera('papel: revisão que cita o formato Escala: não nega', define(papel('Papel: revisao\nObjetivo: revisar o hook.\nO prompt traz Escala: <motivo>.\nEscala: 2026-01-01T00:00:00Z', 'high')), JSON.stringify({ tipo: 'define', papel: 'revisao', effort: 'high', escalou: false, reescreveu: false }));
+espera('papel: YAML com escala: 2 não nega', define(papel('Papel: mecanica\nObjetivo: editar o YAML.\n```yaml\nescala: 2\n```', 'high')), JSON.stringify({ tipo: 'define', papel: 'mecanica', effort: 'high', escalou: false, reescreveu: false }));
+espera('papel: ts fora da linha Escala: é ignorado', negaCom(papel(`Papel: correcao\nEscala: ${TS1}\nObjetivo: ver também ${TS2}`, 'high'), `Citados: ${TS1} falhou na phase gate-x.`), 'nega');
+espera('papel: duas falhas no mesmo segundo valem', define(papel(`Papel: correcao\nEscala: ${TS_GEMEO}`, 'high')), ESCALOU);
+espera('papel: falhas sem phase não contam', negaCom(papel(`Papel: correcao\nEscala: ${TS_SEM_FASE1} ${TS_SEM_FASE2}`, 'high'), `${TS_SEM_FASE1} falhou sem phase; ${TS_SEM_FASE2} falhou sem phase.`), 'nega');
+espera('papel: falha com mais de 24 horas não conta', negaCom(papel(`Papel: correcao\nEscala: ${TS1} ${TS2}`, 'high', LOG, AGORA + 24 * 3600e3), `${TS1} fora das últimas 24 horas`), 'nega');
+espera('papel: falha com ts no futuro não conta', negaCom(papel(`Papel: correcao\nEscala: ${TS1} ${TS2}`, 'high', LOG, Date.parse(TS1) + 60e3), `${TS2} fora das últimas 24 horas`), 'nega');
+espera('papel: falha com 24 horas exatas conta', define(papel(`Papel: correcao\nEscala: ${TS1} ${TS2}`, 'high', LOG, Date.parse(TS1) + 24 * 3600e3)), ESCALOU);
+espera('papel: gate que passou depois das falhas nega', negaCom(papel(`Papel: correcao\nEscala: ${TS_Y1} ${TS_Y2}`, 'high'), `a phase gate-y passou em ${TS_Y_VERDE}`), 'nega');
+espera('papel: verde entre as falhas não impede a escala', define(papel(`Papel: correcao\nEscala: ${TS_Z1} ${TS_Z2}`, 'high')), ESCALOU);
+espera('papel: result falhou parcialmente não conta', negaCom(papel(`Papel: correcao\nEscala: ${TS1} ${TS_PARCIAL}`, 'high'), `${TS_PARCIAL} sem result falhou`), 'nega');
+espera('papel: o motivo nomeia o mínimo de falhas', negaCom(papel(`Papel: correcao\nEscala: ${TS1}`, 'high'), 'citar o ts de 2 linhas'), 'nega');
+espera('papel: escala com log vazio nega', negaCom(papel(`Papel: correcao\nEscala: ${TS1} ${TS2}`, 'high', []), `${TS1} fora do log`), 'nega');
+const comTipo = (tipo, prompt) => define(decidePapel({ prompt, effortPedido: 'high', tipo, linhas: LOG, ilegiveis: [], agora: AGORA }));
+espera('papel: comment-sicko com revisao', comTipo('alicerce:comment-sicko', 'Papel: revisao'), JSON.stringify({ tipo: 'define', papel: 'revisao', effort: 'high', escalou: false, reescreveu: false }));
+espera('papel: comment-sicko com outro papel nega', comTipo('alicerce:comment-sicko', 'Papel: prosa'), 'nega: o agente alicerce:comment-sicko roda com Papel: revisao, não com prosa.');
+espera('papel: technical-writer com prosa', comTipo('alicerce:technical-writer', 'Papel: prosa'), JSON.stringify({ tipo: 'define', papel: 'prosa', effort: 'xhigh', escalou: false, reescreveu: true }));
+espera('papel: technical-writer com outro papel nega', comTipo('alicerce:technical-writer', 'Papel: mecanica'), 'nega: o agente alicerce:technical-writer roda com Papel: prosa, não com mecanica.');
+espera('papel: general-purpose aceita qualquer papel', comTipo('general-purpose', 'Papel: revisao'), JSON.stringify({ tipo: 'define', papel: 'revisao', effort: 'high', escalou: false, reescreveu: false }));
+espera('papel: tipo herdado do Object não trava', comTipo('constructor', 'Papel: mecanica'), JSON.stringify({ tipo: 'define', papel: 'mecanica', effort: 'high', escalou: false, reescreveu: false }));
+const ILEGIVEL = 'C:/p/.audit/x.tsv (EBUSY)';
+espera('papel: log ilegível não vira fora do log', negaCom(papel(`Papel: correcao\nEscala: ${TS1} 2020-01-02T00:00:00Z`, 'high', LOG, AGORA, [ILEGIVEL]), '2020-01-02T00:00:00Z fora dos logs legíveis'), 'nega');
+espera('papel: o motivo nomeia o log ilegível', negaCom(papel(`Papel: correcao\nEscala: ${TS1}`, 'high', LOG, AGORA, [ILEGIVEL]), `Logs ilegíveis: ${ILEGIVEL}.`), 'nega');
+espera('papel: log ilegível não impede escala válida', define(papel(`Papel: correcao\nEscala: ${TS1} ${TS2}`, 'high', LOG, AGORA, [ILEGIVEL])), ESCALOU);
 espera('stdin inválido', guard('não é json'), 'livre');
 espera('Read ignorado', guard({ tool_name: 'Read', tool_input: { file_path: 'decisions.tsv' } }), 'livre');
 

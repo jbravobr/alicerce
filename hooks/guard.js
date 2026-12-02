@@ -3,31 +3,29 @@
 //    comando de shell que cita o log e não é uma leitura conhecida nem a
 //    chamada literal do script do log. Na dúvida, nega.
 // 2. Pede confirmação antes de um force-push.
-// 3. Uma chamada Agent leva model e effort da política. O worker.md chega ao
-//    subagente pelo hook SubagentStart.
 // Falha de leitura da entrada libera a chamada: a trava nunca derruba a sessão.
 
 const fs = require('fs');
-const { raizDoProjeto, guardaCopias, aviso: avisoDosLogs } = require('./logs');
+const { raizDoProjeto, logsDe, guardaCopias, aviso: avisoDosLogs } = require('./logs');
+const { decidePapel } = require('./papeis');
 const { SUBSTITUICAO_DE_COMANDO_OU_PROCESSO, NOME_LOG, EH_LOG, LEITURA, SCRIPT_DO_LOG: SCRIPT, le, subcomandoGit, chamaScriptDoLog } = require('./comando');
 
 // Aviso ao usuário que acompanha a saída do hook, que é sempre um objeto só.
 let aviso = null;
 
-function decide(decisao, motivo) {
+function sai(especifico) {
 	process.stdout.write(JSON.stringify({
 		...(aviso ? { systemMessage: aviso } : {}),
-		hookSpecificOutput: {
-			hookEventName: 'PreToolUse',
-			permissionDecision: decisao,
-			permissionDecisionReason: motivo,
-		},
+		hookSpecificOutput: { hookEventName: 'PreToolUse', ...especifico },
 	}));
 	process.exit(0);
 }
 
+function decide(decisao, motivo) {
+	sai({ permissionDecision: decisao, permissionDecisionReason: motivo });
+}
+
 const MODELOS = new Set(['opus', 'fable', 'sonnet']);
-const ESFORCOS = new Set(['low', 'medium', 'high', 'xhigh']);
 const SO_ACRESCIMO = `O log de decisões é só de acréscimo. Grave com: node ${SCRIPT} <logfile> <phase> <decision> <why> <evidence> <result>, com o caminho literal. Para ler, use cat, head, tail, grep, wc, Get-Content ou Select-String. Uma decisão errada recebe uma linha nova que a substitui.`;
 
 // Cita o log quando o nome não está colado a outra letra, dígito, ponto ou hífen.
@@ -67,17 +65,38 @@ function escreveNoLog(comando, dialeto) {
 	});
 }
 
-function checaAgente(entrada) {
-	if (entrada.subagent_type === 'fork') return;
-	const falta = [];
-	// A política de subagentes (regras/sessao-2.md): opus, fable ou sonnet, e nenhum papel acima de xhigh.
-	if (!entrada.model) falta.push('model');
-	else if (!MODELOS.has(String(entrada.model).toLowerCase())) falta.push(`model da política (${[...MODELOS].join(', ')}), não ${entrada.model}`);
-	if (!entrada.effort) falta.push('effort');
-	else if (!ESFORCOS.has(String(entrada.effort).toLowerCase())) falta.push(`effort até xhigh (${[...ESFORCOS].join(', ')}), não ${entrada.effort}`);
-	if (falta.length) {
-		decide('deny', `Chamada Agent fora da regra: falta ${falta.join(', ')}. Passe model e effort conforme a seção Subagentes das regras do alicerce.`);
+function leLogs(cwd) {
+	const lidos = { linhas: [], ilegiveis: [] };
+	for (const log of logsDe(raizDoProjeto(cwd))) {
+		let texto;
+		try {
+			texto = fs.readFileSync(log, 'utf8');
+		} catch (erro) {
+			lidos.ilegiveis.push(`${log} (${erro.code || erro.message})`);
+			continue;
+		}
+		for (const linha of texto.split('\n')) {
+			const celulas = linha.split('\t');
+			lidos.linhas.push({ ts: celulas[0].trim(), phase: celulas[1] || '', result: celulas[5] || '' });
+		}
 	}
+	return lidos;
+}
+
+function checaAgente(entrada, cwd) {
+	if (entrada.subagent_type === 'fork') return;
+	const papel = decidePapel({ prompt: String(entrada.prompt || ''), effortPedido: entrada.effort, tipo: entrada.subagent_type, ...leLogs(cwd), agora: Date.now() });
+	const erros = [];
+	if (!entrada.model) erros.push('falta model');
+	else if (!MODELOS.has(String(entrada.model).toLowerCase())) erros.push(`model da política (${[...MODELOS].join(', ')}), não ${entrada.model}`);
+	if (papel.tipo === 'nega') erros.push(papel.motivo);
+	if (erros.length) {
+		decide('deny', `Chamada Agent fora da regra: ${erros.join('; ').replace(/\.$/, '')}. Veja a seção Subagentes das regras do alicerce.`);
+	}
+	const notas = (papel.reescreveu ? ` (reescrito de ${entrada.effort || 'ausente'})` : '') + (papel.escalou ? ' (escala)' : '');
+	aviso = `alicerce: papel ${papel.papel} -> ${entrada.model}/${papel.effort}${notas}`;
+	// Sem permissionDecision: a avaliação normal de permissão do Agent continua valendo.
+	sai({ updatedInput: { ...entrada, effort: papel.effort } });
 }
 
 let evento;
@@ -111,7 +130,7 @@ if (ferramenta === 'Bash' || ferramenta === 'PowerShell') {
 	}
 }
 
-if (ferramenta === 'Agent') checaAgente(entrada);
+if (ferramenta === 'Agent') checaAgente(entrada, evento.cwd || process.cwd());
 
 if (aviso) process.stdout.write(JSON.stringify({ systemMessage: aviso }));
 process.exit(0);

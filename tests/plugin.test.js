@@ -81,13 +81,13 @@ const semCr = (t) => t.replace(/\r\n/g, '\n');
 let esperado = semCr(fs.readFileSync(path.join(__dirname, 'gabarito-claude-v2.md'), 'utf8'));
 esperado = esperado.replace(
 	'- Ao iniciar qualquer agente → a primeira linha do kickoff é `Leia <ALICERCE>/worker.md antes de qualquer outra coisa.` O resto do kickoff traz só o objetivo e a tarefa.',
-	'- Ao iniciar qualquer agente → o kickoff traz só o objetivo e a tarefa. O hook de início de subagente entrega a ele o `worker.md` e estas regras.',
+	'- Ao iniciar qualquer agente → o kickoff traz `Papel: <papel>` na primeira linha e depois só o objetivo e a tarefa. O hook de início de subagente entrega a ele o `worker.md` e estas regras.',
 );
 for (const n of ['technical-writer', 'comment-sicko']) esperado = esperado.split('`' + n + '`').join('`alicerce:' + n + '`');
 for (const n of ['technical-writing', 'no-comments', 'show-me-your-work']) esperado = esperado.split('**' + n + '**').join('**alicerce:' + n + '**');
 esperado = esperado.replace(
 	'Abra com o objetivo cada brief de subagente, cada `## Por quê` de PR e o relatório final.',
-	'Abra com o objetivo cada brief de subagente, cada corpo de commit, cada `## Por quê` de PR e o relatório final.',
+	'Abra cada brief de subagente com `Papel: <papel>` e traga o objetivo logo depois. Abra com o objetivo cada corpo de commit, cada `## Por quê` de PR e o relatório final.',
 );
 esperado = esperado.replace(
 	'- Antes de revisão → skill **alicerce:no-comments**.',
@@ -102,12 +102,37 @@ esperado = esperado.replace(
 	'Uma pendência é uma linha com `result` igual a `open`. Ela fecha com uma linha nova.',
 	'Uma pendência é uma linha com `result` igual a `open`. Use `open` só para pendência real, não para escopo em andamento. A pendência fecha com uma linha nova que cita o `ts` completo dela na coluna `evidence`. Para adiar uma pendência, grave uma linha que cita o `ts` dela, diz para quando e tem `result` igual a `adiada`. O hook de parada devolve o turno uma vez com a lista das pendências desta sessão que nenhuma linha posterior cita.',
 );
+esperado = esperado.replace('e modelo explícito por papel, com `model` e `effort`.', 'e `model` explícito: `opus`, ou um assento em `fable` e outro em `opus` no painel.');
+esperado = esperado.replace(
+	/- Código, prosa e julgamento:[^\n]*\n- Edição mecânica trivial:[^\n]*\n- Painéis diversos[^\n]*/,
+	() =>
+		'**Papel e esforço.** A primeira linha de todo prompt de `Agent` é `Papel: <papel>`. O hook define o `effort` pela tabela e ignora o valor passado. Nenhum papel roda acima de `xhigh`. Verificação usa sempre `verificacao`. Dois tipos de agente ficam presos a um papel: `alicerce:comment-sicko` roda com `revisao` e `alicerce:technical-writer` roda com `prosa`. O hook nega outro papel nesses tipos. O assento de painel roda em `general-purpose` e não tem trava por tipo.\n\n' +
+		'| Papel | Quando | `effort` |\n| --- | --- | --- |\n' +
+		'| `desenho` | Fase nova, código novo, concorrência, máquina de estados. | `xhigh` |\n' +
+		'| `diagnostico` | Causa raiz, mecanismo. | `xhigh` |\n' +
+		'| `prosa` | Documentação, inclusive o `alicerce:technical-writer`. | `xhigh` |\n' +
+		'| `correcao` | O brief traz o defeito, o arquivo e a linha, a correção e a sonda. | `high` |\n' +
+		'| `localizacao` | Onde está X, quem chama Y, mapear. | `high` |\n' +
+		'| `mecanica` | Edição trivial, renomeação. | `high` |\n' +
+		'| `verificacao` | Conferir o trabalho: rodar a checagem, ler o valor real. Inclui o subagente vigia da **Execução autônoma**. | `high` |\n' +
+		'| `revisao` | Assentos do painel, `alicerce:comment-sicko` e a auditoria da trilha da **alicerce:show-me-your-work**. | `high` |',
+);
+esperado = esperado.replace(
+	/\*\*Ajuste o modelo ao trabalho\.\*\*[^\n]*/,
+	() =>
+		'**Escala.** Só `correcao` escala, e só depois de duas rodadas que falharam no mesmo gate. Uma rodada de correção que falhou no gate grava uma linha no log com `result` igual a `falhou` e o gate na `phase`. Para escalar, ponha a linha `Escala: <motivo>` logo depois de `Papel:`, como a segunda linha não vazia do prompt, com o `ts` das duas linhas que registram as falhas. O hook ignora `Escala:` em qualquer outra linha. O hook sobe o `effort` um passo, para `xhigh`. Um hook nega a chamada `Agent` sem `Papel:` conhecido na primeira linha, sem `model` ou com modelo fora de `opus`, `fable` e `sonnet`. Ele também nega a `Escala:` em outro papel, sem duas linhas `falhou` da mesma `phase` nas últimas 24 horas, ou quando uma linha mais nova dessa `phase` tem outro `result`, porque o gate já passou.',
+);
 const porSecao = (t) => Object.fromEntries(t.split(/\n(?=#{1,2} )/).filter((s) => s.startsWith('## ')).map((s) => [s.split('\n')[0], s.trim()]));
 const atual = porSecao(semCr(fs.readFileSync(path.join(RAIZ, 'regras', 'sessao-1.md'), 'utf8') + '\n' + fs.readFileSync(path.join(RAIZ, 'regras', 'sessao-2.md'), 'utf8')));
 const doGabarito = porSecao(esperado);
 const diferentes = Object.keys(doGabarito).filter((k) => doGabarito[k] !== atual[k]);
 espera('regras: texto de cada seção igual ao da v2 com as mudanças do plano', diferentes.join(' | ') || 'todas iguais', 'todas iguais');
 espera('regras: sem a linha de kickoff', String(/primeira linha do kickoff/.test(sessao)), 'false');
+const { PAPEIS } = require(path.join(RAIZ, 'hooks', 'papeis.js'));
+const textoSessao2 = semCr(fs.readFileSync(path.join(RAIZ, 'regras', 'sessao-2.md'), 'utf8'));
+const daTabela = [...textoSessao2.matchAll(/^\| `(\w+)` \|.*\| `(\w+)` \|$/gm)].map((m) => `${m[1]}=${m[2]}`);
+espera('regras: tabela de papéis igual à de hooks/papeis.js', daTabela.join(' '), Object.entries(PAPEIS).map(([p, { effort }]) => `${p}=${effort}`).join(' '));
+espera('regras: papel que escala igual ao de hooks/papeis.js', (/Só `(\w+)` escala/.exec(textoSessao2) || [])[1], Object.keys(PAPEIS).filter((p) => PAPEIS[p].escala).join(','));
 espera('regras: comandos apontam para a raiz do plugin', String(sessao.includes(`${RAIZ.replace(/\\/g, '/')}/scripts/log.js`)), 'true');
 
 // Agentes do plugin são citados com o prefixo do plugin.

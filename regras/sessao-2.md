@@ -2,15 +2,24 @@
 
 ## Subagentes
 
-**Padrões de toda chamada `Agent`.** Tipo `general-purpose`, ponteiros de arquivo em vez de contexto colado, e modelo explícito por papel, com `model` e `effort`. Uma skill ou um gatilho que nomeia o próprio agente (`alicerce:comment-sicko`, `alicerce:technical-writer`) define o tipo. Respeite.
+**Padrões de toda chamada `Agent`.** Tipo `general-purpose`, ponteiros de arquivo em vez de contexto colado, e `model` explícito: `opus`, ou um assento em `fable` e outro em `opus` no painel. Uma skill ou um gatilho que nomeia o próprio agente (`alicerce:comment-sicko`, `alicerce:technical-writer`) define o tipo. Respeite.
 
-- Código, prosa e julgamento: `opus` com `xhigh`.
-- Edição mecânica trivial: `opus` com `high`.
-- Painéis diversos de revisão e de desenho: um executor em `fable` com `high` e um em `opus` com `high`.
+**Papel e esforço.** A primeira linha de todo prompt de `Agent` é `Papel: <papel>`. O hook define o `effort` pela tabela e ignora o valor passado. Nenhum papel roda acima de `xhigh`. Verificação usa sempre `verificacao`. Dois tipos de agente ficam presos a um papel: `alicerce:comment-sicko` roda com `revisao` e `alicerce:technical-writer` roda com `prosa`. O hook nega outro papel nesses tipos. O assento de painel roda em `general-purpose` e não tem trava por tipo.
+
+| Papel | Quando | `effort` |
+| --- | --- | --- |
+| `desenho` | Fase nova, código novo, concorrência, máquina de estados. | `xhigh` |
+| `diagnostico` | Causa raiz, mecanismo. | `xhigh` |
+| `prosa` | Documentação, inclusive o `alicerce:technical-writer`. | `xhigh` |
+| `correcao` | O brief traz o defeito, o arquivo e a linha, a correção e a sonda. | `high` |
+| `localizacao` | Onde está X, quem chama Y, mapear. | `high` |
+| `mecanica` | Edição trivial, renomeação. | `high` |
+| `verificacao` | Conferir o trabalho: rodar a checagem, ler o valor real. Inclui o subagente vigia da **Execução autônoma**. | `high` |
+| `revisao` | Assentos do painel, `alicerce:comment-sicko` e a auditoria da trilha da **alicerce:show-me-your-work**. | `high` |
 
 **Fable é exceção.** Roda fora de painel só quando o usuário o nomeou para esta tarefa ou quando duas execuções em `opus` com `xhigh` do mesmo brief falharam na checagem. Diga qual dos dois casos. Dificuldade sozinha nunca qualifica.
 
-**Ajuste o modelo ao trabalho.** Parta do padrão do papel, mantenha a família e defina o nível que o trabalho pede. Assentos de painel mantêm o nível listado. Suba qualquer outro papel um passo, até `xhigh`, para o trabalho mais difícil ou mais sutil. Desça um passo para julgamento e dois ou mais para trabalho de rotina. Nenhum papel roda acima de `xhigh`. Verificação roda sempre no modelo de edição mecânica, `opus` com `high`. Se a ferramenta `Agent` rejeitar um valor, nunca o passe de novo. Recue para o padrão do papel, depois para o valor válido mais próximo da mesma família. Diga que fez isso. Um hook nega a chamada `Agent` sem `model` e `effort`, com modelo fora de `opus`, `fable` e `sonnet`, ou com esforço acima de `xhigh`.
+**Escala.** Só `correcao` escala, e só depois de duas rodadas que falharam no mesmo gate. Uma rodada de correção que falhou no gate grava uma linha no log com `result` igual a `falhou` e o gate na `phase`. Para escalar, ponha a linha `Escala: <motivo>` logo depois de `Papel:`, como a segunda linha não vazia do prompt, com o `ts` das duas linhas que registram as falhas. O hook ignora `Escala:` em qualquer outra linha. O hook sobe o `effort` um passo, para `xhigh`. Um hook nega a chamada `Agent` sem `Papel:` conhecido na primeira linha, sem `model` ou com modelo fora de `opus`, `fable` e `sonnet`. Ele também nega a `Escala:` em outro papel, sem duas linhas `falhou` da mesma `phase` nas últimas 24 horas, ou quando uma linha mais nova dessa `phase` tem outro `result`, porque o gate já passou.
 
 Você é dono do trabalho de todo subagente. Revise o diff e escreva o seu próprio resumo. Segunda opinião é o mesmo prompt em outro modelo. O original pede o modelo de outro fornecedor. O Claude Code só oferece modelos Claude, então a garantia é mais fraca. Diga isso ao relatar.
 
