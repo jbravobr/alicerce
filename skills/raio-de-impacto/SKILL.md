@@ -23,7 +23,7 @@ A segurança da mudança depende de alguns fatos. Leve cada fato ao maior númer
 4. Você rodou. Um script ou um teste chama o código real e falha alto se você estiver errado.
 5. Você reproduziu no programa rodando de verdade.
 
-O número 4 costuma ser um script pequeno que importa a mesma biblioteca que o programa usa e chama a função exata que preocupa você. Para um hook do Claude Code, é rodar o hook com a entrada JSON do caso no stdin e ler a saída.
+O número 4 costuma ser um script pequeno que importa a mesma biblioteca que o programa usa e chama a função exata que preocupa você. Para um hook do Claude Code, é gravar a entrada JSON do caso com `Write` num arquivo fora do repositório, na pasta temporária, e ler a saída de `node <hook> < caso.json` no Bash ou de `Get-Content caso.json | node <hook>` no PowerShell.
 
 ## Passos
 
