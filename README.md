@@ -14,6 +14,7 @@ A tabela traz o que você digita para cada tarefa comum. Os comandos sem o prefi
 | Revisar antes de publicar | `/alicerce:no-comments`. O agente roda o painel de revisão pelo playbook **Antes do commit**. |
 | Fechar um trabalho longo ou desassistido | `/alicerce:show-me-your-work` |
 | Travar um erro que os agentes repetem | `/alicerce:travar` |
+| Ver o que uma mudança pode quebrar fora do diff | `/alicerce:raio-de-impacto` |
 | Escrever documentação, mensagem de commit ou descrição de PR | `/alicerce:technical-writing` |
 | Pausar e salvar o plano | "pause com segurança", ou pergunte se pode digitar `/clear` |
 | Limpar o contexto | `/clear` |
@@ -81,6 +82,7 @@ Skills e agentes levam o prefixo `alicerce:`.
 | `/alicerce:no-comments` | Skill | Antes de toda publicação do agente principal (commit, merge, cherry-pick, revert, am, push ou PR), dispara o `alicerce:comment-sicko` e corrige os achados aceitos. |
 | `/alicerce:show-me-your-work` | Skill | No fim de trabalho longo ou desassistido, audita o log contra o transcript e manda outro modelo revisar a trilha. |
 | `/alicerce:travar` | Skill | Acha os erros que os agentes repetem no repositório, pelo `decisions.tsv`, pelos commits e pelas suas correções. Trava cada erro na camada mais alta que funciona: arquitetura, tipos, hook ou lint, teste e, por último, texto. Prova cada trava contra um erro real do passado. Mantém a tabela que liga cada regra ao que a impõe em `.claude/rules/travas.md`, que o Claude Code carrega em toda sessão do projeto. Nos modos padrão e `acceptEdits`, cada edição dessa tabela pede a sua aprovação. Roda só quando você chama. |
+| `/alicerce:raio-de-impacto` | Skill | Acha o que uma mudança pode quebrar fora do diff e prova, rodando código real, o fato de que a segurança dela depende. Numa mudança grande, roda o painel. O playbook **Antes do commit** a sugere, sem exigir, para diff pequeno de efeito amplo, como hook e regra. |
 | `/alicerce:setup` | Skill | Configura o plugin depois de instalar. Roda só quando você chama. |
 | `/alicerce:retomar [caminho da nota]` | Skill | Retoma o trabalho pela nota de retomada, depois de um `/clear`. Escolhe a nota nesta ordem: o caminho passado, a nota do `<slug>` da branch e a nota que o `session-start.js` informou. Lê a nota, as últimas 20 linhas do `decisions.tsv` e dos `.audit/*.tsv` da raiz, o `git status` e o `git log`, e segue o playbook `session-pickup`. Não abre log por um caminho tirado da nota. Responde com o objetivo, a fase, o próximo passo e as divergências entre a nota e o repositório. Sempre pergunta antes de continuar o trabalho. Roda só quando você chama. |
 | `alicerce:technical-writer` | Agente | O dono da documentação. Carrega a skill `technical-writing` e tem `Bash` e `PowerShell` para rodar o que documenta. |
@@ -223,6 +225,7 @@ Para provar a versão de uma branch antes de ela chegar à `master`, defina `ALI
 - O hook entrega as regras, mas o modelo decide se segue. As regras novas valem só numa sessão nova.
 - Os hooks falham abertos. Uma falha libera a chamada que o hook devia conferir e mostra um aviso. No `portao.js`, um transcript ausente ou ilegível libera a publicação sem revisão.
 - O `portao.js` confere que as revisões rodaram, não o que elas acharam. Ele não sabe se os achados foram levados a sério nem se o revisor recebeu o escopo certo. Um `alicerce:comment-sicko` chamado com escopo vazio passa.
+- O `portao.js` conta como painel qualquer par de chamadas `Agent` em `fable` e `opus` com o mesmo prompt. O painel da `/alicerce:raio-de-impacto` passa no portão no lugar do painel de revisão.
 - Uma revisão lançada em segundo plano conta para o `portao.js` só depois da notificação de conclusão. Uma publicação feita antes dessa notificação é negada.
 - Uma revisão vale para a janela inteira, inclusive para o que mudou depois dela. Se você revisa a fase 1 e faz a fase 2 sem publicar no meio, a publicação da fase 2 passa com a revisão da fase 1.
 - O `portao.js` confere a mensagem de todo `git commit -m`. Num repositório com convenção própria de mensagem, o commit só escapa da conferência com `-F` ou pelo editor.

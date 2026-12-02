@@ -13,6 +13,8 @@ Fora desses casos, pule para o passo 7.
 
 Um subagente não roda estes passos. Ele pode fazer `commit`, `cherry-pick`, `revert`, `am` e `merge` local. O hook nega push e PR de subagente. A revisão do trabalho dele acontece na próxima publicação do agente principal.
 
+**Passo opcional.** Num diff pequeno de efeito amplo, como uma mudança de hook ou de regra, rode a skill **alicerce:raio-de-impacto** antes do passo 2. O hook não exige este passo. Ele conta o painel da skill como painel, mas rode o passo 2 do mesmo jeito.
+
 1. Rode a skill **alicerce:no-comments** sobre o diff desde o início da janela, incluindo a árvore de trabalho.
 2. Rode o painel de revisão: duas chamadas `Agent` com o mesmo prompt, uma em `fable` e outra em `opus`. O prompt abre com `Papel: revisao` e traz o objetivo, o intervalo de commits e os arquivos, e pede os achados em ordem de gravidade.
 3. Espere a conclusão dos três subagentes: o `alicerce:comment-sicko` e os dois do painel. O hook conta a notificação de conclusão, não o lançamento.

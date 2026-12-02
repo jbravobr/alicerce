@@ -157,8 +157,16 @@ espera('agentes citados com prefixo alicerce:', semPrefixo.map((f) => path.relat
 // O plugin não tem CLAUDE.md: os textos apontam para as regras do alicerce.
 const citamClaudeMd = textos.filter((f) => /`CLAUDE\.md`/.test(fs.readFileSync(f, 'utf8')));
 espera('textos sem referência ao CLAUDE.md', citamClaudeMd.map((f) => path.relative(RAIZ, f)).join(', ') || 'nenhum', 'nenhum');
-espera('skills na raiz do plugin', String(['technical-writing', 'no-comments', 'show-me-your-work', 'retomar', 'travar'].every((s) => fs.existsSync(path.join(RAIZ, 'skills', s, 'SKILL.md')))), 'true');
-for (const s of ['retomar', 'travar']) espera(`${s} só roda quando o usuário chama`, String(/^disable-model-invocation: true\r?$/m.test(fs.readFileSync(path.join(RAIZ, 'skills', s, 'SKILL.md'), 'utf8').split(/^---\r?$/m)[1] || '')), 'true');
+espera('skills na raiz do plugin', String(['technical-writing', 'no-comments', 'show-me-your-work', 'retomar', 'travar', 'raio-de-impacto'].every((s) => fs.existsSync(path.join(RAIZ, 'skills', s, 'SKILL.md')))), 'true');
+const alcance = (s) => {
+	const arquivo = path.join(RAIZ, 'skills', s, 'SKILL.md');
+	if (!fs.existsSync(arquivo)) return 'ausente';
+	return /^disable-model-invocation: true\r?$/m.test(fs.readFileSync(arquivo, 'utf8').split(/^---\r?$/m)[1] || '') ? 'usuario' : 'modelo';
+};
+for (const s of ['retomar', 'travar']) espera(`${s} só roda quando o usuário chama`, alcance(s), 'usuario');
+const agentes = new Set(fs.readdirSync(path.join(RAIZ, 'agents')).map((f) => f.replace(/\.md$/, '')));
+const mandadas = [...new Set([...['playbooks', 'regras'].flatMap((d) => fs.readdirSync(path.join(RAIZ, d)).map((f) => fs.readFileSync(path.join(RAIZ, d, f), 'utf8'))).join('\n').matchAll(/(?:\*\*|`)alicerce:([\w-]+)(?:\*\*|`)/g)].map((m) => m[1]))].filter((s) => !agentes.has(s)).sort();
+espera(`skills que playbook ou regra manda rodar estão ao alcance do modelo (${mandadas.join(', ')})`, mandadas.filter((s) => alcance(s) !== 'modelo').join(', ') || 'todas', 'todas');
 espera('agentes na raiz do plugin', String(['technical-writer', 'comment-sicko'].every((a) => fs.existsSync(path.join(RAIZ, 'agents', `${a}.md`)))), 'true');
 
 console.log(falhas === 0 ? '\nTODOS OK' : `\n${falhas} FALHA(S)`);
