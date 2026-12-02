@@ -179,6 +179,13 @@ espera('agent effort max vira o do papel', efetivo(A({ prompt: `Papel: verificac
 const escala = guardSaida(A({ prompt: `Papel: correcao\nEscala: o gate falhou em ${TS_A} e em ${TS_B}\n${KICK}`, model: 'opus', effort: 'high' }));
 espera('agent escala válida em correcao', escala.hookSpecificOutput?.updatedInput?.effort, 'xhigh');
 espera('agent escala: aviso ao usuário', escala.systemMessage, 'alicerce: papel correcao -> opus/xhigh (reescrito de high) (escala)');
+const [TS_AUDIT1, TS_AUDIT2] = [horasAtras(1.5), horasAtras(1.2)];
+fs.mkdirSync(path.join(projetoAgent, '.audit'));
+fs.writeFileSync(path.join(projetoAgent, '.audit', 'frente.tsv'), `ts\tphase\tdecision\twhy\tevidence\tresult\n${TS_AUDIT1}\tgate-audit\td\tw\te\tfalhou\n${TS_AUDIT2}\tgate-audit\td\tw\te\tfalhou\n`);
+espera('agent escala com as falhas num log de .audit', efetivo(A({ prompt: `Papel: correcao\nEscala: ${TS_AUDIT1} ${TS_AUDIT2}`, model: 'opus' })), 'define xhigh');
+const subpasta = path.join(projetoAgent, 'src', 'mod');
+fs.mkdirSync(subpasta, { recursive: true });
+espera('agent em subpasta lê o log da raiz', efetivo({ ...A({ prompt: `Papel: correcao\nEscala: ${TS_A} ${TS_B}`, model: 'opus' }), cwd: subpasta }), 'define xhigh');
 espera('agent escala com result diferente de falhou', efetivo(A({ prompt: `Papel: correcao\nEscala: ${TS_A} ${TS_OK}`, model: 'opus' })), 'deny');
 espera('agent escala com phases diferentes', efetivo(A({ prompt: `Papel: correcao\nEscala: ${TS_A} ${TS_OUTRO_GATE}`, model: 'opus' })), 'deny');
 espera('agent escala com ts fora do log', efetivo(A({ prompt: `Papel: correcao\nEscala: ${TS_A} e 2026-01-01T00:00:00Z`, model: 'opus' })), 'deny');
