@@ -157,6 +157,29 @@ espera('agent opus low', guard(A({ prompt: KICK, model: 'opus', effort: 'low' })
 espera('agent sem tipo', guard({ tool_name: 'Agent', tool_input: { prompt: KICK, model: 'opus', effort: 'high' } }), 'livre');
 espera('agent fork', guard(A({ subagent_type: 'fork', prompt: 'continue' })), 'livre');
 espera('agent linhas em branco antes', guard(A({ prompt: '\n\n' + KICK, model: 'opus', effort: 'high' })), 'livre');
+// decidePapel: a função pura atrás do guard. O effort sai do papel; o pedido é ignorado.
+const { decidePapel } = require(path.join(HOOKS, 'papeis.js'));
+const TS1 = '2026-12-01T10:00:00Z';
+const TS2 = '2026-12-01T11:30:00Z';
+const LOG_TS = ['ts', TS1, TS2, '2026-12-01T12:00:00Z'];
+const papel = (prompt, effort, ts = LOG_TS) => decidePapel(prompt, effort, ts);
+const define = (r) => (r.tipo === 'define' ? JSON.stringify(r) : `nega: ${r.motivo}`);
+espera('papel: mecanica com xhigh pedido', define(papel('Papel: mecanica\nObjetivo: x', 'xhigh')), JSON.stringify({ tipo: 'define', papel: 'mecanica', effort: 'high', escalou: false, reescreveu: true }));
+espera('papel: desenho sem effort', define(papel('Papel: desenho\nObjetivo: x', undefined)), JSON.stringify({ tipo: 'define', papel: 'desenho', effort: 'xhigh', escalou: false, reescreveu: true }));
+espera('papel: effort pedido igual ao da tabela', define(papel('Papel: revisao', 'HIGH')), JSON.stringify({ tipo: 'define', papel: 'revisao', effort: 'high', escalou: false, reescreveu: false }));
+espera('papel: maiúsculas, espaços e acento', define(papel('\n\n  PAPEL :  Mecânica  \nx', 'high')), JSON.stringify({ tipo: 'define', papel: 'mecanica', effort: 'high', escalou: false, reescreveu: false }));
+espera('papel: escala válida em correcao', define(papel(`Papel: correcao\nObjetivo: x\nEscala: falhou o gate em ${TS1} e em ${TS2}`, 'high')), JSON.stringify({ tipo: 'define', papel: 'correcao', effort: 'xhigh', escalou: true, reescreveu: true }));
+const negaCom = (r, trecho) => (r.tipo === 'nega' && r.motivo.includes(trecho) ? 'nega' : define(r));
+espera('papel: sem a linha Papel: nega com a tabela', negaCom(papel('Objetivo: x', 'high'), 'desenho (xhigh)'), 'nega');
+espera('papel: Papel: fora da primeira linha nega', negaCom(papel('Objetivo: x\nPapel: mecanica', 'high'), 'falta a linha Papel:'), 'nega');
+espera('papel: desconhecido nega com a tabela', negaCom(papel('Papel: faxina', 'high'), 'o papel faxina não existe'), 'nega');
+espera('papel: vazio nega', negaCom(papel('Papel:', 'high'), 'correcao (high, aceita Escala:)'), 'nega');
+espera('papel: herdado do Object nega', negaCom(papel('Papel: constructor', 'high'), 'não existe'), 'nega');
+espera('papel: escala em localizacao nega', negaCom(papel(`Papel: localizacao\nEscala: ${TS1} ${TS2}`, 'high'), 'não aceita Escala:'), 'nega');
+espera('papel: escala com ts fora do log nega', negaCom(papel('Papel: correcao\nEscala: 2020-01-01T00:00:00Z e 2020-01-02T00:00:00Z', 'high'), 'Achados no log: nenhum'), 'nega');
+espera('papel: escala com o mesmo ts duas vezes nega', negaCom(papel(`Papel: correcao\nEscala: ${TS1} e de novo ${TS1}`, 'high'), `Achados no log: ${TS1}.`), 'nega');
+espera('papel: escala sem ts nega', negaCom(papel('Papel: correcao\nEscala: falhou duas vezes', 'high'), 'Citados: nenhum'), 'nega');
+espera('papel: escala com log vazio nega', negaCom(papel(`Papel: correcao\nEscala: ${TS1} ${TS2}`, 'high', []), 'Achados no log: nenhum'), 'nega');
 espera('stdin inválido', guard('não é json'), 'livre');
 espera('Read ignorado', guard({ tool_name: 'Read', tool_input: { file_path: 'decisions.tsv' } }), 'livre');
 
