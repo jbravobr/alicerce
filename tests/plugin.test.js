@@ -120,7 +120,7 @@ esperado = esperado.replace(
 esperado = esperado.replace(
 	/\*\*Ajuste o modelo ao trabalho\.\*\*[^\n]*/,
 	() =>
-		'**Escala.** Só `correcao` escala, e só depois de duas rodadas que falharam no mesmo gate. Uma rodada de correção que falhou no gate grava uma linha no log com `result` igual a `falhou` e o gate na `phase`. Para escalar, ponha no prompt a linha `Escala: <motivo>`, com o `ts` das duas linhas que registram as falhas. O hook sobe o `effort` um passo, para `xhigh`. Um hook nega a chamada `Agent` sem `Papel:` conhecido na primeira linha, sem `model` ou com modelo fora de `opus`, `fable` e `sonnet`. Ele também nega a `Escala:` em outro papel ou sem duas linhas `falhou` na mesma `phase`.',
+		'**Escala.** Só `correcao` escala, e só depois de duas rodadas que falharam no mesmo gate. Uma rodada de correção que falhou no gate grava uma linha no log com `result` igual a `falhou` e o gate na `phase`. Para escalar, ponha a linha `Escala: <motivo>` logo depois de `Papel:`, como a segunda linha não vazia do prompt, com o `ts` das duas linhas que registram as falhas. O hook ignora `Escala:` em qualquer outra linha. O hook sobe o `effort` um passo, para `xhigh`. Um hook nega a chamada `Agent` sem `Papel:` conhecido na primeira linha, sem `model` ou com modelo fora de `opus`, `fable` e `sonnet`. Ele também nega a `Escala:` em outro papel ou sem duas linhas `falhou` na mesma `phase`.',
 );
 const porSecao = (t) => Object.fromEntries(t.split(/\n(?=#{1,2} )/).filter((s) => s.startsWith('## ')).map((s) => [s.split('\n')[0], s.trim()]));
 const atual = porSecao(semCr(fs.readFileSync(path.join(RAIZ, 'regras', 'sessao-1.md'), 'utf8') + '\n' + fs.readFileSync(path.join(RAIZ, 'regras', 'sessao-2.md'), 'utf8')));

@@ -16,8 +16,10 @@ const TABELA = Object.entries(PAPEIS)
 	.join(', ');
 const COM_ESCALA = Object.keys(PAPEIS).filter((nome) => PAPEIS[nome].escala);
 
+const DECORACAO = /[`*]/g;
+const PONTUACAO_FINAL = /[\s.,;:!?]+$/;
 const PAPEL = /^\s*papel\s*:\s*(.*?)\s*$/i;
-const ESCALA = /^\s*escala\s*:(.*)$/im;
+const ESCALA = /^\s*escala\s*:(.*)$/i;
 const TS = /\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?Z/g;
 
 const semAcento = (texto) => texto.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase();
@@ -43,16 +45,20 @@ function escalaValida(texto, linhasDoLog) {
 }
 
 function decidePapel(prompt, effortPedido, linhasDoLog) {
-	const primeira = prompt.split(/\r?\n/).find((linha) => linha.trim()) || '';
+	const [primeira = '', segunda = ''] = prompt
+		.split(/\r?\n/)
+		.filter((linha) => linha.trim())
+		.map((linha) => linha.replace(DECORACAO, ''));
 	const lido = PAPEL.exec(primeira);
-	const papel = lido ? semAcento(lido[1]) : '';
+	const valor = lido ? lido[1].replace(PONTUACAO_FINAL, '') : '';
+	const papel = semAcento(valor);
 	if (!Object.hasOwn(PAPEIS, papel)) {
-		const achado = !lido ? 'falta a linha Papel: na primeira linha não vazia do prompt' : lido[1] ? `o papel ${lido[1]} não existe` : 'a linha Papel: está vazia';
+		const achado = !lido ? 'falta a linha Papel: na primeira linha não vazia do prompt' : valor ? `o papel ${valor} não existe` : 'a linha Papel: está vazia';
 		return nega(`${achado}. A primeira linha do prompt é Papel: <papel>, e o hook define o effort pelo papel. Papéis: ${TABELA}.`);
 	}
 	const regra = PAPEIS[papel];
 
-	const escala = ESCALA.exec(prompt);
+	const escala = ESCALA.exec(segunda);
 	if (escala && !regra.escala) {
 		return nega(`o papel ${papel} não aceita Escala:. Só ${COM_ESCALA.join(', ')} escala.`);
 	}

@@ -174,7 +174,7 @@ espera('agent effort ausente é preenchido', preenchido.hookSpecificOutput?.upda
 espera('agent preenchido: aviso ao usuário', preenchido.systemMessage, 'alicerce: papel desenho -> fable/xhigh (reescrito de ausente)');
 espera('agent effort igual: aviso sem reescrita', guardSaida(A({ prompt: `Papel: revisao\n${KICK}`, model: 'opus', effort: 'high' })).systemMessage, 'alicerce: papel revisao -> opus/high');
 espera('agent effort max vira o do papel', efetivo(A({ prompt: `Papel: verificacao\n${KICK}`, model: 'opus', effort: 'max' })), 'define high');
-const escala = guardSaida(A({ prompt: `Papel: correcao\n${KICK}\nEscala: o gate falhou em ${TS_A} e em ${TS_B}`, model: 'opus', effort: 'high' }));
+const escala = guardSaida(A({ prompt: `Papel: correcao\nEscala: o gate falhou em ${TS_A} e em ${TS_B}\n${KICK}`, model: 'opus', effort: 'high' }));
 espera('agent escala válida em correcao', escala.hookSpecificOutput?.updatedInput?.effort, 'xhigh');
 espera('agent escala: aviso ao usuário', escala.systemMessage, 'alicerce: papel correcao -> opus/xhigh (reescrito de high) (escala)');
 espera('agent escala com result diferente de falhou', efetivo(A({ prompt: `Papel: correcao\nEscala: ${TS_A} ${TS_OK}`, model: 'opus' })), 'deny');
@@ -209,7 +209,7 @@ espera('papel: mecanica com xhigh pedido', define(papel('Papel: mecanica\nObjeti
 espera('papel: desenho sem effort', define(papel('Papel: desenho\nObjetivo: x', undefined)), JSON.stringify({ tipo: 'define', papel: 'desenho', effort: 'xhigh', escalou: false, reescreveu: true }));
 espera('papel: effort pedido igual ao da tabela', define(papel('Papel: revisao', 'HIGH')), JSON.stringify({ tipo: 'define', papel: 'revisao', effort: 'high', escalou: false, reescreveu: false }));
 espera('papel: maiúsculas, espaços e acento', define(papel('\n\n  PAPEL :  Mecânica  \nx', 'high')), JSON.stringify({ tipo: 'define', papel: 'mecanica', effort: 'high', escalou: false, reescreveu: false }));
-espera('papel: escala válida em correcao', define(papel(`Papel: correcao\nObjetivo: x\nEscala: falhou o gate em ${TS1} e em ${TS2}`, 'high')), JSON.stringify({ tipo: 'define', papel: 'correcao', effort: 'xhigh', escalou: true, reescreveu: true }));
+espera('papel: escala válida em correcao', define(papel(`Papel: correcao\nEscala: falhou o gate em ${TS1} e em ${TS2}\nObjetivo: x`, 'high')), JSON.stringify({ tipo: 'define', papel: 'correcao', effort: 'xhigh', escalou: true, reescreveu: true }));
 const negaCom = (r, trecho) => (r.tipo === 'nega' && r.motivo.includes(trecho) ? 'nega' : define(r));
 espera('papel: sem a linha Papel: nega com a tabela', negaCom(papel('Objetivo: x', 'high'), 'desenho (xhigh)'), 'nega');
 espera('papel: Papel: fora da primeira linha nega', negaCom(papel('Objetivo: x\nPapel: mecanica', 'high'), 'falta a linha Papel:'), 'nega');
@@ -222,7 +222,19 @@ espera('papel: escala com phases diferentes nega', negaCom(papel(`Papel: correca
 espera('papel: escala com ts fora do log nega', negaCom(papel('Papel: correcao\nEscala: 2020-01-01T00:00:00Z e 2020-01-02T00:00:00Z', 'high'), '2020-01-02T00:00:00Z fora do log'), 'nega');
 espera('papel: escala com o mesmo ts duas vezes nega', negaCom(papel(`Papel: correcao\nEscala: ${TS1} e de novo ${TS1}`, 'high'), `Citados: ${TS1} falhou na phase gate-x.`), 'nega');
 espera('papel: escala sem ts nega', negaCom(papel('Papel: correcao\nEscala: falhou duas vezes', 'high'), 'Citados: nenhum'), 'nega');
-espera('papel: escala com log vazio nega', negaCom(papel(`Papel: correcao\nEscala: ${TS1} ${TS2}`, 'high', []), `${TS1} fora do log`), 'nega');
+const ESCALOU = JSON.stringify({ tipo: 'define', papel: 'correcao', effort: 'xhigh', escalou: true, reescreveu: true });
+const SEM_ESCALA = JSON.stringify({ tipo: 'define', papel: 'correcao', effort: 'high', escalou: false, reescreveu: false });
+espera('papel: valor entre crases', define(papel('Papel: `revisao`', 'high')), JSON.stringify({ tipo: 'define', papel: 'revisao', effort: 'high', escalou: false, reescreveu: false }));
+espera('papel: palavra Papel em negrito', define(papel('**Papel:** revisao', 'high')), JSON.stringify({ tipo: 'define', papel: 'revisao', effort: 'high', escalou: false, reescreveu: false }));
+espera('papel: ponto final no valor', define(papel('Papel: revisao.', 'high')), JSON.stringify({ tipo: 'define', papel: 'revisao', effort: 'high', escalou: false, reescreveu: false }));
+espera('papel: Escala: decorada na segunda linha vale', define(papel(`**Papel:** correcao\n**Escala:** \`${TS1}\` e \`${TS2}\`.`, 'xhigh')), JSON.stringify({ tipo: 'define', papel: 'correcao', effort: 'xhigh', escalou: true, reescreveu: false }));
+espera('papel: ESCALA: em maiúsculas vale', define(papel(`Papel: correcao\nESCALA: ${TS1} ${TS2}`, 'high')), ESCALOU);
+espera('papel: Escala: depois da segunda linha é ignorada', define(papel(`Papel: correcao\nObjetivo: x\nEscala: ${TS1} ${TS2}`, 'high')), SEM_ESCALA);
+espera('papel: Escala: no meio da segunda linha é ignorada', define(papel(`Papel: correcao\nObjetivo: ver a Escala: ${TS1} ${TS2}`, 'high')), SEM_ESCALA);
+espera('papel: revisão que cita o formato Escala: não nega', define(papel('Papel: revisao\nObjetivo: revisar o hook.\nO prompt traz Escala: <motivo>.\nEscala: 2026-01-01T00:00:00Z', 'high')), JSON.stringify({ tipo: 'define', papel: 'revisao', effort: 'high', escalou: false, reescreveu: false }));
+espera('papel: YAML com escala: 2 não nega', define(papel('Papel: mecanica\nObjetivo: editar o YAML.\n```yaml\nescala: 2\n```', 'high')), JSON.stringify({ tipo: 'define', papel: 'mecanica', effort: 'high', escalou: false, reescreveu: false }));
+espera('papel: ts fora da linha Escala: é ignorado', negaCom(papel(`Papel: correcao\nEscala: ${TS1}\nObjetivo: ver também ${TS2}`, 'high'), `Citados: ${TS1} falhou na phase gate-x.`), 'nega');
+espera('papel: escala com log vazio nega',negaCom(papel(`Papel: correcao\nEscala: ${TS1} ${TS2}`, 'high', []), `${TS1} fora do log`), 'nega');
 espera('stdin inválido', guard('não é json'), 'livre');
 espera('Read ignorado', guard({ tool_name: 'Read', tool_input: { file_path: 'decisions.tsv' } }), 'livre');
 
