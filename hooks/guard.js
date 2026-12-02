@@ -3,9 +3,6 @@
 //    comando de shell que cita o log e não é uma leitura conhecida nem a
 //    chamada literal do script do log. Na dúvida, nega.
 // 2. Pede confirmação antes de um force-push.
-// 3. Uma chamada Agent leva model da política e o papel na primeira linha do
-//    prompt. O effort sai do papel (papeis.js) e substitui o pedido. O
-//    worker.md chega ao subagente pelo hook SubagentStart.
 // Falha de leitura da entrada libera a chamada: a trava nunca derruba a sessão.
 
 const fs = require('fs');
@@ -68,8 +65,6 @@ function escreveNoLog(comando, dialeto) {
 	});
 }
 
-// As linhas de todos os logs de decisões do projeto, como { ts, phase, result }.
-// Log ausente ou ilegível não tem linhas.
 function linhasDosLogs(cwd) {
 	const linhas = [];
 	for (const log of logsDe(raizDoProjeto(cwd))) {
@@ -78,9 +73,7 @@ function linhasDosLogs(cwd) {
 				const celulas = linha.split('\t');
 				linhas.push({ ts: celulas[0].trim(), phase: celulas[1] || '', result: celulas[5] || '' });
 			}
-		} catch {
-			// A escala que cita este log é negada.
-		}
+		} catch {}
 	}
 	return linhas;
 }
@@ -89,7 +82,6 @@ function checaAgente(entrada, cwd) {
 	if (entrada.subagent_type === 'fork') return;
 	const papel = decidePapel(String(entrada.prompt || ''), entrada.effort, linhasDosLogs(cwd));
 	const erros = [];
-	// A política de subagentes (regras/sessao-2.md): opus, fable ou sonnet.
 	if (!entrada.model) erros.push('falta model');
 	else if (!MODELOS.has(String(entrada.model).toLowerCase())) erros.push(`model da política (${[...MODELOS].join(', ')}), não ${entrada.model}`);
 	if (papel.tipo === 'nega') erros.push(papel.motivo);

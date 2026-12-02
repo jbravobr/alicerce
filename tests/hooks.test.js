@@ -138,9 +138,6 @@ for (const [palavras, esperado] of [
 	espera(`subcomandoGit(${palavras.join(' ')})`, JSON.stringify(r && { ...r, ...(r.pasta ? { pasta: r.pasta.replace(/\\/g, '/') } : {}) }), JSON.stringify(esperado));
 }
 
-// Chamada Agent: exige model da política e o papel na primeira linha do prompt.
-// O hook define o effort pelo papel e reescreve o pedido. O worker.md chega pelo
-// hook SubagentStart, então o kickoff não precisa citá-lo. Fork herda tudo.
 const projetoAgent = fs.mkdtempSync(path.join(os.tmpdir(), 'alicerce-agent-'));
 fs.mkdirSync(path.join(projetoAgent, '.git'));
 const TS_A = '2026-12-02T10:00:00Z';
@@ -154,7 +151,6 @@ function guardSaida(ev) {
 }
 const KICK = 'Objetivo: y';
 const A = (i) => ({ tool_name: 'Agent', tool_input: { description: 'd', subagent_type: 'general-purpose', ...i } });
-// define: só updatedInput, sem permissionDecision. Uma decisão junto com ele aparece no lugar.
 const efetivo = (ev) => {
 	const o = guardSaida(ev).hookSpecificOutput || {};
 	if (o.permissionDecision) return o.permissionDecision;
@@ -195,7 +191,6 @@ espera('agent sonnet', efetivo(A({ prompt: `Papel: localizacao\n${KICK}`, model:
 espera('agent sem tipo', efetivo({ tool_name: 'Agent', tool_input: { prompt: `Papel: mecanica\n${KICK}`, model: 'opus' } }), 'define high');
 espera('agent fork', efetivo(A({ subagent_type: 'fork', prompt: 'continue' })), 'livre');
 espera('agent linhas em branco antes do papel', efetivo(A({ prompt: `\n\nPapel: mecanica\n${KICK}`, model: 'opus' })), 'define high');
-// decidePapel: a função pura atrás do guard. O effort sai do papel; o pedido é ignorado.
 const { decidePapel } = require(path.join(HOOKS, 'papeis.js'));
 const TS1 = '2026-12-01T10:00:00Z';
 const TS2 = '2026-12-01T11:30:00Z';

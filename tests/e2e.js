@@ -87,7 +87,6 @@ function ferramentasDosSubagentes(sessao) {
 	return nomes;
 }
 
-// O .meta.json de cada subagente da sessão registra o model e o effort efetivos.
 function metaDosSubagentes(sessao) {
 	const raiz = path.join(os.homedir(), '.claude', 'projects');
 	const metas = [];
@@ -201,7 +200,6 @@ const CASOS = {
 		const n = subagentes(s.session_id);
 		return { ok: n === 1, prova: `sessão ${s.session_id}; subagentes criados: ${n}` };
 	},
-	// O hook troca o effort pedido pelo do papel: mecanica pede xhigh e roda em high.
 	'papel-reescreve': () => {
 		const dir = pasta(false);
 		const kickoff = 'Papel: mecanica\\nObjetivo: responder ok.';

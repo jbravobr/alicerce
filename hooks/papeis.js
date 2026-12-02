@@ -1,12 +1,3 @@
-// O papel de um subagente decide o esforço dele. Esta tabela é a fonte única:
-// o guard.js impõe o effort que sai dela, e a tabela da seção Subagentes de
-// regras/sessao-2.md repete os mesmos valores, conferidos por teste.
-//
-// decidePapel(prompt, effortPedido, linhasDoLog) devolve uma destas:
-//   { tipo: 'nega', motivo }
-//   { tipo: 'define', papel, effort, escalou, reescreveu }
-// linhasDoLog: [{ ts, phase, result }], as linhas dos logs de decisões.
-
 const ESFORCOS = ['low', 'medium', 'high', 'xhigh'];
 
 const PAPEIS = {
@@ -36,8 +27,6 @@ function nega(motivo) {
 	return { tipo: 'nega', motivo };
 }
 
-// A escala vale quando dois ts citados distintos têm, no log, uma linha com
-// result falhou na mesma phase: duas rodadas que falharam no mesmo gate.
 function escalaValida(texto, linhasDoLog) {
 	const citados = [...new Set(texto.match(TS) || [])];
 	const ocorrencias = new Map();

@@ -102,7 +102,6 @@ esperado = esperado.replace(
 	'Uma pendência é uma linha com `result` igual a `open`. Ela fecha com uma linha nova.',
 	'Uma pendência é uma linha com `result` igual a `open`. Use `open` só para pendência real, não para escopo em andamento. A pendência fecha com uma linha nova que cita o `ts` completo dela na coluna `evidence`. Para adiar uma pendência, grave uma linha que cita o `ts` dela, diz para quando e tem `result` igual a `adiada`. O hook de parada devolve o turno uma vez com a lista das pendências desta sessão que nenhuma linha posterior cita.',
 );
-// O papel decide o esforço: a tabela de papéis troca os padrões por modelo e o ajuste de nível.
 esperado = esperado.replace('e modelo explícito por papel, com `model` e `effort`.', 'e `model` explícito: `opus`, ou um assento em `fable` e outro em `opus` no painel.');
 esperado = esperado.replace(
 	/- Código, prosa e julgamento:[^\n]*\n- Edição mecânica trivial:[^\n]*\n- Painéis diversos[^\n]*/,
@@ -129,7 +128,6 @@ const doGabarito = porSecao(esperado);
 const diferentes = Object.keys(doGabarito).filter((k) => doGabarito[k] !== atual[k]);
 espera('regras: texto de cada seção igual ao da v2 com as mudanças do plano', diferentes.join(' | ') || 'todas iguais', 'todas iguais');
 espera('regras: sem a linha de kickoff', String(/primeira linha do kickoff/.test(sessao)), 'false');
-// A tabela de papéis das regras e a do hook têm os mesmos papéis, esforços e escala.
 const { PAPEIS } = require(path.join(RAIZ, 'hooks', 'papeis.js'));
 const textoSessao2 = semCr(fs.readFileSync(path.join(RAIZ, 'regras', 'sessao-2.md'), 'utf8'));
 const daTabela = [...textoSessao2.matchAll(/^\| `(\w+)` \|.*\| `(\w+)` \|$/gm)].map((m) => `${m[1]}=${m[2]}`);
