@@ -205,7 +205,7 @@ Antes de mudar um arquivo, o `install.js` guarda a versão anterior com o sufixo
 	node tests/run.js
 	```
 
-	O comando imprime a contagem de cada uma das seis suítes e sai com 1 se um caso falha. Na versão 3.3.0, a última linha é `total: 728 ok, 0 falha(s)`.
+	O comando imprime a contagem de cada uma das seis suítes e sai com 1 se um caso falha. Na versão 3.5.0, a última linha é `total: 804 ok, 0 falha(s)`.
 
 As suítes chamam os hooks e os scripts com entradas fixas. Elas não abrem sessão nem chamam modelo.
 
