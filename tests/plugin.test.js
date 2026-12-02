@@ -157,8 +157,14 @@ espera('agentes citados com prefixo alicerce:', semPrefixo.map((f) => path.relat
 // O plugin não tem CLAUDE.md: os textos apontam para as regras do alicerce.
 const citamClaudeMd = textos.filter((f) => /`CLAUDE\.md`/.test(fs.readFileSync(f, 'utf8')));
 espera('textos sem referência ao CLAUDE.md', citamClaudeMd.map((f) => path.relative(RAIZ, f)).join(', ') || 'nenhum', 'nenhum');
-espera('skills na raiz do plugin', String(['technical-writing', 'no-comments', 'show-me-your-work', 'retomar', 'travar'].every((s) => fs.existsSync(path.join(RAIZ, 'skills', s, 'SKILL.md')))), 'true');
-for (const s of ['retomar', 'travar']) espera(`${s} só roda quando o usuário chama`, String(/^disable-model-invocation: true\r?$/m.test(fs.readFileSync(path.join(RAIZ, 'skills', s, 'SKILL.md'), 'utf8').split(/^---\r?$/m)[1] || '')), 'true');
+espera('skills na raiz do plugin', String(['technical-writing', 'no-comments', 'show-me-your-work', 'retomar', 'travar', 'raio-de-impacto'].every((s) => fs.existsSync(path.join(RAIZ, 'skills', s, 'SKILL.md')))), 'true');
+const soDoUsuario = (s) => {
+	const texto = fs.existsSync(path.join(RAIZ, 'skills', s, 'SKILL.md')) ? fs.readFileSync(path.join(RAIZ, 'skills', s, 'SKILL.md'), 'utf8') : null;
+	return texto === null || /^disable-model-invocation: true\r?$/m.test(texto.split(/^---\r?$/m)[1] || '');
+};
+for (const s of ['retomar', 'travar']) espera(`${s} só roda quando o usuário chama`, String(soDoUsuario(s)), 'true');
+const mandadas = [...new Set([...['playbooks', 'regras'].flatMap((d) => fs.readdirSync(path.join(RAIZ, d)).map((f) => fs.readFileSync(path.join(RAIZ, d, f), 'utf8'))).join('\n').matchAll(/\*\*alicerce:([\w-]+)\*\*/g)].map((m) => m[1]))].sort();
+espera(`skills que playbook ou regra manda rodar estão ao alcance do modelo (${mandadas.join(', ')})`, mandadas.filter(soDoUsuario).join(', ') || 'todas', 'todas');
 espera('agentes na raiz do plugin', String(['technical-writer', 'comment-sicko'].every((a) => fs.existsSync(path.join(RAIZ, 'agents', `${a}.md`)))), 'true');
 
 console.log(falhas === 0 ? '\nTODOS OK' : `\n${falhas} FALHA(S)`);
