@@ -82,7 +82,7 @@ function estadoDaNota(caminho) {
 	const marcador = MARCADOR.exec(fs.readFileSync(caminho, 'utf8'));
 	if (!marcador) return { tipo: 'sem-marcador' };
 	const fase = marcador[1].replace(/^[*`\s]+|[*`\s.]+$/g, '');
-	return ['concluído', 'concluido'].includes(normalizaFase(fase)) ? { tipo: 'concluida' } : { tipo: 'ativa', fase };
+	return ['concluído', 'concluido'].includes(normalizaFase(fase)) ? { tipo: 'concluida', gravadaEm: fs.statSync(caminho).mtimeMs } : { tipo: 'ativa', fase };
 }
 
 function nomeDaFase({ ts, fase }) {
@@ -92,13 +92,13 @@ function nomeDaFase({ ts, fase }) {
 
 const PEDIDO_DA_NOTA = {
 	ausente: (maisNova, fasesDistintas) => fasesDistintas >= 2 && 'Esta sessão trabalhou em mais de uma fase e ainda não tem nota de retomada. Crie a nota antes de parar.',
-	concluida: (maisNova, fasesDistintas) => fasesDistintas >= 2 && 'A nota de retomada marca o trabalho como concluído, e esta sessão trabalhou em mais de uma fase. Reescreva a nota para o trabalho atual antes de parar.',
+	concluida: (maisNova, fasesDistintas, estado, ultimaDecisao) => fasesDistintas >= 2 && estado.gravadaEm < ultimaDecisao && 'A nota de retomada marca o trabalho como concluído, mas esta sessão gravou no log depois da nota, em mais de uma fase. Se o trabalho terminou, grave a nota de novo depois da última linha do log. Senão, reescreva a nota para o trabalho atual antes de parar.',
 	ativa: (maisNova, fasesDistintas, estado) => normalizaFase(estado.fase) !== normalizaFase(maisNova.fase) && 'A linha `Fase atual:` da nota de retomada não traz a fase da linha mais nova desta sessão no log de decisões. Atualize a nota antes de parar.',
 	'sem-marcador': () => 'A nota de retomada não tem a linha `Fase atual: <fase>`. Acrescente essa linha antes de parar.',
 };
 
-function cobrancaDaNota(maisNova, fasesDistintas, estado) {
-	const pedido = PEDIDO_DA_NOTA[estado.tipo](maisNova, fasesDistintas, estado);
+function cobrancaDaNota(maisNova, fasesDistintas, estado, ultimaDecisao) {
+	const pedido = PEDIDO_DA_NOTA[estado.tipo](maisNova, fasesDistintas, estado, ultimaDecisao);
 	return pedido ? `${pedido} A fase atual é ${nomeDaFase(maisNova)}.` : null;
 }
 
@@ -186,7 +186,8 @@ try {
 			const maisNova = proprias.reduce((a, b) => (instante(b) >= instante(a) ? b : a));
 			const fasesDistintas = new Set(proprias.map((l) => normalizaFase(l.fase))).size;
 			const caminho = path.join(raiz, '.audit', `${slugDaNota(raiz, sessao)}-resume.md`);
-			const pedido = cobrancaDaNota(maisNova, fasesDistintas, estadoDaNota(caminho));
+			const ultimaDecisao = proprias.some((l) => instante(l) === -Infinity) ? Infinity : instante(maisNova);
+			const pedido = cobrancaDaNota(maisNova, fasesDistintas, estadoDaNota(caminho), ultimaDecisao);
 			if (pedido) motivos.push(`${pedido} A nota fica em \`${caminho}\`. Siga o passo 4 do playbook ${PLAYBOOK_DA_NOTA}: a nota precisa da linha \`Fase atual: <fase>\`, com a fase escrita como na coluna phase do log, e essa linha vira \`Fase atual: concluído\` quando o trabalho termina. Depois de um /clear, o usuário retoma o trabalho com /alicerce:retomar.`);
 		}
 	} catch (erro) {
