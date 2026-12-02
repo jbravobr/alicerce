@@ -16,8 +16,8 @@ Leia estas fontes:
 
 - O `decisions.tsv` e os `.audit/*.tsv` da raiz. Procure as linhas com `result` igual a `falhou`, que trazem o gate na `phase`. Procure os achados com `result` igual a `aceito` que voltam em revisões diferentes. Procure as reversões: o `result` igual a `revertido` e a linha que substitui outra. Leia os logs com `cat`, `grep`, `tail` ou `Get-Content`. Um hook nega outro programa que cita o log, como `awk`.
 - Os commits recentes: os `fix`, os `revert` e o commit que corrige outro da mesma branch. Use `git log` e `git show`.
-- As correções do operador: as mensagens em que ele desfaz ou refaz o trabalho de um agente. Elas estão nos transcripts deste workspace, na pasta do transcript que o hook de início de sessão informa. Leia só essa pasta. Não varra `~/.claude/projects/*/`, que guarda conversas privadas de outros projetos. Para muitos transcripts, dispare um `Agent` com `Papel: localizacao` na primeira linha do prompt, e peça cada correção com o caminho do transcript e a mensagem.
-- Os comentários de revisão dos PRs, lidos com `gh`, os comentários do código que explicam uma gambiarra e a tabela de regras em `.claude/rules/travas.md`.
+- As correções do operador: as mensagens em que ele desfaz ou refaz o trabalho de um agente. Elas estão nos transcripts deste workspace, na pasta do transcript que o hook de início de sessão informa. Leia só essa pasta. Não varra `~/.claude/projects/*/`, que guarda conversas privadas de outros projetos. Para muitos transcripts, dispare um `Agent` `general-purpose` com `model` igual a `opus` e `Papel: localizacao` na primeira linha do prompt, e peça cada correção com o caminho do transcript e a mensagem.
+- Os comentários de revisão dos PRs, lidos com `gh`, os comentários do código que explicam uma gambiarra, os arquivos de instrução do projeto, os outros `.claude/rules/*.md` e a tabela de regras em `.claude/rules/travas.md`.
 
 Agrupe os erros em classes. Uma classe conta a partir da segunda ocorrência.
 
@@ -38,7 +38,7 @@ Corrija agora as classes mais frequentes, com um commit por classe.
 Prove cada trava contra um erro real do passado:
 
 1. Pegue o caso real da classe: o diff do commit que errou, a chamada que o operador corrigiu ou o comando da linha `falhou`.
-2. Reproduza o caso contra a trava nova, numa worktree descartável criada com `git worktree add`, ou pela entrada do hook.
+2. Reproduza o caso contra a trava nova, numa worktree descartável, ou pela entrada do hook. Crie a worktree no commit que errou com `git worktree add <pasta> <sha>` e traga a trava do head com `git -C <pasta> checkout <head> -- <arquivos da trava>`. Para o hook, grave a entrada num arquivo fora do repositório, na pasta temporária, com `Write`. Um arquivo gravado no repositório conta como mudança, e o portão pede a revisão de novo. Rode `node <hook> < caso.json` no Bash ou `Get-Content caso.json | node <hook>` no PowerShell.
 3. Confira que a trava falha no caso real, com a mensagem que nomeia a correção, e passa no head.
 4. Guarde o comando e a saída das duas execuções.
 
@@ -50,7 +50,7 @@ Grave no log uma linha por trava. A coluna `evidence` traz o SHA do commit e o c
 
 ## Mantenha a tabela
 
-A tabela de regras fica em `.claude/rules/travas.md`, na raiz do repositório. O Claude Code carrega todo `.claude/rules/*.md` do projeto no início de cada sessão. Assim, a regra que só o texto impõe chega a todo agente, e a tabela não ocupa o teto de 10.000 caracteres das regras do alicerce. A tabela não vai no `decisions.tsv`. O log só cresce e guarda a história de cada trava. A tabela guarda o estado atual e perde a regra cujo erro não pode mais acontecer.
+A tabela de regras fica em `.claude/rules/travas.md`, na raiz do repositório. O Claude Code carrega todo `.claude/rules/*.md` do projeto no início de cada sessão. Assim, a regra que só o texto impõe chega à sessão principal e aos subagentes `general-purpose`. Os subagentes `Explore` e `Plan` não recebem a memória do projeto. A tabela também não ocupa o teto de 10.000 caracteres das regras do alicerce. O Claude Code trata `.claude/rules/` como pasta sensível. Nos modos padrão e `acceptEdits`, cada edição da tabela pede aprovação, e uma regra de permissão não a libera. No modo `dontAsk`, a edição é negada. A tabela não vai no `decisions.tsv`. O log só cresce e guarda a história de cada trava. A tabela guarda o estado atual e perde a regra cujo erro não pode mais acontecer.
 
 Cada linha liga uma regra ao que a impõe. A coluna da direita nomeia o arquivo e o caso, ou diz `só texto`:
 
