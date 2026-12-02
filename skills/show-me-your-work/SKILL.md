@@ -23,7 +23,7 @@ Corrija o log, não a história. A auditoria nunca edita nem remove uma linha, n
 
 Antes de devolver, dispare um subagente em um modelo diferente do que fez o trabalho. Autorrevisão não substitui. Sessão em `opus` usa `sonnet`. Qualquer outra usa `opus`. O original pede o modelo de outro fornecedor. O Claude Code só oferece modelos Claude, então a garantia aqui é mais fraca, e a resposta diz isso.
 
-O subagente lê a trilha de auditoria e o transcript da execução, depois sinaliza aquilo em que o usuário deve prestar atenção. Não é refazer o trabalho. É uma varredura do que está abaixo do ideal ou é arriscado. Escolha o nível de raciocínio conforme a seção Subagentes das regras do alicerce.
+O subagente lê a trilha de auditoria e o transcript da execução, depois sinaliza aquilo em que o usuário deve prestar atenção. Não é refazer o trabalho. É uma varredura do que está abaixo do ideal ou é arriscado. A primeira linha do prompt é `Papel: revisao`.
 
 - Decisões registradas com evidência fraca ou ausente.
 - Passos de verificação pulados ou alegados sem prova no transcript.
