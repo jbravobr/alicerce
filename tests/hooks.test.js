@@ -183,6 +183,12 @@ const [TS_AUDIT1, TS_AUDIT2] = [horasAtras(1.5), horasAtras(1.2)];
 fs.mkdirSync(path.join(projetoAgent, '.audit'));
 fs.writeFileSync(path.join(projetoAgent, '.audit', 'frente.tsv'), `ts\tphase\tdecision\twhy\tevidence\tresult\n${TS_AUDIT1}\tgate-audit\td\tw\te\tfalhou\n${TS_AUDIT2}\tgate-audit\td\tw\te\tfalhou\n`);
 espera('agent escala com as falhas num log de .audit', efetivo(A({ prompt: `Papel: correcao\nEscala: ${TS_AUDIT1} ${TS_AUDIT2}`, model: 'opus' })), 'define xhigh');
+// Um preload faz a leitura do log de .audit falhar, como um arquivo sem permissão.
+const falhaLeitura = path.join(projetoAgent, 'falha-leitura.js');
+fs.writeFileSync(falhaLeitura, "const fs = require('fs'); const ler = fs.readFileSync; fs.readFileSync = function (f, ...r) { if (String(f).endsWith('frente.tsv')) throw Object.assign(new Error('negado'), { code: 'EACCES' }); return ler.call(this, f, ...r); };");
+const comLogIlegivel = spawnSync('node', ['-r', falhaLeitura, path.join(HOOKS, 'guard.js')], { input: JSON.stringify({ cwd: projetoAgent, ...A({ prompt: `Papel: correcao\nEscala: ${TS_AUDIT1} ${TS_AUDIT2}`, model: 'opus' }) }), encoding: 'utf8' });
+const motivoIlegivel = JSON.parse(comLogIlegivel.stdout || '{}').hookSpecificOutput?.permissionDecisionReason || '';
+espera('agent com log ilegível: motivo nomeia o log', String(motivoIlegivel.includes(`fora dos logs legíveis`) && motivoIlegivel.includes(`${path.join('.audit', 'frente.tsv')} (EACCES)`)), 'true');
 const subpasta = path.join(projetoAgent, 'src', 'mod');
 fs.mkdirSync(subpasta, { recursive: true });
 espera('agent em subpasta lê o log da raiz', efetivo({ ...A({ prompt: `Papel: correcao\nEscala: ${TS_A} ${TS_B}`, model: 'opus' }), cwd: subpasta }), 'define xhigh');
