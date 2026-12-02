@@ -138,25 +138,56 @@ for (const [palavras, esperado] of [
 	espera(`subcomandoGit(${palavras.join(' ')})`, JSON.stringify(r && { ...r, ...(r.pasta ? { pasta: r.pasta.replace(/\\/g, '/') } : {}) }), JSON.stringify(esperado));
 }
 
-// Chamada Agent: exige model e effort da política. O worker.md chega pelo hook
-// SubagentStart, então o kickoff não precisa citá-lo. Fork herda tudo.
+// Chamada Agent: exige model da política e o papel na primeira linha do prompt.
+// O hook define o effort pelo papel e reescreve o pedido. O worker.md chega pelo
+// hook SubagentStart, então o kickoff não precisa citá-lo. Fork herda tudo.
+const projetoAgent = fs.mkdtempSync(path.join(os.tmpdir(), 'alicerce-agent-'));
+fs.mkdirSync(path.join(projetoAgent, '.git'));
+const TS_A = '2026-12-02T10:00:00Z';
+const TS_B = '2026-12-02T10:40:00Z';
+fs.writeFileSync(path.join(projetoAgent, 'decisions.tsv'), `ts\tphase\tdecision\twhy\tevidence\tresult\n${TS_A}\tcorrecao\td\tw\te\tfalhou\n${TS_B}\tcorrecao\td\tw\te\tfalhou\n`);
+function guardSaida(ev) {
+	const r = spawnSync('node', [path.join(HOOKS, 'guard.js')], { input: JSON.stringify({ cwd: projetoAgent, ...ev }), encoding: 'utf8' });
+	return r.stdout ? JSON.parse(r.stdout) : {};
+}
 const KICK = 'Objetivo: y';
 const A = (i) => ({ tool_name: 'Agent', tool_input: { description: 'd', subagent_type: 'general-purpose', ...i } });
-espera('agent completo', guard(A({ prompt: KICK, model: 'opus', effort: 'xhigh' })), 'livre');
-espera('agent sem a linha do worker.md passa', guard(A({ prompt: 'Objetivo: y', model: 'opus', effort: 'xhigh' })), 'livre');
-espera('agent com nome de plugin', guard(A({ subagent_type: 'alicerce:technical-writer', prompt: KICK, model: 'opus', effort: 'xhigh' })), 'livre');
-espera('agent sem model', guard(A({ prompt: KICK, effort: 'xhigh' })), 'deny');
-espera('agent sem effort', guard(A({ prompt: KICK, model: 'opus' })), 'deny');
-// Valores da política de subagentes do CLAUDE.md.
-espera('agent model haiku', guard(A({ prompt: KICK, model: 'haiku', effort: 'low' })), 'deny');
-espera('agent effort max', guard(A({ prompt: KICK, model: 'opus', effort: 'max' })), 'deny');
-espera('agent model inventado', guard(A({ prompt: KICK, model: 'gpt', effort: 'high' })), 'deny');
-espera('agent sonnet high', guard(A({ prompt: KICK, model: 'sonnet', effort: 'high' })), 'livre');
-espera('agent fable high', guard(A({ prompt: KICK, model: 'fable', effort: 'high' })), 'livre');
-espera('agent opus low', guard(A({ prompt: KICK, model: 'opus', effort: 'low' })), 'livre');
-espera('agent sem tipo', guard({ tool_name: 'Agent', tool_input: { prompt: KICK, model: 'opus', effort: 'high' } }), 'livre');
-espera('agent fork', guard(A({ subagent_type: 'fork', prompt: 'continue' })), 'livre');
-espera('agent linhas em branco antes', guard(A({ prompt: '\n\n' + KICK, model: 'opus', effort: 'high' })), 'livre');
+const efetivo = (ev) => {
+	const o = guardSaida(ev).hookSpecificOutput || {};
+	return o.permissionDecision === 'allow' ? `allow ${o.updatedInput?.effort}` : o.permissionDecision || 'livre';
+};
+const motivo = (ev) => guardSaida(ev).hookSpecificOutput?.permissionDecisionReason || '';
+espera('agent sem papel', efetivo(A({ prompt: KICK, model: 'opus', effort: 'xhigh' })), 'deny');
+espera('agent sem papel: motivo traz a tabela', String(motivo(A({ prompt: KICK, model: 'opus' })).includes('correcao (high, aceita Escala:)')), 'true');
+espera('agent sem papel: motivo começa como antes', String(motivo(A({ prompt: KICK, model: 'opus' })).startsWith('Chamada Agent fora da regra')), 'true');
+espera('agent papel inválido', efetivo(A({ prompt: `Papel: faxina\n${KICK}`, model: 'opus', effort: 'high' })), 'deny');
+for (const [p, e] of Object.entries({ desenho: 'xhigh', diagnostico: 'xhigh', prosa: 'xhigh', correcao: 'high', localizacao: 'high', mecanica: 'high', verificacao: 'high', revisao: 'high' })) {
+	espera(`agent papel ${p} define ${e}`, efetivo(A({ prompt: `Papel: ${p}\n${KICK}`, model: 'opus' })), `allow ${e}`);
+}
+const reescrito = guardSaida(A({ prompt: `Papel: mecanica\n${KICK}`, model: 'opus', effort: 'xhigh' }));
+espera('agent effort pedido é reescrito', reescrito.hookSpecificOutput?.updatedInput?.effort, 'high');
+espera('agent reescrito: aviso ao usuário', reescrito.systemMessage, 'alicerce: papel mecanica -> opus/high (reescrito de xhigh)');
+espera('agent reescrito: resto da entrada intacto', JSON.stringify({ ...reescrito.hookSpecificOutput?.updatedInput, effort: 'xhigh' }), JSON.stringify(A({ prompt: `Papel: mecanica\n${KICK}`, model: 'opus', effort: 'xhigh' }).tool_input));
+const preenchido = guardSaida(A({ prompt: `Papel: desenho\n${KICK}`, model: 'fable' }));
+espera('agent effort ausente é preenchido', preenchido.hookSpecificOutput?.updatedInput?.effort, 'xhigh');
+espera('agent preenchido: aviso ao usuário', preenchido.systemMessage, 'alicerce: papel desenho -> fable/xhigh (reescrito de ausente)');
+espera('agent effort igual: aviso sem reescrita', guardSaida(A({ prompt: `Papel: revisao\n${KICK}`, model: 'opus', effort: 'high' })).systemMessage, 'alicerce: papel revisao -> opus/high');
+espera('agent effort max vira o do papel', efetivo(A({ prompt: `Papel: verificacao\n${KICK}`, model: 'opus', effort: 'max' })), 'allow high');
+const escala = guardSaida(A({ prompt: `Papel: correcao\n${KICK}\nEscala: o gate falhou em ${TS_A} e em ${TS_B}`, model: 'opus', effort: 'high' }));
+espera('agent escala válida em correcao', escala.hookSpecificOutput?.updatedInput?.effort, 'xhigh');
+espera('agent escala: aviso ao usuário', escala.systemMessage, 'alicerce: papel correcao -> opus/xhigh (reescrito de high) (escala)');
+espera('agent escala com ts fora do log', efetivo(A({ prompt: `Papel: correcao\nEscala: ${TS_A} e 2026-01-01T00:00:00Z`, model: 'opus' })), 'deny');
+espera('agent escala sem log no projeto', efetivo({ ...A({ prompt: `Papel: correcao\nEscala: ${TS_A} ${TS_B}`, model: 'opus' }), cwd: fs.mkdtempSync(path.join(os.tmpdir(), 'alicerce-semlog-')) }), 'deny');
+espera('agent escala em localizacao', efetivo(A({ prompt: `Papel: localizacao\nEscala: ${TS_A} ${TS_B}`, model: 'opus' })), 'deny');
+espera('agent com nome de plugin', efetivo(A({ subagent_type: 'alicerce:technical-writer', prompt: `Papel: prosa\n${KICK}`, model: 'opus' })), 'allow xhigh');
+espera('agent Explore também declara papel', efetivo(A({ subagent_type: 'Explore', prompt: KICK, model: 'sonnet', effort: 'low' })), 'deny');
+espera('agent sem model', efetivo(A({ prompt: `Papel: mecanica\n${KICK}`, effort: 'high' })), 'deny');
+espera('agent model haiku', efetivo(A({ prompt: `Papel: mecanica\n${KICK}`, model: 'haiku', effort: 'high' })), 'deny');
+espera('agent model inventado', efetivo(A({ prompt: `Papel: mecanica\n${KICK}`, model: 'gpt' })), 'deny');
+espera('agent sonnet', efetivo(A({ prompt: `Papel: localizacao\n${KICK}`, model: 'sonnet' })), 'allow high');
+espera('agent sem tipo', efetivo({ tool_name: 'Agent', tool_input: { prompt: `Papel: mecanica\n${KICK}`, model: 'opus' } }), 'allow high');
+espera('agent fork', efetivo(A({ subagent_type: 'fork', prompt: 'continue' })), 'livre');
+espera('agent linhas em branco antes do papel', efetivo(A({ prompt: `\n\nPapel: mecanica\n${KICK}`, model: 'opus' })), 'allow high');
 // decidePapel: a função pura atrás do guard. O effort sai do papel; o pedido é ignorado.
 const { decidePapel } = require(path.join(HOOKS, 'papeis.js'));
 const TS1 = '2026-12-01T10:00:00Z';

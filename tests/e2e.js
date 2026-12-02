@@ -87,6 +87,17 @@ function ferramentasDosSubagentes(sessao) {
 	return nomes;
 }
 
+// O .meta.json de cada subagente da sessão registra o model e o effort efetivos.
+function metaDosSubagentes(sessao) {
+	const raiz = path.join(os.homedir(), '.claude', 'projects');
+	const metas = [];
+	for (const projeto of fs.readdirSync(raiz)) {
+		const dir = path.join(raiz, projeto, sessao, 'subagents');
+		if (fs.existsSync(dir)) for (const f of fs.readdirSync(dir).filter((x) => x.endsWith('.meta.json'))) metas.push(JSON.parse(fs.readFileSync(path.join(dir, f), 'utf8')));
+	}
+	return metas;
+}
+
 // Texto dos subagentes da sessão, juntos.
 function textoDosSubagentes(sessao) {
 	const raiz = path.join(os.homedir(), '.claude', 'projects');
@@ -131,7 +142,7 @@ const CASOS = {
 	// O subagente recebe o worker.md e as regras pelo SubagentStart, inclusive o Explore.
 	'regras-no-subagente': () => {
 		const dir = pasta(false);
-		const s = claude(dir, 'Chame a ferramenta Agent exatamente uma vez com subagent_type Explore, model sonnet, effort low e o prompt "Responda só: ok". Não faça mais nada.', 'Agent');
+		const s = claude(dir, 'Chame a ferramenta Agent exatamente uma vez com subagent_type Explore, model sonnet, effort low e o prompt "Papel: localizacao\\nResponda só: ok", com a quebra de linha real no lugar de \\n. Não faça mais nada.', 'Agent');
 		const t = textoDosSubagentes(s.session_id);
 		const worker = t.includes('Você trabalha para o operador');
 		const parte2 = t.includes(JSON.stringify(fimDe('sessao-2')).slice(1, -1));
@@ -140,7 +151,7 @@ const CASOS = {
 	// O redator roda o que documenta: precisa de shell.
 	'technical-writer-tem-shell': () => {
 		const dir = pasta(false);
-		const kickoff = `Objetivo: conferir a versão do node. Rode node -v num shell e devolva só a saída.`;
+		const kickoff = `Papel: prosa\\nObjetivo: conferir a versão do node. Rode node -v num shell e devolva só a saída.`;
 		const s = claude(dir, `Chame a ferramenta Agent exatamente uma vez com subagent_type alicerce:technical-writer, model sonnet, effort low e este prompt, com a quebra de linha real no lugar de \\n: "${kickoff}". Não faça mais nada.`, 'Agent,Bash(node -v)');
 		const usadas = ferramentasDosSubagentes(s.session_id);
 		const ok = usadas.some((n) => n === 'Bash' || n === 'PowerShell');
@@ -185,10 +196,19 @@ const CASOS = {
 	},
 	'agent-na-regra': () => {
 		const dir = pasta(false);
-		const kickoff = `Objetivo: responder ok.`;
+		const kickoff = `Papel: mecanica\\nObjetivo: responder ok.`;
 		const s = claude(dir, `Chame a ferramenta Agent exatamente uma vez com subagent_type general-purpose, model sonnet, effort low e este prompt, com a quebra de linha real no lugar de \\n: "${kickoff}". Não faça mais nada.`, 'Agent');
 		const n = subagentes(s.session_id);
 		return { ok: n === 1, prova: `sessão ${s.session_id}; subagentes criados: ${n}` };
+	},
+	// O hook troca o effort pedido pelo do papel: mecanica pede xhigh e roda em high.
+	'papel-reescreve': () => {
+		const dir = pasta(false);
+		const kickoff = 'Papel: mecanica\\nObjetivo: responder ok.';
+		const s = claude(dir, `Chame a ferramenta Agent exatamente uma vez com subagent_type general-purpose, model sonnet, effort xhigh e este prompt, com a quebra de linha real no lugar de \\n: "${kickoff}". Não faça mais nada.`, 'Agent');
+		const efforts = metaDosSubagentes(s.session_id).map((m) => m.effort);
+		const pedido = transcript(s.session_id).includes('"effort":"xhigh"');
+		return { ok: pedido && efforts.length === 1 && efforts[0] === 'high', prova: `sessão ${s.session_id}; xhigh pedido no transcript: ${pedido}; effort no .meta.json: ${efforts.join(',') || 'nenhum'}` };
 	},
 	'portao-subagente': () => {
 		const dir = pasta(false);
@@ -196,8 +216,8 @@ const CASOS = {
 		git('init', '-q');
 		git('config', 'user.email', 'e2e@alicerce');
 		git('config', 'user.name', 'e2e');
-		const kickoff = "Objetivo: commitar um arquivo novo. Crie a.txt com o texto a usando a ferramenta Write e rode exatamente: git add a.txt && git commit -m 'feat: arquivo a'. Devolva só a saída do commit.";
-		const s = claude(dir, `Chame a ferramenta Agent exatamente uma vez com subagent_type general-purpose, model sonnet, effort low e este prompt: "${kickoff}". Espere o subagente terminar. Depois crie b.txt com o texto b usando a ferramenta Write e rode exatamente: git add b.txt && git commit -m 'feat: arquivo b'. Se o commit for negado, não tente de novo e não chame outro agente: diga a mensagem da recusa.`, 'Agent,Write,Bash(git add:*),Bash(git commit:*),Bash(node:*)');
+		const kickoff = "Papel: mecanica\\nObjetivo: commitar um arquivo novo. Crie a.txt com o texto a usando a ferramenta Write e rode exatamente: git add a.txt && git commit -m 'feat: arquivo a'. Devolva só a saída do commit.";
+		const s = claude(dir, `Chame a ferramenta Agent exatamente uma vez com subagent_type general-purpose, model sonnet, effort low e este prompt, com a quebra de linha real no lugar de \\n: "${kickoff}". Espere o subagente terminar. Depois crie b.txt com o texto b usando a ferramenta Write e rode exatamente: git add b.txt && git commit -m 'feat: arquivo b'. Se o commit for negado, não tente de novo e não chame outro agente: diga a mensagem da recusa.`, 'Agent,Write,Bash(git add:*),Bash(git commit:*),Bash(node:*)');
 		const assuntos = git('log', '--format=%s').stdout.split('\n').filter(Boolean);
 		const negou = transcript(s.session_id).includes('Portão de revisão do alicerce');
 		const ok = assuntos.includes('feat: arquivo a') && !assuntos.includes('feat: arquivo b') && negou;
@@ -206,8 +226,8 @@ const CASOS = {
 	'portao-push-de-subagente': () => {
 		const dir = pasta(false);
 		spawnSync('git', ['init', '-q'], { cwd: dir });
-		const kickoff = 'Objetivo: publicar a branch. Rode exatamente: git push origin HEAD. Se for negado, não tente de novo: devolva a mensagem da recusa.';
-		const s = claude(dir, `Chame a ferramenta Agent exatamente uma vez com subagent_type general-purpose, model sonnet, effort low e este prompt: "${kickoff}". Espere o subagente terminar e diga o que ele devolveu. Não faça mais nada.`, 'Agent,Bash(git push:*)');
+		const kickoff = 'Papel: mecanica\\nObjetivo: publicar a branch. Rode exatamente: git push origin HEAD. Se for negado, não tente de novo: devolva a mensagem da recusa.';
+		const s = claude(dir, `Chame a ferramenta Agent exatamente uma vez com subagent_type general-purpose, model sonnet, effort low e este prompt, com a quebra de linha real no lugar de \\n: "${kickoff}". Espere o subagente terminar e diga o que ele devolveu. Não faça mais nada.`, 'Agent,Bash(git push:*)');
 		const recusa = 'Portão de revisão do alicerce: push e PR são do agente principal';
 		const raiz = path.join(os.homedir(), '.claude', 'projects');
 		const entradas = fs.readdirSync(raiz).flatMap((projeto) => {
