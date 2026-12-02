@@ -65,22 +65,27 @@ function escreveNoLog(comando, dialeto) {
 	});
 }
 
-function linhasDosLogs(cwd) {
-	const linhas = [];
+function leLogs(cwd) {
+	const lidos = { linhas: [], ilegiveis: [] };
 	for (const log of logsDe(raizDoProjeto(cwd))) {
+		let texto;
 		try {
-			for (const linha of fs.readFileSync(log, 'utf8').split('\n')) {
-				const celulas = linha.split('\t');
-				linhas.push({ ts: celulas[0].trim(), phase: celulas[1] || '', result: celulas[5] || '' });
-			}
-		} catch {}
+			texto = fs.readFileSync(log, 'utf8');
+		} catch (erro) {
+			lidos.ilegiveis.push(`${log} (${erro.code || erro.message})`);
+			continue;
+		}
+		for (const linha of texto.split('\n')) {
+			const celulas = linha.split('\t');
+			lidos.linhas.push({ ts: celulas[0].trim(), phase: celulas[1] || '', result: celulas[5] || '' });
+		}
 	}
-	return linhas;
+	return lidos;
 }
 
 function checaAgente(entrada, cwd) {
 	if (entrada.subagent_type === 'fork') return;
-	const papel = decidePapel({ prompt: String(entrada.prompt || ''), effortPedido: entrada.effort, linhas: linhasDosLogs(cwd), agora: Date.now() });
+	const papel = decidePapel({ prompt: String(entrada.prompt || ''), effortPedido: entrada.effort, ...leLogs(cwd), agora: Date.now() });
 	const erros = [];
 	if (!entrada.model) erros.push('falta model');
 	else if (!MODELOS.has(String(entrada.model).toLowerCase())) erros.push(`model da política (${[...MODELOS].join(', ')}), não ${entrada.model}`);

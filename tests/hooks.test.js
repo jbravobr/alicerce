@@ -222,7 +222,7 @@ const LOG = [
 	{ ts: TS_SEM_FASE2, phase: '  ', result: 'falhou' },
 ];
 const AGORA = Date.parse('2026-12-01T13:00:00Z');
-const papel = (prompt, effortPedido, linhas = LOG, agora = AGORA) => decidePapel({ prompt, effortPedido, linhas, agora });
+const papel = (prompt, effortPedido, linhas = LOG, agora = AGORA, ilegiveis = []) => decidePapel({ prompt, effortPedido, linhas, ilegiveis, agora });
 const define = (r) => (r.tipo === 'define' ? JSON.stringify(r) : `nega: ${r.motivo}`);
 espera('papel: mecanica com xhigh pedido', define(papel('Papel: mecanica\nObjetivo: x', 'xhigh')), JSON.stringify({ tipo: 'define', papel: 'mecanica', effort: 'high', escalou: false, reescreveu: true }));
 espera('papel: desenho sem effort', define(papel('Papel: desenho\nObjetivo: x', undefined)), JSON.stringify({ tipo: 'define', papel: 'desenho', effort: 'xhigh', escalou: false, reescreveu: true }));
@@ -263,6 +263,10 @@ espera('papel: verde entre as falhas não impede a escala', define(papel(`Papel:
 espera('papel: result falhou parcialmente não conta', negaCom(papel(`Papel: correcao\nEscala: ${TS1} ${TS_PARCIAL}`, 'high'), `${TS_PARCIAL} sem result falhou`), 'nega');
 espera('papel: o motivo nomeia o mínimo de falhas', negaCom(papel(`Papel: correcao\nEscala: ${TS1}`, 'high'), 'citar o ts de 2 linhas'), 'nega');
 espera('papel: escala com log vazio nega', negaCom(papel(`Papel: correcao\nEscala: ${TS1} ${TS2}`, 'high', []), `${TS1} fora do log`), 'nega');
+const ILEGIVEL = 'C:/p/.audit/x.tsv (EBUSY)';
+espera('papel: log ilegível não vira fora do log', negaCom(papel(`Papel: correcao\nEscala: ${TS1} 2020-01-02T00:00:00Z`, 'high', LOG, AGORA, [ILEGIVEL]), '2020-01-02T00:00:00Z fora dos logs legíveis'), 'nega');
+espera('papel: o motivo nomeia o log ilegível', negaCom(papel(`Papel: correcao\nEscala: ${TS1}`, 'high', LOG, AGORA, [ILEGIVEL]), `Logs ilegíveis: ${ILEGIVEL}.`), 'nega');
+espera('papel: log ilegível não impede escala válida', define(papel(`Papel: correcao\nEscala: ${TS1} ${TS2}`, 'high', LOG, AGORA, [ILEGIVEL])), ESCALOU);
 espera('stdin inválido', guard('não é json'), 'livre');
 espera('Read ignorado', guard({ tool_name: 'Read', tool_input: { file_path: 'decisions.tsv' } }), 'livre');
 

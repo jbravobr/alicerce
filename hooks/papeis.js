@@ -37,12 +37,12 @@ const FALHAS_PARA_ESCALAR = 2;
 const JANELA_DA_ESCALA_MS = 24 * 60 * 60 * 1000;
 const FALHOU = 'falhou';
 
-function escalaValida(texto, linhas, agora) {
+function escalaValida(texto, { linhas, ilegiveis }, agora) {
 	const citados = [...new Set(texto.match(TS) || [])];
 	const falhasPorFase = new Map();
 	const situacao = citados.map((ts) => {
 		const doTs = linhas.filter((linha) => linha.ts === ts);
-		if (!doTs.length) return `${ts} fora do log`;
+		if (!doTs.length) return ilegiveis.length ? `${ts} fora dos logs legíveis` : `${ts} fora do log`;
 		const quando = Date.parse(ts);
 		if (!(quando <= agora && agora - quando <= JANELA_DA_ESCALA_MS)) return `${ts} fora das últimas 24 horas`;
 		const falhas = doTs.filter((linha) => normaliza(linha.result) === FALHOU);
@@ -62,7 +62,7 @@ function escalaValida(texto, linhas, agora) {
 	return { valida: false, situacao };
 }
 
-function decidePapel({ prompt, effortPedido, linhas, agora }) {
+function decidePapel({ prompt, effortPedido, linhas, ilegiveis, agora }) {
 	const [primeira = '', segunda = ''] = prompt
 		.split(/\r?\n/)
 		.filter((linha) => linha.trim())
@@ -81,9 +81,9 @@ function decidePapel({ prompt, effortPedido, linhas, agora }) {
 		return nega(`o papel ${papel} não aceita Escala:. Só ${COM_ESCALA.join(', ')} escala.`);
 	}
 	if (escala) {
-		const { valida, situacao } = escalaValida(escala[1], linhas, agora);
+		const { valida, situacao } = escalaValida(escala[1], { linhas, ilegiveis }, agora);
 		if (!valida) {
-			return nega(`Escala: precisa citar o ts de ${FALHAS_PARA_ESCALAR} linhas do log de decisões, das últimas 24 horas, com result falhou e a mesma phase, que é o mesmo gate, sem linha mais nova da phase com outro result. Citados: ${situacao.join('; ') || 'nenhum'}.`);
+			return nega(`Escala: precisa citar o ts de ${FALHAS_PARA_ESCALAR} linhas do log de decisões, das últimas 24 horas, com result falhou e a mesma phase, que é o mesmo gate, sem linha mais nova da phase com outro result. Citados: ${situacao.join('; ') || 'nenhum'}.${ilegiveis.length ? ` Logs ilegíveis: ${ilegiveis.join('; ')}.` : ''}`);
 		}
 	}
 
