@@ -285,7 +285,7 @@ espera('papel: technical-writer com prosa', comTipo('alicerce:technical-writer',
 espera('papel: technical-writer com outro papel nega', comTipo('alicerce:technical-writer', 'Papel: mecanica'), 'nega: o agente alicerce:technical-writer roda com Papel: prosa, não com mecanica.');
 espera('papel: general-purpose aceita qualquer papel', comTipo('general-purpose', 'Papel: revisao'), JSON.stringify({ tipo: 'define', papel: 'revisao', effort: 'high', escalou: false, reescreveu: false }));
 espera('papel: tipo herdado do Object não trava', comTipo('constructor', 'Papel: mecanica'), JSON.stringify({ tipo: 'define', papel: 'mecanica', effort: 'high', escalou: false, reescreveu: false }));
-const ILEGIVEL ='C:/p/.audit/x.tsv (EBUSY)';
+const ILEGIVEL = 'C:/p/.audit/x.tsv (EBUSY)';
 espera('papel: log ilegível não vira fora do log', negaCom(papel(`Papel: correcao\nEscala: ${TS1} 2020-01-02T00:00:00Z`, 'high', LOG, AGORA, [ILEGIVEL]), '2020-01-02T00:00:00Z fora dos logs legíveis'), 'nega');
 espera('papel: o motivo nomeia o log ilegível', negaCom(papel(`Papel: correcao\nEscala: ${TS1}`, 'high', LOG, AGORA, [ILEGIVEL]), `Logs ilegíveis: ${ILEGIVEL}.`), 'nega');
 espera('papel: log ilegível não impede escala válida', define(papel(`Papel: correcao\nEscala: ${TS1} ${TS2}`, 'high', LOG, AGORA, [ILEGIVEL])), ESCALOU);

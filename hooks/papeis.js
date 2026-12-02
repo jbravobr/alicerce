@@ -16,7 +16,7 @@ const PAPEL_DO_TIPO = {
 	'alicerce:technical-writer': 'prosa',
 };
 
-const TABELA =Object.entries(PAPEIS)
+const TABELA = Object.entries(PAPEIS)
 	.map(([nome, { effort, escala }]) => `${nome} (${effort}${escala ? ', aceita Escala:' : ''})`)
 	.join(', ');
 const COM_ESCALA = Object.keys(PAPEIS).filter((nome) => PAPEIS[nome].escala);
