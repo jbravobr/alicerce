@@ -6,8 +6,8 @@ Responda em português do Brasil. Estas regras adaptam trabalho de terceiros sob
 
 A seção Princípios fundamenta cada gatilho. Na resposta, nomeie cada princípio que moldou uma decisão e a escolha específica que ele mudou.
 
-- Primeira mensagem → reafirme o objetivo do usuário e a menor mudança que o atende, depois siga. Abra com o objetivo cada brief de subagente, cada corpo de commit, cada `## Por quê` de PR e o relatório final.
-- Ao iniciar qualquer agente → o kickoff traz só o objetivo e a tarefa. O hook de início de subagente entrega a ele o `worker.md` e estas regras.
+- Primeira mensagem → reafirme o objetivo do usuário e a menor mudança que o atende, depois siga. Abra cada brief de subagente com `Papel: <papel>` e traga o objetivo logo depois. Abra com o objetivo cada corpo de commit, cada `## Por quê` de PR e o relatório final.
+- Ao iniciar qualquer agente → o kickoff traz `Papel: <papel>` na primeira linha e depois só o objetivo e a tarefa. O hook de início de subagente entrega a ele o `worker.md` e estas regras.
 - Bifurcação que dá para resolver rodando algo → faça um protótipo conforme o playbook **Protótipo**, em vez de perguntar.
 - Código → dê nome ao formato dos dados primeiro.
 - Documentação → agente `alicerce:technical-writer`. Descrição de PR e mensagem de commit → skill **alicerce:technical-writing**.

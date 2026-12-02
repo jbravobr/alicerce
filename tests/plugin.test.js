@@ -81,13 +81,13 @@ const semCr = (t) => t.replace(/\r\n/g, '\n');
 let esperado = semCr(fs.readFileSync(path.join(__dirname, 'gabarito-claude-v2.md'), 'utf8'));
 esperado = esperado.replace(
 	'- Ao iniciar qualquer agente → a primeira linha do kickoff é `Leia <ALICERCE>/worker.md antes de qualquer outra coisa.` O resto do kickoff traz só o objetivo e a tarefa.',
-	'- Ao iniciar qualquer agente → o kickoff traz só o objetivo e a tarefa. O hook de início de subagente entrega a ele o `worker.md` e estas regras.',
+	'- Ao iniciar qualquer agente → o kickoff traz `Papel: <papel>` na primeira linha e depois só o objetivo e a tarefa. O hook de início de subagente entrega a ele o `worker.md` e estas regras.',
 );
 for (const n of ['technical-writer', 'comment-sicko']) esperado = esperado.split('`' + n + '`').join('`alicerce:' + n + '`');
 for (const n of ['technical-writing', 'no-comments', 'show-me-your-work']) esperado = esperado.split('**' + n + '**').join('**alicerce:' + n + '**');
 esperado = esperado.replace(
 	'Abra com o objetivo cada brief de subagente, cada `## Por quê` de PR e o relatório final.',
-	'Abra com o objetivo cada brief de subagente, cada corpo de commit, cada `## Por quê` de PR e o relatório final.',
+	'Abra cada brief de subagente com `Papel: <papel>` e traga o objetivo logo depois. Abra com o objetivo cada corpo de commit, cada `## Por quê` de PR e o relatório final.',
 );
 esperado = esperado.replace(
 	'- Antes de revisão → skill **alicerce:no-comments**.',
@@ -114,8 +114,8 @@ esperado = esperado.replace(
 		'| `correcao` | O brief traz o defeito, o arquivo e a linha, a correção e a sonda. | `high` |\n' +
 		'| `localizacao` | Onde está X, quem chama Y, mapear. | `high` |\n' +
 		'| `mecanica` | Edição trivial, renomeação. | `high` |\n' +
-		'| `verificacao` | Conferir o trabalho: rodar a checagem, ler o valor real. | `high` |\n' +
-		'| `revisao` | Assentos do painel e `alicerce:comment-sicko`. | `high` |',
+		'| `verificacao` | Conferir o trabalho: rodar a checagem, ler o valor real. Inclui o subagente vigia da **Execução autônoma**. | `high` |\n' +
+		'| `revisao` | Assentos do painel, `alicerce:comment-sicko` e a auditoria da trilha da **alicerce:show-me-your-work**. | `high` |',
 );
 esperado = esperado.replace(
 	/\*\*Ajuste o modelo ao trabalho\.\*\*[^\n]*/,

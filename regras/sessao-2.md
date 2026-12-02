@@ -14,8 +14,8 @@
 | `correcao` | O brief traz o defeito, o arquivo e a linha, a correção e a sonda. | `high` |
 | `localizacao` | Onde está X, quem chama Y, mapear. | `high` |
 | `mecanica` | Edição trivial, renomeação. | `high` |
-| `verificacao` | Conferir o trabalho: rodar a checagem, ler o valor real. | `high` |
-| `revisao` | Assentos do painel e `alicerce:comment-sicko`. | `high` |
+| `verificacao` | Conferir o trabalho: rodar a checagem, ler o valor real. Inclui o subagente vigia da **Execução autônoma**. | `high` |
+| `revisao` | Assentos do painel, `alicerce:comment-sicko` e a auditoria da trilha da **alicerce:show-me-your-work**. | `high` |
 
 **Fable é exceção.** Roda fora de painel só quando o usuário o nomeou para esta tarefa ou quando duas execuções em `opus` com `xhigh` do mesmo brief falharam na checagem. Diga qual dos dois casos. Dificuldade sozinha nunca qualifica.
 
