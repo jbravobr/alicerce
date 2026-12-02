@@ -95,6 +95,10 @@ esperado = esperado.replace(
 );
 esperado = esperado.replace('| Abrir um PR | `opening-a-pr` |', '| Antes do commit | `antes-do-commit` |\n| Abrir um PR | `opening-a-pr` |');
 esperado = esperado.replace(
+	'Não comece a próxima correção antes de a premissa estar escrita e testada.',
+	'Não comece a próxima correção antes de a premissa estar escrita e testada.\n\n**Codifique a lição na estrutura** (Encode Lessons in Structure). Aplique quando for repetir uma instrução ou quando uma correção voltar. Codifique a regra em hook, lint, teste ou script, não em mais texto. Se a correção é estrutural, use só ela. A instrução é o sintoma. Se a lição pede julgamento, destaque a instrução e dê um exemplo do erro.',
+);
+esperado = esperado.replace(
 	'Diga isso ao relatar.',
 	'Diga isso ao relatar.\n\n**Painel de revisão.** Rode o painel no passo de revisão do playbook **Antes do commit**. O painel é uma segunda opinião, então os dois assentos recebem o mesmo prompt. Espere os dois concluírem.',
 );
@@ -153,8 +157,8 @@ espera('agentes citados com prefixo alicerce:', semPrefixo.map((f) => path.relat
 // O plugin não tem CLAUDE.md: os textos apontam para as regras do alicerce.
 const citamClaudeMd = textos.filter((f) => /`CLAUDE\.md`/.test(fs.readFileSync(f, 'utf8')));
 espera('textos sem referência ao CLAUDE.md', citamClaudeMd.map((f) => path.relative(RAIZ, f)).join(', ') || 'nenhum', 'nenhum');
-espera('skills na raiz do plugin', String(['technical-writing', 'no-comments', 'show-me-your-work', 'retomar'].every((s) => fs.existsSync(path.join(RAIZ, 'skills', s, 'SKILL.md')))), 'true');
-espera('retomar só roda quando o usuário chama', String(/^disable-model-invocation: true\r?$/m.test(fs.readFileSync(path.join(RAIZ, 'skills', 'retomar', 'SKILL.md'), 'utf8').split(/^---\r?$/m)[1] || '')), 'true');
+espera('skills na raiz do plugin', String(['technical-writing', 'no-comments', 'show-me-your-work', 'retomar', 'travar'].every((s) => fs.existsSync(path.join(RAIZ, 'skills', s, 'SKILL.md')))), 'true');
+for (const s of ['retomar', 'travar']) espera(`${s} só roda quando o usuário chama`, String(/^disable-model-invocation: true\r?$/m.test(fs.readFileSync(path.join(RAIZ, 'skills', s, 'SKILL.md'), 'utf8').split(/^---\r?$/m)[1] || '')), 'true');
 espera('agentes na raiz do plugin', String(['technical-writer', 'comment-sicko'].every((a) => fs.existsSync(path.join(RAIZ, 'agents', `${a}.md`)))), 'true');
 
 console.log(falhas === 0 ? '\nTODOS OK' : `\n${falhas} FALHA(S)`);

@@ -13,6 +13,7 @@ A tabela traz o que você digita para cada tarefa comum. Os comandos sem o prefi
 | Configurar o plugin depois de instalar | `/alicerce:setup` |
 | Revisar antes de publicar | `/alicerce:no-comments`. O agente roda o painel de revisão pelo playbook **Antes do commit**. |
 | Fechar um trabalho longo ou desassistido | `/alicerce:show-me-your-work` |
+| Travar um erro que os agentes repetem | `/alicerce:travar` |
 | Escrever documentação, mensagem de commit ou descrição de PR | `/alicerce:technical-writing` |
 | Pausar e salvar o plano | "pause com segurança", ou pergunte se pode digitar `/clear` |
 | Limpar o contexto | `/clear` |
@@ -34,7 +35,7 @@ As regras ficam em dois arquivos, porque cada saída de hook tem teto de 10.000 
 
 O hook `hooks/regras.js` entrega as duas partes no início de cada sessão, inclusive depois de `resume` e `compact`. Ele também as entrega no início de cada subagente, junto com o `worker.md`, o contrato do subagente. O hook garante a entrega. O modelo ainda decide se segue as regras.
 
-Os sete princípios são Protocolo da preguiça, Ataque a premissa, Modele o domínio, Disciplina de fronteira, Prove que funciona, Corrija a causa raiz e Sequencie em unidades verificáveis.
+Os oito princípios são Protocolo da preguiça, Ataque a premissa, Codifique a lição na estrutura, Modele o domínio, Disciplina de fronteira, Prove que funciona, Corrija a causa raiz e Sequencie em unidades verificáveis.
 
 ### Hooks
 
@@ -79,6 +80,7 @@ Skills e agentes levam o prefixo `alicerce:`.
 | `/alicerce:technical-writing` | Skill | O padrão de escrita para documentação, PR e commit: Diátaxis, estilo Google para desenvolvedores, regras STE e Global English. |
 | `/alicerce:no-comments` | Skill | Antes de toda publicação do agente principal (commit, merge, cherry-pick, revert, am, push ou PR), dispara o `alicerce:comment-sicko` e corrige os achados aceitos. |
 | `/alicerce:show-me-your-work` | Skill | No fim de trabalho longo ou desassistido, audita o log contra o transcript e manda outro modelo revisar a trilha. |
+| `/alicerce:travar` | Skill | Acha os erros que os agentes repetem no repositório, pelo `decisions.tsv`, pelos commits e pelas suas correções. Trava cada erro na camada mais alta que funciona: arquitetura, tipos, hook ou lint, teste e, por último, texto. Prova cada trava contra um erro real do passado. Mantém a tabela que liga cada regra ao que a impõe em `.claude/rules/travas.md`, que o Claude Code carrega em toda sessão do projeto. Roda só quando você chama. |
 | `/alicerce:setup` | Skill | Configura o plugin depois de instalar. Roda só quando você chama. |
 | `/alicerce:retomar [caminho da nota]` | Skill | Retoma o trabalho pela nota de retomada, depois de um `/clear`. Escolhe a nota nesta ordem: o caminho passado, a nota do `<slug>` da branch e a nota que o `session-start.js` informou. Lê a nota, as últimas 20 linhas do `decisions.tsv` e dos `.audit/*.tsv` da raiz, o `git status` e o `git log`, e segue o playbook `session-pickup`. Não abre log por um caminho tirado da nota. Responde com o objetivo, a fase, o próximo passo e as divergências entre a nota e o repositório. Sempre pergunta antes de continuar o trabalho. Roda só quando você chama. |
 | `alicerce:technical-writer` | Agente | O dono da documentação. Carrega a skill `technical-writing` e tem `Bash` e `PowerShell` para rodar o que documenta. |
@@ -254,6 +256,6 @@ Para provar a versão de uma branch antes de ela chegar à `master`, defina `ALI
 
 ## Licença e crédito
 
-O alicerce adapta e traduz o plugin [pstack, de Lauren Tan](https://github.com/cursor/plugins/tree/main/pstack), publicado sob licença MIT no repositório de plugins do Cursor. A adaptação manteve sete dos princípios do original e trocou a revisão por outro fornecedor pela revisão por outro modelo. Ela também acrescentou os hooks, as suítes de teste e o registro de decisões em toda sessão.
+O alicerce adapta e traduz o plugin [pstack, de Lauren Tan](https://github.com/cursor/plugins/tree/main/pstack), publicado sob licença MIT no repositório de plugins do Cursor. A adaptação manteve oito dos princípios do original e trocou a revisão por outro fornecedor pela revisão por outro modelo. Ela também acrescentou os hooks, as suítes de teste e o registro de decisões em toda sessão.
 
 O plugin é distribuído sob a licença MIT. O arquivo [`LICENSE-MIT`](LICENSE-MIT) traz o aviso de copyright e o texto da licença. Quem redistribuir os arquivos deve manter os dois.

@@ -34,6 +34,8 @@ Cada entrada diz quando se aplica.
 
 Não comece a próxima correção antes de a premissa estar escrita e testada.
 
+**Codifique a lição na estrutura** (Encode Lessons in Structure). Aplique quando for repetir uma instrução ou quando uma correção voltar. Codifique a regra em hook, lint, teste ou script, não em mais texto. Se a correção é estrutural, use só ela. A instrução é o sintoma. Se a lição pede julgamento, destaque a instrução e dê um exemplo do erro.
+
 ### Arquitetura
 
 **Modele o domínio** (Model the Domain). Aplique ao escrever lógica com estado, ou quando o código ramifica muito ou repete uma suposição de formato em vários arquivos. Codifique o domínio em uma estrutura de dados em vez de espalhá-lo por condicionais. A estrutura certa torna os estados inválidos irrepresentáveis e apaga ramos.
