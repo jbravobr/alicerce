@@ -145,7 +145,9 @@ const projetoAgent = fs.mkdtempSync(path.join(os.tmpdir(), 'alicerce-agent-'));
 fs.mkdirSync(path.join(projetoAgent, '.git'));
 const TS_A = '2026-12-02T10:00:00Z';
 const TS_B = '2026-12-02T10:40:00Z';
-fs.writeFileSync(path.join(projetoAgent, 'decisions.tsv'), `ts\tphase\tdecision\twhy\tevidence\tresult\n${TS_A}\tcorrecao\td\tw\te\tfalhou\n${TS_B}\tcorrecao\td\tw\te\tfalhou\n`);
+const TS_OK = '2026-12-02T10:50:00Z';
+const TS_OUTRO_GATE = '2026-12-02T11:00:00Z';
+fs.writeFileSync(path.join(projetoAgent, 'decisions.tsv'), `ts\tphase\tdecision\twhy\tevidence\tresult\n${TS_A}\tcorrecao\td\tw\te\tfalhou\n${TS_B}\tcorrecao\td\tw\te\tfalhou\n${TS_OK}\tcorrecao\td\tw\te\ttestes verdes\n${TS_OUTRO_GATE}\tlint\td\tw\te\tfalhou\n`);
 function guardSaida(ev) {
 	const r = spawnSync('node', [path.join(HOOKS, 'guard.js')], { input: JSON.stringify({ cwd: projetoAgent, ...ev }), encoding: 'utf8' });
 	return r.stdout ? JSON.parse(r.stdout) : {};
@@ -176,6 +178,8 @@ espera('agent effort max vira o do papel', efetivo(A({ prompt: `Papel: verificac
 const escala = guardSaida(A({ prompt: `Papel: correcao\n${KICK}\nEscala: o gate falhou em ${TS_A} e em ${TS_B}`, model: 'opus', effort: 'high' }));
 espera('agent escala válida em correcao', escala.hookSpecificOutput?.updatedInput?.effort, 'xhigh');
 espera('agent escala: aviso ao usuário', escala.systemMessage, 'alicerce: papel correcao -> opus/xhigh (reescrito de high) (escala)');
+espera('agent escala com result diferente de falhou', efetivo(A({ prompt: `Papel: correcao\nEscala: ${TS_A} ${TS_OK}`, model: 'opus' })), 'deny');
+espera('agent escala com phases diferentes', efetivo(A({ prompt: `Papel: correcao\nEscala: ${TS_A} ${TS_OUTRO_GATE}`, model: 'opus' })), 'deny');
 espera('agent escala com ts fora do log', efetivo(A({ prompt: `Papel: correcao\nEscala: ${TS_A} e 2026-01-01T00:00:00Z`, model: 'opus' })), 'deny');
 espera('agent escala sem log no projeto', efetivo({ ...A({ prompt: `Papel: correcao\nEscala: ${TS_A} ${TS_B}`, model: 'opus' }), cwd: fs.mkdtempSync(path.join(os.tmpdir(), 'alicerce-semlog-')) }), 'deny');
 espera('agent escala em localizacao', efetivo(A({ prompt: `Papel: localizacao\nEscala: ${TS_A} ${TS_B}`, model: 'opus' })), 'deny');
@@ -192,8 +196,16 @@ espera('agent linhas em branco antes do papel', efetivo(A({ prompt: `\n\nPapel: 
 const { decidePapel } = require(path.join(HOOKS, 'papeis.js'));
 const TS1 = '2026-12-01T10:00:00Z';
 const TS2 = '2026-12-01T11:30:00Z';
-const LOG_TS = ['ts', TS1, TS2, '2026-12-01T12:00:00Z'];
-const papel = (prompt, effort, ts = LOG_TS) => decidePapel(prompt, effort, ts);
+const TS_VERDE = '2026-12-01T12:00:00Z';
+const TS_LINT = '2026-12-01T12:30:00Z';
+const LOG = [
+	{ ts: 'ts', phase: 'phase', result: 'result' },
+	{ ts: TS1, phase: 'gate-x', result: 'falhou' },
+	{ ts: TS2, phase: ' Gate-X ', result: 'FALHOU' },
+	{ ts: TS_VERDE, phase: 'gate-x', result: 'testes verdes' },
+	{ ts: TS_LINT, phase: 'lint', result: 'falhou' },
+];
+const papel = (prompt, effort, linhas = LOG) => decidePapel(prompt, effort, linhas);
 const define = (r) => (r.tipo === 'define' ? JSON.stringify(r) : `nega: ${r.motivo}`);
 espera('papel: mecanica com xhigh pedido', define(papel('Papel: mecanica\nObjetivo: x', 'xhigh')), JSON.stringify({ tipo: 'define', papel: 'mecanica', effort: 'high', escalou: false, reescreveu: true }));
 espera('papel: desenho sem effort', define(papel('Papel: desenho\nObjetivo: x', undefined)), JSON.stringify({ tipo: 'define', papel: 'desenho', effort: 'xhigh', escalou: false, reescreveu: true }));
@@ -207,10 +219,12 @@ espera('papel: desconhecido nega com a tabela', negaCom(papel('Papel: faxina', '
 espera('papel: vazio nega', negaCom(papel('Papel:', 'high'), 'correcao (high, aceita Escala:)'), 'nega');
 espera('papel: herdado do Object nega', negaCom(papel('Papel: constructor', 'high'), 'não existe'), 'nega');
 espera('papel: escala em localizacao nega', negaCom(papel(`Papel: localizacao\nEscala: ${TS1} ${TS2}`, 'high'), 'não aceita Escala:'), 'nega');
-espera('papel: escala com ts fora do log nega', negaCom(papel('Papel: correcao\nEscala: 2020-01-01T00:00:00Z e 2020-01-02T00:00:00Z', 'high'), 'Achados no log: nenhum'), 'nega');
-espera('papel: escala com o mesmo ts duas vezes nega', negaCom(papel(`Papel: correcao\nEscala: ${TS1} e de novo ${TS1}`, 'high'), `Achados no log: ${TS1}.`), 'nega');
+espera('papel: escala com result diferente de falhou nega', negaCom(papel(`Papel: correcao\nEscala: ${TS1} ${TS_VERDE}`, 'high'), `${TS_VERDE} sem result falhou`), 'nega');
+espera('papel: escala com phases diferentes nega', negaCom(papel(`Papel: correcao\nEscala: ${TS1} ${TS_LINT}`, 'high'), `${TS_LINT} falhou na phase lint`), 'nega');
+espera('papel: escala com ts fora do log nega', negaCom(papel('Papel: correcao\nEscala: 2020-01-01T00:00:00Z e 2020-01-02T00:00:00Z', 'high'), '2020-01-02T00:00:00Z fora do log'), 'nega');
+espera('papel: escala com o mesmo ts duas vezes nega', negaCom(papel(`Papel: correcao\nEscala: ${TS1} e de novo ${TS1}`, 'high'), `Citados: ${TS1} falhou na phase gate-x.`), 'nega');
 espera('papel: escala sem ts nega', negaCom(papel('Papel: correcao\nEscala: falhou duas vezes', 'high'), 'Citados: nenhum'), 'nega');
-espera('papel: escala com log vazio nega', negaCom(papel(`Papel: correcao\nEscala: ${TS1} ${TS2}`, 'high', []), 'Achados no log: nenhum'), 'nega');
+espera('papel: escala com log vazio nega', negaCom(papel(`Papel: correcao\nEscala: ${TS1} ${TS2}`, 'high', []), `${TS1} fora do log`), 'nega');
 espera('stdin inválido', guard('não é json'), 'livre');
 espera('Read ignorado', guard({ tool_name: 'Read', tool_input: { file_path: 'decisions.tsv' } }), 'livre');
 

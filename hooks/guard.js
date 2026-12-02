@@ -69,22 +69,26 @@ function escreveNoLog(comando, dialeto) {
 	});
 }
 
-// Os ts de todos os logs de decisões do projeto. Log ausente ou ilegível não tem ts.
-function tsDosLogs(cwd) {
-	const ts = [];
+// As linhas de todos os logs de decisões do projeto, como { ts, phase, result }.
+// Log ausente ou ilegível não tem linhas.
+function linhasDosLogs(cwd) {
+	const linhas = [];
 	for (const log of logsDe(raizDoProjeto(cwd))) {
 		try {
-			for (const linha of fs.readFileSync(log, 'utf8').split('\n')) ts.push(linha.split('\t')[0].trim());
+			for (const linha of fs.readFileSync(log, 'utf8').split('\n')) {
+				const celulas = linha.split('\t');
+				linhas.push({ ts: celulas[0].trim(), phase: celulas[1] || '', result: celulas[5] || '' });
+			}
 		} catch {
 			// A escala que cita este log é negada.
 		}
 	}
-	return ts;
+	return linhas;
 }
 
 function checaAgente(entrada, cwd) {
 	if (entrada.subagent_type === 'fork') return;
-	const papel = decidePapel(String(entrada.prompt || ''), entrada.effort, tsDosLogs(cwd));
+	const papel = decidePapel(String(entrada.prompt || ''), entrada.effort, linhasDosLogs(cwd));
 	const erros = [];
 	// A política de subagentes (regras/sessao-2.md): opus, fable ou sonnet.
 	if (!entrada.model) erros.push('falta model');
