@@ -16,7 +16,7 @@ Um subagente não roda estes passos. Ele pode fazer `commit`, `cherry-pick`, `re
 **Passo opcional.** Num diff pequeno de efeito amplo, como uma mudança de hook ou de regra, rode a skill **alicerce:raio-de-impacto** antes do passo 2. O hook não exige este passo. Ele conta o painel da skill como painel, mas rode o passo 2 do mesmo jeito.
 
 1. Rode a skill **alicerce:no-comments** sobre o diff desde o início da janela, incluindo a árvore de trabalho.
-2. Rode o painel de revisão: duas chamadas `Agent` com o mesmo prompt, uma em `fable` e outra em `opus`. O prompt abre com `Papel: revisao` e traz o objetivo, o intervalo de commits e os arquivos, e pede os achados em ordem de gravidade.
+2. Rode o painel de revisão: duas chamadas `Agent` com o mesmo prompt, uma em `fable` e outra em `opus`. O prompt abre com `Papel: revisao` e traz o objetivo, o intervalo de commits e os arquivos, e pede os achados em ordem de gravidade. Ele exige que cada achado venha provado por uma execução contra o código real, como um teste que falha, um script que reproduz o erro ou a saída de um comando. Cada achado traz o comando, a saída que ele imprimiu e a saída que o objetivo pede. O assento deixa de fora o que não rodou, e nenhum achado é um resultado válido. Achado sem o comando e a saída não vale.
 3. Espere a conclusão dos três subagentes: o `alicerce:comment-sicko` e os dois do painel. O hook conta a notificação de conclusão, não o lançamento.
 4. Grave no log uma linha por achado, com `result` igual a `aceito` ou `recusado` e o motivo em `why`.
 5. Corrija os achados aceitos. A correção entra na mesma janela, e o hook aceita a revisão já feita.

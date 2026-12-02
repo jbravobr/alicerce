@@ -54,7 +54,7 @@ Dois testes. Este dado está cruzando uma fronteira agora? Se não, a validaçã
 
 **Prove que funciona** (Prove It Works). Aplique depois de concluir uma tarefa, antes de declarar pronto. Verifique cada saída checando a coisa real diretamente: rode a feature, leia o valor de fato, inspecione o diff. Proxies (data de modificação de arquivo, autorrelato, saída em cache, "compila") não contam. Quando uma checagem falha, suspeite do método de observação antes do sistema.
 
-Coloque a checagem em script quando puder. Um script determinístico que roda a comparação de novo vence uma olhada única. Mantenha a saída dele onde o humano vê, e faça commit dele só quando a trilha precisar ser auditável depois.
+Coloque a checagem em script quando puder. Um script determinístico que roda a comparação de novo vence uma olhada única. Mantenha a saída dele onde o humano vê, e faça commit dele só quando a trilha precisar ser auditável depois. Ao escrever, mudar ou manter um teste, verifique o que o usuário do código observa. Assim o teste falha quando o comportamento quebra e continua passando quando só o interno muda. Um teste que continua passando quando você quebra o comportamento não prova nada.
 
 **Corrija a causa raiz** (Fix Root Causes). Aplique ao depurar. Corrija a falha, não o lugar onde ela apareceu. A causa raiz é o primeiro lugar onde o sistema fez algo que não devia, ou deixou de tratar um estado que devia tratar.
 

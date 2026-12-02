@@ -99,6 +99,10 @@ esperado = esperado.replace(
 	'Não comece a próxima correção antes de a premissa estar escrita e testada.\n\n**Codifique a lição na estrutura** (Encode Lessons in Structure). Aplique quando for repetir uma instrução ou quando uma correção voltar. Codifique a regra em hook, lint, teste ou script, não em mais texto. Se a correção é estrutural, use só ela. A instrução é o sintoma. Se a lição pede julgamento, destaque a instrução e dê um exemplo do erro.',
 );
 esperado = esperado.replace(
+	'e faça commit dele só quando a trilha precisar ser auditável depois.',
+	'e faça commit dele só quando a trilha precisar ser auditável depois. Ao escrever, mudar ou manter um teste, verifique o que o usuário do código observa. Assim o teste falha quando o comportamento quebra e continua passando quando só o interno muda. Um teste que continua passando quando você quebra o comportamento não prova nada.',
+);
+esperado = esperado.replace(
 	'Diga isso ao relatar.',
 	'Diga isso ao relatar.\n\n**Painel de revisão.** Rode o painel no passo de revisão do playbook **Antes do commit**. O painel é uma segunda opinião, então os dois assentos recebem o mesmo prompt. Espere os dois concluírem.',
 );
