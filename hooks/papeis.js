@@ -11,7 +11,12 @@ const PAPEIS = {
 	revisao: { effort: 'high', escala: false },
 };
 
-const TABELA = Object.entries(PAPEIS)
+const PAPEL_DO_TIPO = {
+	'alicerce:comment-sicko': 'revisao',
+	'alicerce:technical-writer': 'prosa',
+};
+
+const TABELA =Object.entries(PAPEIS)
 	.map(([nome, { effort, escala }]) => `${nome} (${effort}${escala ? ', aceita Escala:' : ''})`)
 	.join(', ');
 const COM_ESCALA = Object.keys(PAPEIS).filter((nome) => PAPEIS[nome].escala);
@@ -62,7 +67,7 @@ function escalaValida(texto, { linhas, ilegiveis }, agora) {
 	return { valida: false, situacao };
 }
 
-function decidePapel({ prompt, effortPedido, linhas, ilegiveis, agora }) {
+function decidePapel({ prompt, effortPedido, tipo, linhas, ilegiveis, agora }) {
 	const [primeira = '', segunda = ''] = prompt
 		.split(/\r?\n/)
 		.filter((linha) => linha.trim())
@@ -73,6 +78,9 @@ function decidePapel({ prompt, effortPedido, linhas, ilegiveis, agora }) {
 	if (!Object.hasOwn(PAPEIS, papel)) {
 		const achado = !lido ? 'falta a linha Papel: na primeira linha não vazia do prompt' : valor ? `o papel ${valor} não existe` : 'a linha Papel: está vazia';
 		return nega(`${achado}. A primeira linha do prompt é Papel: <papel>, e o hook define o effort pelo papel. Papéis: ${TABELA}.`);
+	}
+	if (Object.hasOwn(PAPEL_DO_TIPO, tipo) && PAPEL_DO_TIPO[tipo] !== papel) {
+		return nega(`o agente ${tipo} roda com Papel: ${PAPEL_DO_TIPO[tipo]}, não com ${papel}.`);
 	}
 	const regra = PAPEIS[papel];
 

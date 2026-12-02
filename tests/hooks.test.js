@@ -185,6 +185,8 @@ espera('agent escala com ts fora do log', efetivo(A({ prompt: `Papel: correcao\n
 espera('agent escala sem log no projeto', efetivo({ ...A({ prompt: `Papel: correcao\nEscala: ${TS_A} ${TS_B}`, model: 'opus' }), cwd: fs.mkdtempSync(path.join(os.tmpdir(), 'alicerce-semlog-')) }), 'deny');
 espera('agent escala em localizacao', efetivo(A({ prompt: `Papel: localizacao\nEscala: ${TS_A} ${TS_B}`, model: 'opus' })), 'deny');
 espera('agent com nome de plugin', efetivo(A({ subagent_type: 'alicerce:technical-writer', prompt: `Papel: prosa\n${KICK}`, model: 'opus' })), 'define xhigh');
+espera('agent technical-writer com papel errado', efetivo(A({ subagent_type: 'alicerce:technical-writer', prompt: `Papel: mecanica\n${KICK}`, model: 'opus' })), 'deny');
+espera('agent comment-sicko com papel errado: motivo', String(motivo(A({ subagent_type: 'alicerce:comment-sicko', prompt: `Papel: desenho\n${KICK}`, model: 'opus' })).includes('roda com Papel: revisao, não com desenho')), 'true');
 espera('agent Explore também declara papel', efetivo(A({ subagent_type: 'Explore', prompt: KICK, model: 'sonnet', effort: 'low' })), 'deny');
 espera('agent sem model', efetivo(A({ prompt: `Papel: mecanica\n${KICK}`, effort: 'high' })), 'deny');
 espera('agent model haiku', efetivo(A({ prompt: `Papel: mecanica\n${KICK}`, model: 'haiku', effort: 'high' })), 'deny');
@@ -263,7 +265,14 @@ espera('papel: verde entre as falhas não impede a escala', define(papel(`Papel:
 espera('papel: result falhou parcialmente não conta', negaCom(papel(`Papel: correcao\nEscala: ${TS1} ${TS_PARCIAL}`, 'high'), `${TS_PARCIAL} sem result falhou`), 'nega');
 espera('papel: o motivo nomeia o mínimo de falhas', negaCom(papel(`Papel: correcao\nEscala: ${TS1}`, 'high'), 'citar o ts de 2 linhas'), 'nega');
 espera('papel: escala com log vazio nega', negaCom(papel(`Papel: correcao\nEscala: ${TS1} ${TS2}`, 'high', []), `${TS1} fora do log`), 'nega');
-const ILEGIVEL = 'C:/p/.audit/x.tsv (EBUSY)';
+const comTipo = (tipo, prompt) => define(decidePapel({ prompt, effortPedido: 'high', tipo, linhas: LOG, ilegiveis: [], agora: AGORA }));
+espera('papel: comment-sicko com revisao', comTipo('alicerce:comment-sicko', 'Papel: revisao'), JSON.stringify({ tipo: 'define', papel: 'revisao', effort: 'high', escalou: false, reescreveu: false }));
+espera('papel: comment-sicko com outro papel nega', comTipo('alicerce:comment-sicko', 'Papel: prosa'), 'nega: o agente alicerce:comment-sicko roda com Papel: revisao, não com prosa.');
+espera('papel: technical-writer com prosa', comTipo('alicerce:technical-writer', 'Papel: prosa'), JSON.stringify({ tipo: 'define', papel: 'prosa', effort: 'xhigh', escalou: false, reescreveu: true }));
+espera('papel: technical-writer com outro papel nega', comTipo('alicerce:technical-writer', 'Papel: mecanica'), 'nega: o agente alicerce:technical-writer roda com Papel: prosa, não com mecanica.');
+espera('papel: general-purpose aceita qualquer papel', comTipo('general-purpose', 'Papel: revisao'), JSON.stringify({ tipo: 'define', papel: 'revisao', effort: 'high', escalou: false, reescreveu: false }));
+espera('papel: tipo herdado do Object não trava', comTipo('constructor', 'Papel: mecanica'), JSON.stringify({ tipo: 'define', papel: 'mecanica', effort: 'high', escalou: false, reescreveu: false }));
+const ILEGIVEL ='C:/p/.audit/x.tsv (EBUSY)';
 espera('papel: log ilegível não vira fora do log', negaCom(papel(`Papel: correcao\nEscala: ${TS1} 2020-01-02T00:00:00Z`, 'high', LOG, AGORA, [ILEGIVEL]), '2020-01-02T00:00:00Z fora dos logs legíveis'), 'nega');
 espera('papel: o motivo nomeia o log ilegível', negaCom(papel(`Papel: correcao\nEscala: ${TS1}`, 'high', LOG, AGORA, [ILEGIVEL]), `Logs ilegíveis: ${ILEGIVEL}.`), 'nega');
 espera('papel: log ilegível não impede escala válida', define(papel(`Papel: correcao\nEscala: ${TS1} ${TS2}`, 'high', LOG, AGORA, [ILEGIVEL])), ESCALOU);

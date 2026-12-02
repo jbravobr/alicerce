@@ -106,7 +106,7 @@ esperado = esperado.replace('e modelo explícito por papel, com `model` e `effor
 esperado = esperado.replace(
 	/- Código, prosa e julgamento:[^\n]*\n- Edição mecânica trivial:[^\n]*\n- Painéis diversos[^\n]*/,
 	() =>
-		'**Papel e esforço.** A primeira linha de todo prompt de `Agent` é `Papel: <papel>`. O hook define o `effort` pela tabela e ignora o valor passado. Nenhum papel roda acima de `xhigh`. Verificação usa sempre `verificacao`.\n\n' +
+		'**Papel e esforço.** A primeira linha de todo prompt de `Agent` é `Papel: <papel>`. O hook define o `effort` pela tabela e ignora o valor passado. Nenhum papel roda acima de `xhigh`. Verificação usa sempre `verificacao`. Dois tipos de agente ficam presos a um papel: `alicerce:comment-sicko` roda com `revisao` e `alicerce:technical-writer` roda com `prosa`. O hook nega outro papel nesses tipos. O assento de painel roda em `general-purpose` e não tem trava por tipo.\n\n' +
 		'| Papel | Quando | `effort` |\n| --- | --- | --- |\n' +
 		'| `desenho` | Fase nova, código novo, concorrência, máquina de estados. | `xhigh` |\n' +
 		'| `diagnostico` | Causa raiz, mecanismo. | `xhigh` |\n' +

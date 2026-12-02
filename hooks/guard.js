@@ -85,7 +85,7 @@ function leLogs(cwd) {
 
 function checaAgente(entrada, cwd) {
 	if (entrada.subagent_type === 'fork') return;
-	const papel = decidePapel({ prompt: String(entrada.prompt || ''), effortPedido: entrada.effort, ...leLogs(cwd), agora: Date.now() });
+	const papel = decidePapel({ prompt: String(entrada.prompt || ''), effortPedido: entrada.effort, tipo: entrada.subagent_type, ...leLogs(cwd), agora: Date.now() });
 	const erros = [];
 	if (!entrada.model) erros.push('falta model');
 	else if (!MODELOS.has(String(entrada.model).toLowerCase())) erros.push(`model da política (${[...MODELOS].join(', ')}), não ${entrada.model}`);

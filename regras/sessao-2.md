@@ -4,7 +4,7 @@
 
 **Padrões de toda chamada `Agent`.** Tipo `general-purpose`, ponteiros de arquivo em vez de contexto colado, e `model` explícito: `opus`, ou um assento em `fable` e outro em `opus` no painel. Uma skill ou um gatilho que nomeia o próprio agente (`alicerce:comment-sicko`, `alicerce:technical-writer`) define o tipo. Respeite.
 
-**Papel e esforço.** A primeira linha de todo prompt de `Agent` é `Papel: <papel>`. O hook define o `effort` pela tabela e ignora o valor passado. Nenhum papel roda acima de `xhigh`. Verificação usa sempre `verificacao`.
+**Papel e esforço.** A primeira linha de todo prompt de `Agent` é `Papel: <papel>`. O hook define o `effort` pela tabela e ignora o valor passado. Nenhum papel roda acima de `xhigh`. Verificação usa sempre `verificacao`. Dois tipos de agente ficam presos a um papel: `alicerce:comment-sicko` roda com `revisao` e `alicerce:technical-writer` roda com `prosa`. O hook nega outro papel nesses tipos. O assento de painel roda em `general-purpose` e não tem trava por tipo.
 
 | Papel | Quando | `effort` |
 | --- | --- | --- |
