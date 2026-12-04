@@ -49,6 +49,8 @@ fs.writeFileSync(tr, '');
 fs.writeFileSync(trSub, '');
 const entrada = (tipo, conteudo) => `${JSON.stringify({ type: tipo, timestamp: new Date().toISOString(), message: { role: tipo, content: conteudo } })}\n`;
 const usa = (nome, arquivo = tr) => fs.appendFileSync(arquivo, entrada('assistant', [{ type: 'tool_use', id: 't', name: nome, input: {} }]));
+const parouCom = (motivo, arquivo = tr) => fs.appendFileSync(arquivo, entrada('user', `Stop hook feedback:
+${motivo}`));
 const fala = (arquivo = tr) => fs.appendFileSync(arquivo, entrada('user', 'pergunta') + entrada('assistant', [{ type: 'text', text: 'resposta' }]));
 const fechaUmPorVez = (sessao, agente, categorias, arquivo = tr) => {
 	for (const c of categorias) {
@@ -100,7 +102,9 @@ for (const ferramenta of ['Write', 'NotebookEdit', 'PowerShell']) {
 }
 usa('Edit');
 fechaUmPorVez('s1', 'principal', ['nao-fez']);
-espera('stop: fechamento sem deduziu e pulou bloqueia', para().resultado, 'bloqueia');
+const parcial = para();
+espera('stop: fechamento sem deduziu e pulou bloqueia', parcial.resultado, 'bloqueia');
+parouCom(parcial.o.reason);
 const antes = desta('s1', 'principal').length;
 const segunda = para({ stop_hook_active: true });
 espera('stop: segunda parada não bloqueia e avisa', segunda.resultado, 'avisa');
@@ -112,9 +116,28 @@ fala();
 espera('stop: e o turno só de texto seguinte passa', para().resultado, 'passa');
 espera('stop: segunda parada com o fechamento feito passa sem gravar', `${para({ stop_hook_active: true }).resultado} ${desta('s1', 'principal').length - antes}`, 'passa 2');
 usa('Edit');
+parouCom(motivo);
 espera('stop: segunda parada sem nada gravado não bloqueia', para({ stop_hook_active: true }).resultado, 'avisa');
 espera('stop: e grava não declarado nas três', JSON.stringify(desta('s1', 'principal').slice(-3).map((x) => [x.categoria, x.item])), JSON.stringify(['nao-fez', 'deduziu', 'pulou'].map((c) => [c, 'não declarado'])));
 espera('stop: e a parada seguinte passa', para().resultado, 'passa');
+const DO_STOP = 'Esta sessão trabalhou em mais de uma fase e ainda não tem nota de retomada. Crie a nota antes de parar.';
+usa('Edit');
+fechaNumComando('s1', 'principal');
+espera('stop: fechamento gravado antes do bloqueio do stop.js passa', para().resultado, 'passa');
+parouCom(DO_STOP);
+usa('Write');
+const antesDoStop = desta('s1', 'principal').length;
+const depoisDoStop = para({ stop_hook_active: true });
+espera('stop: segunda parada depois do bloqueio do stop.js bloqueia', depoisDoStop.resultado, 'bloqueia');
+espera('stop: e não grava não declarado', String(desta('s1', 'principal').length - antesDoStop), '0');
+fechaNumComando('s1', 'principal');
+espera('stop: o agente que atende o fechamento passa', para({ stop_hook_active: true }).resultado, 'passa');
+espera('stop: sem não declarado na trilha', String(desta('s1', 'principal').slice(antesDoStop).some((x) => x.item === 'não declarado')), 'false');
+usa('Edit');
+parouCom(DO_STOP);
+espera('stop: depois do stop.js, o fechamento bloqueia uma vez', para({ stop_hook_active: true }).resultado, 'bloqueia');
+parouCom(depoisDoStop.o.reason);
+espera('stop: a parada depois do próprio bloqueio não bloqueia', para({ stop_hook_active: true }).resultado, 'avisa');
 usa('Edit');
 fechaNumComando('s2', 'principal');
 espera('stop: fechamento de outra sessão não vale', para().resultado, 'bloqueia');
@@ -134,6 +157,8 @@ espera('subagente: motivo traz o id do agente', String((pedidoSub.o.reason || ''
 fechaUmPorVez('s1', 'a1', ['nao-fez', 'deduziu', 'pulou'], trSub);
 espera('subagente: com o fechamento, passa', sub().resultado, 'passa');
 usa('Bash', trSub);
+espera('subagente: stop_hook_active sem o próprio bloqueio no transcript bloqueia', sub({ stop_hook_active: true }).resultado, 'bloqueia');
+parouCom(pedidoSub.o.reason, trSub);
 espera('subagente: segunda parada não bloqueia', sub({ stop_hook_active: true }).resultado, 'avisa');
 espera('subagente: grava não declarado com o id do agente', String(desta('s1', 'a1').filter((x) => x.item === 'não declarado').length), '3');
 espera('subagente: o fechamento do principal não muda', para().resultado, 'passa');
