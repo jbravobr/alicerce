@@ -222,9 +222,11 @@ for (const [comando, esperado, dialeto] of [
 const T = (min) => Date.parse('2026-03-01T10:00:00Z') + min * 60000;
 const mudanca = (min, origem = 'principal') => evento.mudanca(T(min), 'src/a.js', origem);
 const publicacao = (min) => evento.publicacao(T(min), 'git commit -m "feat: x"');
-const commitDeSubagente = (min) => evento.commitDeSubagente(T(min), 'git commit -m "feat: b"');
-const sicko = (min, concluido = true) => evento.revisao(T(min), { id: `s${min}`, agente: 'alicerce:comment-sicko', prompt: 'revise o diff', model: 'opus', concluido });
-const agente = (min, model, prompt = 'revise o diff', concluido = true) => evento.revisao(T(min), { id: `a${min}${model}`, agente: 'general-purpose', prompt, model, concluido });
+const commitDeSubagente = (min, origem = 'subagente') => evento.commitDeSubagente(T(min), 'git commit -m "feat: b"', origem);
+const sicko = (min, concluido = T(min + 0.5)) => evento.revisao(T(min), { id: `s${min}`, agente: 'alicerce:comment-sicko', prompt: 'revise o diff', model: 'opus', concluido });
+const agente = (min, model, prompt = 'revise o diff', concluido = T(min + 0.5)) => evento.revisao(T(min), { id: `a${min}${model}`, agente: 'general-purpose', prompt, model, concluido });
+const digitou = (min) => ({ tipo: 'mensagem-do-usuario', ts: T(min) });
+const rodada = (min) => [mudanca(min), sicko(min + 1), agente(min + 2, 'fable'), agente(min + 3, 'opus')];
 const COMMIT = analisa('git commit -m "feat: x"');
 const PUSH = analisa('git push');
 const SEM_FATOS = { indice: [], arvore: [] };
@@ -254,10 +256,23 @@ for (const [nome, eventos, acao, fatos, esperado] of [
 	// W1: publicação sem mudança depois dela não recomeça a janela.
 	['commits seguidos usam a mesma revisão', [mudanca(1), sicko(2), agente(3, 'fable'), agente(4, 'opus'), publicacao(5), publicacao(6)], COMMIT, { indice: ['src/b.js'], arvore: [] }, 'libera'],
 	['mudança depois do commit recomeça a janela', [mudanca(1), sicko(2), agente(3, 'fable'), agente(4, 'opus'), publicacao(5), publicacao(6), mudanca(7)], COMMIT, SEM_FATOS, 'nega: sicko, painel'],
-	// W2: só conta a revisão lançada depois da primeira mudança da janela.
 	['painel de desenho antes do código não vale', [sicko(1), agente(2, 'fable'), agente(3, 'opus'), mudanca(4)], COMMIT, SEM_FATOS, 'nega: sicko, painel'],
-	['correção depois da revisão continua aceita', [mudanca(1), sicko(2), agente(3, 'fable'), agente(4, 'opus'), mudanca(5)], COMMIT, SEM_FATOS, 'libera'],
 	['sem mudança na janela, revisão na janela vale', [sicko(1), agente(2, 'fable'), agente(3, 'opus')], COMMIT, { indice: ['src/a.js'], arvore: [] }, 'libera'],
+	['correção depois do painel pede sicko e painel novos', [mudanca(1), sicko(2), agente(3, 'fable'), agente(4, 'opus'), mudanca(5)], COMMIT, SEM_FATOS, 'nega: sicko, painel'],
+	['correção com painel novo e sem sicko novo', [...rodada(1), mudanca(5), agente(6, 'fable'), agente(7, 'opus')], COMMIT, SEM_FATOS, 'nega: sicko'],
+	['correção com sicko e painel novos', [...rodada(1), ...rodada(5)], COMMIT, SEM_FATOS, 'libera'],
+	['edição do sicko depois da publicação não invalida o sicko', [...rodada(1), publicacao(5), sicko(6), mudanca(7, 's6'), agente(8, 'fable'), agente(9, 'opus')], COMMIT, SEM_FATOS, 'libera'],
+	['commit do sicko não invalida o sicko', [sicko(1), commitDeSubagente(2, 's1'), agente(3, 'fable'), agente(4, 'opus')], PUSH, SEM_FATOS, 'libera'],
+	['edição de outro sicko pede sicko novo', [mudanca(1), sicko(2), mudanca(3, 's9'), agente(4, 'fable'), agente(5, 'opus')], COMMIT, SEM_FATOS, 'nega: sicko'],
+	['painel lançado antes da edição do sicko', [mudanca(1), sicko(2), agente(3, 'fable'), agente(4, 'opus'), mudanca(5, 's2')], COMMIT, SEM_FATOS, 'nega: painel'],
+	['edição de um assento do painel pede painel novo', [mudanca(1), sicko(2), agente(3, 'fable'), agente(4, 'opus'), mudanca(5, 'a3fable')], COMMIT, SEM_FATOS, 'nega: sicko, painel'],
+	['revisão lançada junto com a mudança não conta', [mudanca(1), sicko(1), agente(1, 'fable'), agente(1, 'opus')], COMMIT, SEM_FATOS, 'nega: sicko, painel'],
+	['duas correções depois do painel, sem o usuário', [...rodada(1), ...rodada(5), ...rodada(9)], COMMIT, SEM_FATOS, 'nega: rodadas'],
+	['duas correções e o usuário depois da conclusão do último painel', [...rodada(1), ...rodada(5), digitou(8.75), ...rodada(9)], COMMIT, SEM_FATOS, 'libera'],
+	['duas correções e o usuário antes da conclusão do último painel', [...rodada(1), ...rodada(5), digitou(8.25), ...rodada(9)], COMMIT, SEM_FATOS, 'nega: rodadas'],
+	['cada correção depois do teto pede o usuário de novo', [...rodada(1), ...rodada(5), digitou(8.75), ...rodada(9), ...rodada(13)], COMMIT, SEM_FATOS, 'nega: rodadas'],
+	['publicação aceita recomeça a contagem das rodadas', [...rodada(1), ...rodada(5), publicacao(9), ...rodada(10)], COMMIT, SEM_FATOS, 'libera'],
+	['teto com a mensagem fora do formato', [...rodada(1), ...rodada(5), ...rodada(9)], analisa('git commit -m "arruma coisa"'), SEM_FATOS, 'nega: rodadas, mensagem'],
 	// W4: push, merge e PR pedem revisão só com commit de subagente na janela.
 	['push depois do commit aceito, com Edit sem commit', [mudanca(1), sicko(2), agente(3, 'fable'), agente(4, 'opus'), publicacao(5), mudanca(6)], PUSH, SEM_FATOS, 'libera'],
 	['push com Edit de subagente sem commit', [mudanca(1, 'subagente')], PUSH, SEM_FATOS, 'libera'],
@@ -297,13 +312,13 @@ for (const [mensagem, ok] of [
 	['Revert x', false],
 ]) espera(`mensagem ${JSON.stringify(mensagem)}`, String(decide([], { ...COMMIT, mensagens: [mensagem] }, SEM_FATOS).libera), String(ok));
 
-espera('linhaDoTempo: transcript com 300 mil linhas', (() => {
+espera('linhaDoTempo: transcript com 300 mil mensagens do usuário', (() => {
 	try {
 		return String(linhaDoTempo(new Array(300000).fill({ type: 'user', timestamp: '2026-03-01T10:00:00Z', message: { content: 'oi' } }), [], [os.tmpdir()]).length);
 	} catch (erro) {
 		return erro.message;
 	}
-})(), '0');
+})(), '300000');
 
 const base = fs.mkdtempSync(path.join(os.tmpdir(), 'alicerce-portao-'));
 const repo = path.join(base, 'repo');
@@ -344,7 +359,7 @@ function commitAceito(comando = 'git commit -m "feat: x"') {
 	return [u, resultado(u.message.content[0].id, '[master abc] feat: x')];
 }
 function transcript(...partes) {
-	fs.writeFileSync(tr, [usuario('oi'), ...partes.flat()].map((l) => JSON.stringify(l)).join('\n') + '\n');
+	fs.writeFileSync(tr, [{ ...usuario('oi'), timestamp: '2026-03-01T00:00:00.000Z' }, ...partes.flat()].map((l) => JSON.stringify(l)).join('\n') + '\n');
 }
 function subagente(...partes) {
 	fs.rmSync(path.join(base, 'sessao'), { recursive: true, force: true });
@@ -441,12 +456,16 @@ function commitComErro(texto) {
 	const u = uso('Bash', { command: 'git commit -m "feat: x"' });
 	return [u, resultado(u.message.content[0].id, texto, true)];
 }
-transcript(editaNoRepo(), revSicko(), revPainel(), commitComErro('PreToolUse:Bash hook error: Portão de revisão do alicerce: falta a revisão'), editaNoRepo());
-espera('portão: commit negado pelo portão não abre janela nova', v('git commit -m "feat: x"'), 'livre');
-transcript(editaNoRepo(), revSicko(), revPainel(), commitComErro('PreToolUse:Bash hook error: O log de decisões é só de acréscimo.'), editaNoRepo());
-espera('portão: commit negado por outro hook não abre janela nova', v('git commit -m "feat: x"'), 'livre');
-transcript(editaNoRepo(), revSicko(), revPainel(), commitComErro('Exit code 1\n[master abc] feat: x\nfatal: The current branch has no upstream branch'), editaNoRepo());
-espera('portão: commit que entrou e terminou em erro abre janela nova', v('git commit -m "feat: x"'), 'deny');
+for (const [nome, texto, esperado] of [
+	['commit negado pelo portão não abre janela nova', 'PreToolUse:Bash hook error: Portão de revisão do alicerce: falta a revisão', 'deny'],
+	['commit negado por outro hook não abre janela nova', 'PreToolUse:Bash hook error: O log de decisões é só de acréscimo.', 'deny'],
+	['commit que entrou e terminou em erro abre janela nova', 'Exit code 1\n[master abc] feat: x\nfatal: The current branch has no upstream branch', 'livre'],
+]) {
+	subagente(commitAceito('git add b.js && git commit -m "feat: b"'));
+	transcript(commitComErro(texto), editaNoRepo());
+	espera(`portão: ${nome}`, v('git push origin main'), esperado);
+}
+fs.rmSync(path.join(base, 'sessao'), { recursive: true, force: true });
 transcript(editaNoRepo(), uso('Bash', { command: 'git commit -m "feat: x"' }));
 espera('portão: o próprio commit, ainda sem resultado, não abre janela nova', v('git commit -m "feat: x"'), 'deny');
 transcript(editaNoRepo());
@@ -538,7 +557,56 @@ espera('portão: rg citando git push não consome a revisão', v('git commit -m 
 transcript(revSicko(), revPainel(), edita('a.js'));
 espera('portão: revisão antes da primeira mudança não vale', v('git commit -m "feat: x"'), 'deny');
 transcript(edita('a.js'), revSicko(), revPainel(), edita('b.js'));
-espera('portão: correção depois da revisão continua aceita', v('git commit -m "feat: x"'), 'livre');
+espera('portão: correção depois do painel pede sicko e painel novos', v('git commit -m "feat: x"'), 'deny');
+transcript(edita('a.js'), revSicko(), revPainel(), edita('b.js'), revSicko(), revPainel());
+espera('portão: correção com sicko e painel novos', v('git commit -m "feat: x"'), 'livre');
+{
+	const primeira = [...edita('a.js'), ...revSicko(), ...revPainel(), ...bash('git commit -am "feat: a"', '[master abc] feat: a')];
+	const lancado = revSicko();
+	const edicaoDoSicko = edita('b.js');
+	const painel = revPainel();
+	const meta = (conteudo) => fs.writeFileSync(path.join(pastaSub, 'agent-1.meta.json'), conteudo);
+	subagente(edicaoDoSicko);
+	transcript(primeira, lancado, painel);
+	meta(JSON.stringify({ agentType: 'alicerce:comment-sicko', toolUseId: lancado[0].message.content[0].id }));
+	espera('portão: edição do sicko depois da publicação não invalida o sicko', v('git commit -m "feat: x"'), 'livre');
+	meta(JSON.stringify({ agentType: 'alicerce:comment-sicko', toolUseId: 'toolu_outro' }));
+	espera('portão: edição de outro subagente pede sicko novo', v('git commit -m "feat: x"'), 'deny');
+	meta('não é json');
+	espera('portão: .meta.json ilegível conta como outro autor', v('git commit -m "feat: x"'), 'deny');
+	fs.rmSync(path.join(pastaSub, 'agent-1.meta.json'));
+	espera('portão: sem .meta.json, outro autor', v('git commit -m "feat: x"'), 'deny');
+	fs.rmSync(path.join(base, 'sessao'), { recursive: true, force: true });
+}
+const rodadaNoRepo = () => [...edita('a.js'), ...revSicko(), ...revPainel()];
+const digitado = (texto) => ({ ...usuario(texto), origin: { kind: 'human' } });
+const notificacao = (id) => ({ ...usuario(aviso(id, 'completed')), origin: { kind: 'task-notification' } });
+transcript(rodadaNoRepo(), rodadaNoRepo(), rodadaNoRepo());
+const teto = portao('git commit -m "feat: x"');
+espera('portão: duas correções depois do painel, sem o usuário', teto.veredito, 'deny');
+espera('portão: motivo do teto pede a mensagem do usuário, numa frase só', String(teto.motivo === 'Portão de revisão do alicerce: depois de 2 painéis seguidos de mudança, a publicação espera uma mensagem digitada pelo usuário depois da conclusão do último painel.'), 'true');
+for (const [nome, entrada, esperado] of [
+	['mensagem com origin human', () => digitado('pode seguir'), 'livre'],
+	['mensagem sem origin', () => usuario('pode seguir'), 'livre'],
+	['mensagem sem origin em blocos de texto', () => usuario([{ type: 'text', text: 'pode seguir' }]), 'livre'],
+	['task-notification', () => notificacao('toolu_x'), 'deny'],
+	['resultado de ferramenta', () => resultado('toolu_x', 'ok'), 'deny'],
+	['saída de hook com isMeta', () => ({ ...usuario('Stop hook feedback: grave uma linha no log'), isMeta: true }), 'deny'],
+	['resumo da compactação', () => ({ ...usuario('This session is being continued from a previous conversation.'), isCompactSummary: true }), 'deny'],
+]) {
+	transcript(rodadaNoRepo(), rodadaNoRepo(), entrada(), rodadaNoRepo());
+	espera(`portão: teto, ${nome} depois do último painel`, v('git commit -m "feat: x"'), esperado);
+}
+function rodadaAssincrona(antesDaConclusao) {
+	const inicio = [...edita('a.js'), ...revSicko()];
+	const lancados = revPainel(undefined, undefined, 'async');
+	const meio = antesDaConclusao.map(digitado);
+	return [...inicio, ...lancados, ...meio, ...lancados.filter((e) => e.type === 'assistant').map((e) => notificacao(e.message.content[0].id))];
+}
+transcript(rodadaNoRepo(), rodadaAssincrona(['pode seguir']), rodadaNoRepo());
+espera('portão: teto, mensagem do usuário antes da conclusão do último painel', v('git commit -m "feat: x"'), 'deny');
+transcript(rodadaNoRepo(), rodadaAssincrona([]), digitado('pode seguir'), rodadaNoRepo());
+espera('portão: teto, mensagem do usuário depois da notificação do último painel', v('git commit -m "feat: x"'), 'livre');
 transcript(edita('a.js'), revSicko(), revPainel(), bash('git commit -am "feat: a" && git push', 'Exit code 128\n[master abc] feat: a\nfatal: The current branch has no upstream branch', true), edita('b.js'));
 espera('portão: commit && push com erro no push abre janela nova', v('git commit -am "feat: b"'), 'deny');
 transcript(edita('a.js'), revSicko(), revPainel(), bash('git commit -am "feat: x"', '[master abc] feat: x'), edita('b.js'));
@@ -568,13 +636,14 @@ subagente(bash('git add b.js && git commit -m "feat: b"', '[master abc] feat: b'
 transcript();
 for (const c of [`awk 'BEGIN{system("git push")}'`, 'sed -n 1e\\ git\\ push x', 'rg --pre ./x "git push"', 'xargs -a f git push', 'ssh h git push', 'npx foo "git push"']) espera(`portão: ${c} com commit de subagente, sem revisão`, v(c), 'deny');
 espera('portão: rg -n citando git push continua livre', v('rg -n "git push" docs'), 'livre');
-const primeiroCommit = bash('git add b.js && git commit -m "feat: b"', '[master abc] feat: b');
-const revisaoDepois = [...revSicko(), ...revPainel()];
+const commitAntes = bash('git add b.js && git commit -m "feat: b"', '[master abc] feat: b');
 const desconhecido = bash('npx foo "git push"');
-const segundoCommit = bash('git add c.js && git commit -m "feat: c"', '[master abd] feat: c');
-subagente(primeiroCommit, segundoCommit);
-transcript(revisaoDepois, desconhecido);
-espera('portão: programa desconhecido citando git push não gasta a revisão', v('git push origin main'), 'livre');
+const edicaoDepois = edita('a.js');
+subagente(commitAntes);
+transcript(desconhecido, edicaoDepois);
+espera('portão: programa desconhecido citando git push não abre janela nova', v('git push origin main'), 'deny');
+transcript(desconhecido, edicaoDepois, revSicko(), revPainel());
+espera('portão: programa desconhecido citando git push, com revisão depois', v('git push origin main'), 'livre');
 subagente(bash('git add b.js && git commit -m "feat: b"', '[master abc] feat: b'));
 fs.mkdirSync(path.join(pastaSub, 'agent-2.jsonl'));
 transcript();
