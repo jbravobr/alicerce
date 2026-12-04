@@ -144,7 +144,8 @@ const MARCA = 'Portão de revisão do alicerce';
 
 const PASTA_DE_LOG = /(?:^|[\\/])\.audit[\\/]?$/i;
 const NOTA_DE_RETOMADA = /(?:^|[\\/])\.audit[\\/][^\\/]+-resume\.md$/i;
-const naoLog = (arquivo) => !EH_LOG.test(arquivo) && !PASTA_DE_LOG.test(arquivo) && !NOTA_DE_RETOMADA.test(arquivo);
+const JSONL_DE_LOG = /(?:^|[\\/])\.audit[\\/][^\\/]+\.jsonl$/i;
+const naoLog = (arquivo) => !EH_LOG.test(arquivo) && !PASTA_DE_LOG.test(arquivo) && !NOTA_DE_RETOMADA.test(arquivo) && !JSONL_DE_LOG.test(arquivo);
 
 // Os eventos da linha do tempo. ts é o instante em milissegundos; numa revisão, o do lançamento.
 const evento = {

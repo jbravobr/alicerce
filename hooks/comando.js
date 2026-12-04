@@ -247,8 +247,10 @@ function programa(palavra) {
 	return String(palavra || '').split(/[\\/]/).pop().toLowerCase().replace(/\.exe$/, '');
 }
 
+const SCRIPTS_DO_LOG = [SCRIPT_DO_LOG, path.join(__dirname, '..', 'scripts', 'fechamento.js')].map((s) => path.resolve(s).toLowerCase());
+
 function chamaScriptDoLog(p) {
-	return programa(p[0]) === 'node' && Boolean(p[1]) && path.resolve(p[1]).toLowerCase() === path.resolve(SCRIPT_DO_LOG).toLowerCase();
+	return programa(p[0]) === 'node' && Boolean(p[1]) && SCRIPTS_DO_LOG.includes(path.resolve(p[1]).toLowerCase());
 }
 
 const GIT_GLOBAL_COM_VALOR = new Set(['-C', '-c', '--git-dir', '--work-tree', '--namespace', '--super-prefix', '--attr-source']);
