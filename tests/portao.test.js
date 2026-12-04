@@ -263,7 +263,8 @@ for (const [nome, eventos, acao, fatos, esperado] of [
 	['correção com sicko e painel novos', [...rodada(1), ...rodada(5)], COMMIT, SEM_FATOS, 'libera'],
 	['edição do sicko depois da publicação não invalida o sicko', [...rodada(1), publicacao(5), sicko(6), mudanca(7, 's6'), agente(8, 'fable'), agente(9, 'opus')], COMMIT, SEM_FATOS, 'libera'],
 	['commit do sicko não invalida o sicko', [sicko(1), commitDeSubagente(2, 's1'), agente(3, 'fable'), agente(4, 'opus')], PUSH, SEM_FATOS, 'libera'],
-	['edição de outro sicko pede sicko novo', [mudanca(1), sicko(2), mudanca(3, 's9'), agente(4, 'fable'), agente(5, 'opus')], COMMIT, SEM_FATOS, 'nega: sicko'],
+	['edição de outro autor antes do painel não derruba o sicko', [mudanca(1), sicko(2), mudanca(3, 's9'), agente(4, 'fable'), agente(5, 'opus')], COMMIT, SEM_FATOS, 'libera'],
+	['correção do principal antes do painel não derruba o sicko', [mudanca(1), sicko(2), mudanca(3), agente(4, 'fable'), agente(5, 'opus')], COMMIT, SEM_FATOS, 'libera'],
 	['painel lançado antes da edição do sicko', [mudanca(1), sicko(2), agente(3, 'fable'), agente(4, 'opus'), mudanca(5, 's2')], COMMIT, SEM_FATOS, 'nega: painel'],
 	['edição de um assento do painel pede painel novo', [mudanca(1), sicko(2), agente(3, 'fable'), agente(4, 'opus'), mudanca(5, 'a3fable')], COMMIT, SEM_FATOS, 'nega: sicko, painel'],
 	['revisão lançada junto com a mudança não conta', [mudanca(1), sicko(1), agente(1, 'fable'), agente(1, 'opus')], COMMIT, SEM_FATOS, 'nega: sicko, painel'],
@@ -571,16 +572,29 @@ espera('portão: correção com sicko e painel novos', v('git commit -m "feat: x
 	meta(JSON.stringify({ agentType: 'alicerce:comment-sicko', toolUseId: lancado[0].message.content[0].id }));
 	espera('portão: edição do sicko depois da publicação não invalida o sicko', v('git commit -m "feat: x"'), 'livre');
 	meta(JSON.stringify({ agentType: 'alicerce:comment-sicko', toolUseId: 'toolu_outro' }));
-	espera('portão: edição de outro subagente pede sicko novo', v('git commit -m "feat: x"'), 'deny');
+	espera('portão: edição de outro subagente antes do painel não derruba o sicko', v('git commit -m "feat: x"'), 'livre');
 	meta('não é json');
-	espera('portão: .meta.json ilegível conta como outro autor', v('git commit -m "feat: x"'), 'deny');
+	espera('portão: .meta.json ilegível, edição antes do painel', v('git commit -m "feat: x"'), 'livre');
 	fs.rmSync(path.join(pastaSub, 'agent-1.meta.json'));
-	espera('portão: sem .meta.json, outro autor', v('git commit -m "feat: x"'), 'deny');
+	espera('portão: sem .meta.json, edição antes do painel', v('git commit -m "feat: x"'), 'livre');
+	fs.rmSync(path.join(base, 'sessao'), { recursive: true, force: true });
+}
+for (const [papel, esperado] of [['revisao', 'livre'], ['correcao', 'deny']]) {
+	const antes = [...edita('a.js'), ...revSicko()];
+	const painel = revPainel(`Papel: ${papel}\nrevise o diff`);
+	subagente(bash('git init -q /tmp/r && git -C /tmp/r commit --allow-empty -m "test: sonda"', '[master abc] test: sonda'));
+	fs.writeFileSync(path.join(pastaSub, 'agent-1.meta.json'), JSON.stringify({ agentType: 'general-purpose', toolUseId: painel[2].message.content[0].id }));
+	transcript(antes, painel);
+	espera(`portão: commit do assento do painel com Papel: ${papel}`, v('git commit -m "feat: x"'), esperado);
 	fs.rmSync(path.join(base, 'sessao'), { recursive: true, force: true });
 }
 const rodadaNoRepo = () => [...edita('a.js'), ...revSicko(), ...revPainel()];
 const digitado = (texto) => ({ ...usuario(texto), origin: { kind: 'human' } });
 const notificacao = (id) => ({ ...usuario(aviso(id, 'completed')), origin: { kind: 'task-notification' } });
+function pergunta(erro) {
+	const u = uso('AskUserQuestion', { questions: [{ question: 'Autoriza a rodada 3?', options: [{ label: 'Sim' }, { label: 'Pausar' }] }] });
+	return [u, resultado(u.message.content[0].id, 'Your questions have been answered: "Autoriza a rodada 3?"="Sim".', erro)];
+}
 transcript(rodadaNoRepo(), rodadaNoRepo(), rodadaNoRepo());
 const teto = portao('git commit -m "feat: x"');
 espera('portão: duas correções depois do painel, sem o usuário', teto.veredito, 'deny');
@@ -590,6 +604,10 @@ for (const [nome, entrada, esperado] of [
 	['mensagem sem origin', () => usuario('pode seguir'), 'livre'],
 	['mensagem sem origin em blocos de texto', () => usuario([{ type: 'text', text: 'pode seguir' }]), 'livre'],
 	['task-notification', () => notificacao('toolu_x'), 'deny'],
+	['resposta do AskUserQuestion', () => pergunta(false), 'livre'],
+	['AskUserQuestion com erro', () => pergunta(true), 'deny'],
+	['mensagem na fila com origin human', () => ({ type: 'attachment', timestamp: ts(), attachment: { type: 'queued_command', prompt: 'pode seguir', commandMode: 'prompt', origin: { kind: 'human' } } }), 'livre'],
+	['notificação na fila', () => naFila('toolu_x'), 'deny'],
 	['resultado de ferramenta', () => resultado('toolu_x', 'ok'), 'deny'],
 	['saída de hook com isMeta', () => ({ ...usuario('Stop hook feedback: grave uma linha no log'), isMeta: true }), 'deny'],
 	['resumo da compactação', () => ({ ...usuario('This session is being continued from a previous conversation.'), isCompactSummary: true }), 'deny'],
