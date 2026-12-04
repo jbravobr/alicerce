@@ -29,12 +29,13 @@ Num trabalho com fases, o `stop.js` cobra a nota de retomada quando a fase muda,
 
 ### Regras
 
-As regras ficam em dois arquivos, porque cada saída de hook tem teto de 10.000 caracteres:
+As regras ficam em três arquivos, porque cada saída de hook tem teto de 10.000 caracteres:
 
 - `regras/sessao-1.md`: os gatilhos (seção Inegociáveis), os princípios, a autonomia, o formato da resposta e a tabela de playbooks.
 - `regras/sessao-2.md`: a política de subagentes e o registro de decisões.
+- `regras/fechamento.md`: o fechamento do turno.
 
-O hook `hooks/regras.js` entrega as duas partes no início de cada sessão, inclusive depois de `resume` e `compact`. Ele também as entrega no início de cada subagente, junto com o `worker.md`, o contrato do subagente. O hook garante a entrega. O modelo ainda decide se segue as regras.
+O hook `hooks/regras.js` entrega as três partes no início de cada sessão, inclusive depois de `resume` e `compact`. Ele também as entrega no início de cada subagente, junto com o `worker.md`, o contrato do subagente. O hook garante a entrega. O modelo ainda decide se segue as regras.
 
 Os oito princípios são Protocolo da preguiça, Ataque a premissa, Codifique a lição na estrutura, Modele o domínio, Disciplina de fronteira, Prove que funciona, Corrija a causa raiz e Sequencie em unidades verificáveis.
 
@@ -51,6 +52,7 @@ O `hooks/hooks.json` registra estes hooks:
 | `portao.js` | Antes de `Bash` e `PowerShell` | Toda publicação do agente principal passa por revisão. Publicação é `git commit`, `merge`, `cherry-pick`, `revert`, `am` e `push`, e também `gh pr create`, `gh pr merge` e `origin pr create`. A janela começa na última publicação aceita do agente principal que tem mudança depois dela. Uma publicação sem mudança depois dela não recomeça a janela, então commits pequenos seguidos usam a mesma revisão. Mudança é um `Edit`, `Write` ou `NotebookEdit` sem erro, do agente principal ou de subagente, em arquivo fora dos logs, em qualquer worktree do repositório, ou um commit de subagente. Para o portão, a nota de retomada `.audit/*-resume.md` conta como log. A revisão é um `alicerce:comment-sicko` concluído e um par de painel concluído, lançados depois da primeira mudança da janela. O par é duas chamadas `Agent` com o mesmo `prompt`, uma em `fable` e outra em `opus`. Um commit, `cherry-pick`, `revert` ou `am` exige revisão quando a janela tem mudança ou quando o commit leva arquivo fora dos logs. Um push, merge ou PR exige revisão só quando a janela tem commit de subagente. O hook nega push e PR de subagente e deixa passar as outras chamadas de subagente. Ele também nega o `git commit` cujo primeiro `-m` não começa com `type(scope): subject`, `fixup!`, `squash!`, `amend!`, `Merge ` ou `Revert "`. |
 | `integrity.js` | Depois de `Bash` e `PowerShell` | O log ainda começa com a cópia guardada antes do comando. Se não começa, o hook restaura a cópia, explica o motivo ao agente e avisa você. |
 | `stop.js` | No fim de cada turno | Uma sessão que editou o projeto deixa uma linha no log. Sem ela, o hook devolve o turno uma vez. Na segunda tentativa, ele mesmo grava uma linha com `result` igual a `open`. O hook também devolve o turno uma vez quando a sessão gravou uma linha `open`, no trecho do log que começa na linha `start` dela, e nenhuma linha posterior cita o `ts` completo dela. O motivo traz a lista dessas linhas. O hook ainda devolve o turno uma vez para cobrar a nota de retomada, no mesmo bloqueio das outras regras. A nota é só o `.audit/<slug>-resume.md` da raiz, com o `<slug>` tirado da branch como no passo 4 do playbook **Pausar com segurança**. Com HEAD destacado ou fora de git, o `<slug>` é `sessao-` seguido dos 8 primeiros caracteres do id da sessão. Se o git falha de outro jeito, o hook não cobra a nota e avisa você. Para essa cobrança, as linhas da sessão são as do mesmo trecho do log, sem a fase `registro-automático` e sem `phase` vazia. Sem linhas da sessão ou sem id da sessão, o hook nunca cobra a nota. Na nota, o hook lê só a primeira linha `Fase atual: <fase>`, que pode vir com `**`, crase ou marcador de lista. A nota ausente é cobrada quando as linhas da sessão têm duas ou mais fases distintas. A nota com `Fase atual: concluído` é cobrada nesse mesmo caso, e só quando o arquivo foi gravado antes do `ts` da linha mais nova da sessão ou quando uma linha da sessão tem `ts` inválido. A nota marcada depois da última decisão encerra o trabalho. A nota com outra fase é cobrada quando essa fase não é a `phase` da linha mais nova da sessão. A comparação não diferencia maiúsculas de minúsculas e junta espaços seguidos. A nota sem a linha é sempre cobrada. Uma linha do log com `ts` inválido conta como a mais antiga. O motivo traz o caminho da nota e aponta para o passo 4 do playbook. Ele cita a `phase` só quando ela tem até 40 caracteres entre letras, dígitos, espaços, pontos, hífens e sublinhados. Senão, cita o `ts` da linha. O hook não escreve a nota. |
+| `fechamento.js` | `Stop` e `SubagentStop` | Um turno que usou `Edit`, `Write`, `NotebookEdit`, `Bash` ou `PowerShell` termina com o fechamento do agente. Sem o fechamento, o hook devolve o turno uma vez. A seção [Fechamento do turno](#fechamento-do-turno) traz os detalhes. |
 
 A política do `Agent` aceita `model` igual a `opus`, `fable` ou `sonnet`. O hook tira o `effort` do papel, pela tabela de `hooks/papeis.js`, e ignora o valor passado. A linha `Escala:` sobe a `correcao` um passo quando cita o `ts` de duas linhas do log com `result` igual a `falhou` na mesma `phase`. Um fork fica de fora. O `hooks/logs.js` é o código comum dos hooks do log.
 
@@ -108,6 +110,22 @@ No primeiro uso num repositório, as regras mandam o agente acrescentar estas li
 decisions.tsv text eol=lf merge=union
 .audit/*.tsv text eol=lf merge=union
 ```
+
+### Fechamento do turno
+
+Todo turno que usa `Edit`, `Write`, `NotebookEdit`, `Bash` ou `PowerShell` termina com o fechamento. O fechamento diz o que o agente não fez (`nao-fez`), o que deduziu (`deduziu`) e o que pulou ou deixou para trás (`pulou`). Cada item vira uma linha. Uma categoria sem item leva o item `nenhum`. O agente grava o fechamento por último, depois do log de decisões. A resposta final mostra os itens na tabela `| Fechamento | Item | Motivo |`.
+
+O agente grava cada item com o `scripts/fechamento.js`. Cada chamada acrescenta uma linha e cria a pasta quando ela falta:
+
+```text
+node <plugin>/scripts/fechamento.js <sessao> <agente> <nao-fez|deduziu|pulou> <item> <motivo>
+```
+
+O agente principal usa `principal` como `<agente>`, e um subagente usa o `agent_id` dele. As regras entregues já trazem o comando com a sessão e o agente preenchidos. O arquivo é o `.audit/fechamento.jsonl` na raiz do checkout principal do repositório, mesmo dentro de uma worktree. Fora de git, ele fica na pasta onde o comando roda. Cada linha é um objeto JSON com `ts`, `sessao`, `agente`, `categoria`, `item` e `motivo`.
+
+O `hooks/fechamento.js` confere o fechamento em `Stop` e em `SubagentStop`, quando o agente usou uma dessas cinco ferramentas. O fechamento atual são os itens deste agente nesta sessão gravados depois da última chamada a essas ferramentas que não gravou item. Uma chamada gravou item quando um item deste agente foi gravado entre ela e a próxima chamada a essas ferramentas. Se falta uma das três categorias no fechamento atual, o hook devolve o turno uma vez. O motivo traz o comando e pede a tabela. Na segunda tentativa, com `stop_hook_active`, o hook nunca devolve o turno. Ele grava `não declarado` nas categorias que faltam e avisa você. Um turno só de texto depois do fechamento passa.
+
+Para que branches que acrescentam itens se juntem sem conflito, ponha a linha `.audit/*.jsonl text eol=lf merge=union` no `.gitattributes`. As regras não pedem essa linha ao agente.
 
 ### Scripts
 
@@ -205,7 +223,7 @@ Antes de mudar um arquivo, o `install.js` guarda a versão anterior com o sufixo
 	node tests/run.js
 	```
 
-	O comando imprime a contagem de cada uma das seis suítes e sai com 1 se um caso falha. Na versão 3.5.1, a última linha é `total: 809 ok, 0 falha(s)`.
+	O comando imprime a contagem de cada uma das sete suítes e sai com 1 se um caso falha. Na versão 3.5.1, a última linha é `total: 809 ok, 0 falha(s)`.
 
 As suítes chamam os hooks e os scripts com entradas fixas. Elas não abrem sessão nem chamam modelo.
 

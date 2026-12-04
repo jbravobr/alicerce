@@ -8,24 +8,31 @@
 
 const fs = require('fs');
 const path = require('path');
+const { PRINCIPAL } = require('../scripts/fechamento');
 
 const RAIZ = path.resolve(__dirname, '..');
 const PARTES = {
 	'sessao-1': ['regras/sessao-1.md'],
 	'sessao-2': ['regras/sessao-2.md'],
+	'sessao-3': ['regras/fechamento.md'],
 	'subagente-1': ['regras/sessao-1.md'],
 	'subagente-2': ['worker.md', 'regras/sessao-2.md'],
+	'subagente-3': ['regras/fechamento.md'],
 };
 
 const parte = process.argv[2];
 try {
+	let evento = {};
+	try {
+		evento = JSON.parse(fs.readFileSync(0, 'utf8'));
+	} catch {}
 	const arquivos = PARTES[parte];
 	if (!arquivos) throw new Error(`parte desconhecida: ${parte}`);
-	const texto = arquivos
-		.map((f) => fs.readFileSync(path.join(RAIZ, f), 'utf8'))
-		.join('\n')
-		.split('<ALICERCE>')
-		.join(RAIZ.replace(/\\/g, '/'));
+	const marcas = { '<ALICERCE>': RAIZ.replace(/\\/g, '/'), '<SESSAO>': evento.session_id, '<AGENTE>': parte.startsWith('subagente') ? evento.agent_id : PRINCIPAL };
+	const texto = Object.entries(marcas).reduce(
+		(t, [marca, valor]) => (valor ? t.split(marca).join(valor) : t),
+		arquivos.map((f) => fs.readFileSync(path.join(RAIZ, f), 'utf8')).join('\n'),
+	);
 	if (parte.startsWith('subagente')) {
 		process.stdout.write(JSON.stringify({ hookSpecificOutput: { hookEventName: 'SubagentStart', additionalContext: texto } }));
 	} else {

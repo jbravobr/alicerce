@@ -1,3 +1,4 @@
 decisions.tsv text eol=lf merge=union export-ignore
 .audit/*.tsv text eol=lf merge=union
+.audit/*.jsonl text eol=lf merge=union
 tests/gabarito-log-ps1/*.tsv text eol=lf
