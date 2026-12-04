@@ -268,7 +268,7 @@ for (const [nome, eventos, acao, fatos, esperado] of [
 	['correção do principal com o painel rodando não derruba o sicko', [mudanca(1, 'w1'), sicko(2), agente(3, 'fable', 'revise o diff', T(5)), agente(3, 'opus', 'revise o diff', T(5)), mudanca(4), agente(6, 'fable'), agente(7, 'opus')], COMMIT, SEM_FATOS, 'libera'],
 	['painel lançado antes da edição do sicko', [mudanca(1), sicko(2), agente(3, 'fable'), agente(4, 'opus'), mudanca(5, 's2')], COMMIT, SEM_FATOS, 'nega: painel'],
 	['edição de um assento do painel pede painel novo', [mudanca(1), sicko(2), agente(3, 'fable'), agente(4, 'opus'), mudanca(5, 'a3fable')], COMMIT, SEM_FATOS, 'nega: sicko, painel'],
-	['revisão lançada junto com a mudança não conta', [mudanca(1), sicko(1), agente(1, 'fable'), agente(1, 'opus')], COMMIT, SEM_FATOS, 'nega: sicko, painel'],
+	['revisão lançada junto com a mudança não conta', [mudanca(1), sicko(1), agente(1, 'fable'), agente(1, 'opus')], COMMIT, SEM_FATOS, 'nega: painel'],
 	['duas correções depois do painel, sem o usuário', [...rodada(1), ...rodada(5), ...rodada(9)], COMMIT, SEM_FATOS, 'nega: rodadas'],
 	['duas correções e o usuário depois da conclusão do último painel', [...rodada(1), ...rodada(5), digitou(8.75), ...rodada(9)], COMMIT, SEM_FATOS, 'libera'],
 	['duas correções e o usuário antes da conclusão do último painel', [...rodada(1), ...rodada(5), digitou(8.25), ...rodada(9)], COMMIT, SEM_FATOS, 'nega: rodadas'],

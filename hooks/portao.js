@@ -536,7 +536,7 @@ const emOrdem = (a, b) => a.ts - b.ts || mudaOProjeto(a) - mudaOProjeto(b);
 function passo(r, e) {
 	if (e.tipo === 'revisao' && e.concluido) return { ...r, revisoes: [...r.revisoes, e] };
 	if (!mudaOProjeto(e)) return r;
-	const superou = fechouPainel(r.revisoes);
+	const superou = fechouPainel(r.revisoes.filter((v) => v.concluido <= e.ts));
 	return {
 		revisoes: r.revisoes.filter((v) => v.agente === SICKO && (!superou || v.id === e.origem)),
 		superados: r.superados + (superou ? 1 : 0),
