@@ -1,10 +1,6 @@
 // Hook SessionStart e SubagentStart. Entrega uma parte das regras do alicerce,
 // que um plugin não pode carregar como CLAUDE.md. Cada saída de hook tem teto de
 // 10.000 caracteres, por isso as regras vêm em partes.
-// Uso: node regras.js <parte>
-//   sessao-1, sessao-2         na sessão principal: texto simples no stdout
-//   subagente-1, subagente-2   em todo subagente: additionalContext
-// O marcador <ALICERCE> vira a raiz do plugin, que muda a cada versão instalada.
 
 const fs = require('fs');
 const path = require('path');
