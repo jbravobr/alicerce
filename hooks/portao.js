@@ -537,7 +537,6 @@ function passo(r, e) {
 
 // A decisão, pura. fatos: { indice, arvore, subagentesIlegiveis }. indice e arvore
 // são os arquivos de git diff --cached e de git diff, ou null quando o git falhou.
-// A janela começa na última publicação aceita com mudança depois dela.
 function decide(eventos, acao, fatos) {
 	// Sem espalhar a lista em Math.max: um transcript longo estoura a pilha.
 	const ultimaMudanca = eventos.reduce((m, e) => (mudaOProjeto(e) ? Math.max(m, e.ts) : m), -Infinity);
