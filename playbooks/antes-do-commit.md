@@ -2,7 +2,7 @@
 
 **A revisão é sua. Ela vem antes de toda publicação.** Publicação é todo `git commit`, `merge`, `cherry-pick`, `revert`, `am` e `push`, e todo `gh pr create`, `gh pr merge` e `origin pr create`. Um hook confere cada publicação do agente principal contra a revisão da janela.
 
-A janela começa na última publicação aceita do agente principal que tem mudança depois dela. Uma publicação sem mudança depois dela não recomeça a janela. Por isso, commits pequenos seguidos usam a mesma revisão. A revisão conta só se foi lançada depois da última mudança de outro autor. Por isso, lance o painel depois que o `alicerce:comment-sicko` terminar de editar.
+A janela começa na última publicação aceita do agente principal que tem mudança depois dela. Uma publicação sem mudança depois dela não recomeça a janela. Por isso, commits pequenos seguidos usam a mesma revisão. O painel conta só se foi lançado depois da última mudança. O `alicerce:comment-sicko` deixa de contar quando outro autor muda o projeto depois de um painel concluído. Por isso, lance o painel depois que o `alicerce:comment-sicko` terminar e depois das suas correções aos achados dele.
 
 O hook nega a publicação sem a revisão dos passos 1 a 3 nestes casos:
 

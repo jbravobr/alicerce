@@ -3,6 +3,7 @@ const os = require('os');
 const path = require('path');
 const { execFileSync } = require('child_process');
 const { raizDoProjeto } = require('./logs');
+const { lePapel } = require('./papeis');
 const { EH_LOG, LEITURA, le, programa, chamaScriptDoLog, subcomandoGit } = require('./comando');
 
 const SEQUENCIA = ['--abort', '--quit', '--continue'];
@@ -458,13 +459,21 @@ function notificadosDe(entradas) {
 
 // O comando não rodou: o portão ou outro hook PreToolUse o negou.
 const NAO_RODOU = new RegExp(`^PreToolUse:\\S+ hook error:|${MARCA}`);
-const digitada = (e) => e.type === 'user' && (e.origin ? e.origin.kind === 'human' : !e.isMeta && !e.isCompactSummary && textoDe(e.message?.content).trim() !== '');
+const respondeu = (e, chamadas) => Array.isArray(e.message?.content) && e.message.content.some((b) => b?.type === 'tool_result' && !b.is_error && chamadas.get(b.tool_use_id)?.name === 'AskUserQuestion');
+const digitada = (e, chamadas) =>
+	(e.attachment?.type === 'queued_command' && e.attachment.origin?.kind === 'human') ||
+	(e.type === 'user' && ((e.origin ? e.origin.kind === 'human' : !e.isMeta && !e.isCompactSummary && textoDe(e.message?.content).trim() !== '') || respondeu(e, chamadas)));
 
 // O arquivo repete chamadas, uma cópia sem timestamp: conta cada id uma vez.
 // raizes: as worktrees do repositório; a primeira resolve caminho relativo.
 // Publicação e commit de subagente entram só quando o parser confirma.
 function linhaDoTempo(principal, subagentes, raizes) {
 	const notificados = notificadosDe(principal);
+	const chamadas = new Map(principal.flatMap((e) => (Array.isArray(e.message?.content) ? e.message.content : [])).filter((b) => b?.type === 'tool_use').map((b) => [b.id, b]));
+	const revisor = (origem) => {
+		const b = chamadas.get(origem);
+		return b?.name === 'Agent' && b.input?.subagent_type !== SICKO && lePapel(String(b.input?.prompt || '')).papel === 'revisao';
+	};
 	const noProjeto = (arquivo) => {
 		const absoluto = path.resolve(raizes[0], caminhoLocal(arquivo));
 		return naoLog(absoluto) && raizes.some((raiz) => dentroDe(raiz, absoluto));
@@ -478,7 +487,7 @@ function linhaDoTempo(principal, subagentes, raizes) {
 		if (b.name === 'Bash' || b.name === 'PowerShell') {
 			const comando = String(input.command || '');
 			if (!analisa(comando, dialetoDa(b.name)).verbos.size) return null;
-			if (origem !== 'principal') return r?.erro ? null : evento.commitDeSubagente(ts, comando, origem);
+			if (origem !== 'principal') return r?.erro || revisor(origem) ? null : evento.commitDeSubagente(ts, comando, origem);
 			return r && (!r.erro || !NAO_RODOU.test(r.texto)) ? evento.publicacao(ts, comando) : null;
 		}
 		if (b.name === 'Agent' && origem === 'principal') {
@@ -494,7 +503,7 @@ function linhaDoTempo(principal, subagentes, raizes) {
 		for (const e of entradas) {
 			const ts = Date.parse(e.timestamp);
 			if (!Number.isFinite(ts)) continue;
-			if (origem === 'principal' && digitada(e)) eventos.push(evento.mensagemDoUsuario(ts));
+			if (origem === 'principal' && digitada(e, chamadas)) eventos.push(evento.mensagemDoUsuario(ts));
 			if (!Array.isArray(e.message?.content)) continue;
 			for (const b of e.message.content) {
 				if (b?.type !== 'tool_use' || vistos.has(b.id)) continue;
@@ -529,7 +538,7 @@ function passo(r, e) {
 	if (!mudaOProjeto(e)) return r;
 	const superou = fechouPainel(r.revisoes);
 	return {
-		revisoes: r.revisoes.filter((v) => v.agente === SICKO && v.id === e.origem),
+		revisoes: r.revisoes.filter((v) => v.agente === SICKO && (!superou || v.id === e.origem)),
 		superados: r.superados + (superou ? 1 : 0),
 		superado: superou ? r.revisoes.reduce((m, v) => (v.agente === SICKO ? m : Math.max(m, v.concluido)), -Infinity) : r.superado,
 	};
@@ -566,7 +575,7 @@ function motivo(falta) {
 	const partes = [];
 	const revisao = falta.filter((f) => Object.hasOwn(FALTA, f)).map((f) => FALTA[f]);
 	if (revisao.length) {
-		partes.push(`o projeto mudou desde a última publicação aceita, e falta ${revisao.join('; e ')}. A janela começa na última publicação aceita desta sessão (commit, merge, cherry-pick, revert, am, push ou PR) que teve mudança depois dela. Só contam revisões já concluídas e lançadas depois da última mudança de outro autor, então uma mudança depois do painel pede sicko e painel novos. Push, merge e PR pedem a revisão só quando um subagente commitou na janela. Siga o playbook antes-do-commit, em ${PLAYBOOK}. O usuário pode publicar ele mesmo, fora do portão, com \`! git commit ...\`.`);
+		partes.push(`o projeto mudou desde a última publicação aceita, e falta ${revisao.join('; e ')}. A janela começa na última publicação aceita desta sessão (commit, merge, cherry-pick, revert, am, push ou PR) que teve mudança depois dela. Só contam revisões já concluídas. O painel conta só quando foi lançado depois da última mudança, e uma mudança depois do painel pede sicko e painel novos. Push, merge e PR pedem a revisão só quando um subagente commitou na janela. Siga o playbook antes-do-commit, em ${PLAYBOOK}. O usuário pode publicar ele mesmo, fora do portão, com \`! git commit ...\`.`);
 	}
 	if (falta.includes('rodadas')) partes.push(`depois de ${PAINEIS_SEM_O_USUARIO} painéis seguidos de mudança, a publicação espera uma mensagem digitada pelo usuário depois da conclusão do último painel.`);
 	if (falta.includes('mensagem')) {

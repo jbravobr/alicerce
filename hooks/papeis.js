@@ -67,14 +67,18 @@ function escalaValida(texto, { linhas, ilegiveis }, agora) {
 	return { valida: false, situacao };
 }
 
-function decidePapel({ prompt, effortPedido, tipo, linhas, ilegiveis, agora }) {
+function lePapel(prompt) {
 	const [primeira = '', segunda = ''] = prompt
 		.split(/\r?\n/)
 		.filter((linha) => linha.trim())
 		.map((linha) => linha.replace(DECORACAO, ''));
 	const lido = PAPEL.exec(primeira);
 	const valor = lido ? lido[1].replace(PONTUACAO_FINAL, '') : '';
-	const papel = semAcento(valor);
+	return { lido, valor, papel: semAcento(valor), segunda };
+}
+
+function decidePapel({ prompt, effortPedido, tipo, linhas, ilegiveis, agora }) {
+	const { lido, valor, papel, segunda } = lePapel(prompt);
 	if (!Object.hasOwn(PAPEIS, papel)) {
 		const achado = !lido ? 'falta a linha Papel: na primeira linha não vazia do prompt' : valor ? `o papel ${valor} não existe` : 'a linha Papel: está vazia';
 		return nega(`${achado}. A primeira linha do prompt é Papel: <papel>, e o hook define o effort pelo papel. Papéis: ${TABELA}.`);
@@ -99,4 +103,4 @@ function decidePapel({ prompt, effortPedido, tipo, linhas, ilegiveis, agora }) {
 	return define(papel, ESFORCOS[Math.min(passo, ESFORCOS.length - 1)], Boolean(escala), effortPedido);
 }
 
-module.exports = { PAPEIS, decidePapel };
+module.exports = { PAPEIS, decidePapel, lePapel };
