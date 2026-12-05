@@ -93,6 +93,10 @@ espera('ler: sem citar o log', guard(B('echo x >> outro.tsv')), 'livre');
 const SCRIPT_JS = path.join(HOOKS, '..', 'scripts', 'log.js');
 espera('script: node literal com aspas', guard(P(`node "${SCRIPT_JS}" C:\\r\\decisions.tsv f "d" "w" "e" r`)), 'livre');
 espera('script: node.exe literal', guard(B(`node.exe ${SCRIPT_JS.replace(/\\/g, '/')} decisions.tsv f d w e r`)), 'livre');
+const FECHAMENTO_JS = path.join(HOOKS, '..', 'scripts', 'fechamento.js').replace(/\\/g, '/');
+espera('script: fechamento com item que cita o log', guard(B(`node "${FECHAMENTO_JS}" s1 principal pulou "não reli o decisions.tsv" "fora do escopo"`)), 'livre');
+espera('script: fechamento com item que cita o log, no PowerShell', guard(P(`node "${FECHAMENTO_JS}" s1 principal nao-fez "linha no .audit/obra.tsv" "fora do escopo"`)), 'livre');
+espera('esc: fechamento e redirect', guard(B(`node "${FECHAMENTO_JS}" s1 principal pulou x y > decisions.tsv`)), 'deny');
 espera('script: outro log.js', guard(B('node C:/x/scripts/log.js decisions.tsv f d w e r')), 'deny');
 espera('script: node -e antes do script', guard(B(`node -e "require('fs').rmSync('decisions.tsv')" ${SCRIPT_JS.replace(/\\/g, '/')} decisions.tsv f d w e r`)), 'deny');
 // Segunda revisão de segurança: substituição, escritores na lista de leitura e git --output=.

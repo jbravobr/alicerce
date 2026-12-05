@@ -103,6 +103,9 @@ for (const [comando, esperado, dialeto] of [
 	['Select-String -Path README.md -Pattern "git push"', 'nada'],
 	[`node ${path.join(__dirname, '..', 'scripts', 'log.js').replace(/\\/g, '/')} decisions.tsv F1 "git commit -a só depois do painel" w e r`, 'nada'],
 	[`node ${path.join(__dirname, '..', 'scripts', 'log.js')} decisions.tsv F1 "git commit -a só depois do painel" w e r`, 'nada', 'powershell'],
+	[`node "${path.join(__dirname, '..', 'scripts', 'fechamento.js').replace(/\\/g, '/')}" s1 principal nao-fez "git commit" "o usuário pediu sem commit"`, 'nada'],
+	[`node "${path.join(__dirname, '..', 'scripts', 'fechamento.js').replace(/\\/g, '/')}" s1 a1 nao-fez "git push e gh pr create" "ficam com o principal"`, 'nada'],
+	[`node "${path.join(__dirname, '..', 'scripts', 'fechamento.js')}" s1 principal pulou "git commit do decisions.tsv" "depois"`, 'nada', 'powershell'],
 	['bash deploy.sh', 'nada'],
 	['git add decisions.tsv && git commit -m "chore: trilha" 2>&1', 'publica commit msg=chore: trilha'],
 	['git commit -m "chore: trilha" 2>/dev/null', 'publica commit msg=chore: trilha'],
@@ -176,6 +179,7 @@ for (const [comando, esperado, dialeto] of [
 	['git add .audit && git commit -m "chore: trilha"', 'publica commit msg=chore: trilha'],
 	['git add ./decisions.tsv && git commit -m "chore: trilha"', 'publica commit msg=chore: trilha'],
 	['git add .audit/tarefa-resume.md decisions.tsv && git commit -m "chore: trilha"', 'publica commit msg=chore: trilha'],
+	['git add .audit/fechamento.jsonl decisions.tsv && git commit -m "chore: trilha"', 'publica commit msg=chore: trilha'],
 	// P8: opções do gh antes e depois de pr; a CLI do Origin.
 	['gh pr -R o/r create --fill', 'publica'],
 	['gh -R o/r pr merge 12', 'publica'],
@@ -246,6 +250,7 @@ for (const [nome, eventos, acao, fatos, esperado] of [
 	['commit de subagente na janela', [commitDeSubagente(1)], PUSH, SEM_FATOS, 'nega: sicko, painel'],
 	['índice com código', [], COMMIT, { indice: ['src/a.js'], arvore: [] }, 'nega: sicko, painel'],
 	['índice só com logs', [], COMMIT, { indice: ['decisions.tsv', '.audit/t.tsv'], arvore: ['src/a.js'] }, 'libera'],
+	['índice com o fechamento do turno', [], COMMIT, { indice: ['decisions.tsv', '.audit/fechamento.jsonl'], arvore: ['src/a.js'] }, 'libera'],
 	['-a com código na árvore', [], analisa('git commit -a -m "chore: x"'), { indice: [], arvore: ['src/a.js'] }, 'nega: sicko, painel'],
 	['-a só com log na árvore', [], analisa('git commit -a -m "chore: x"'), { indice: [], arvore: ['decisions.tsv'] }, 'libera'],
 	['git add . no mesmo comando', [], analisa('git add . && git commit -m "chore: x"'), SEM_FATOS, 'nega: sicko, painel'],
@@ -418,6 +423,11 @@ git('add', '.audit/tarefa-resume.md');
 transcript(uso('Write', { file_path: path.join(repo, '.audit', 'tarefa-resume.md'), content: 'Fase atual: F2\n' }));
 espera('portão: commit só da nota de retomada e do log, sem revisão', v('git commit -m "chore: trilha"'), 'livre');
 git('reset', '-q', '.audit/tarefa-resume.md');
+fs.writeFileSync(path.join(repo, '.audit', 'fechamento.jsonl'), '{}\n');
+git('add', '.audit/fechamento.jsonl');
+transcript();
+espera('portão: commit só do fechamento do turno e do log, sem revisão', v('git commit -m "chore: trilha"'), 'livre');
+git('reset', '-q', '.audit/fechamento.jsonl');
 subagente(uso('Edit', { file_path: path.join(repo, 'a.js'), old_string: '1', new_string: '2' }));
 transcript();
 espera('portão: commit só de log, com Edit de subagente', v('git commit -m "chore: trilha"'), 'deny');
