@@ -58,9 +58,8 @@ try {
 	const atual = fechamentoAtual(usos, itens);
 	const faltam = CATEGORIAS.filter((c) => !atual.some((i) => i.categoria === c));
 	if (!faltam.length) sai();
-	const desdeAResposta = entradas.slice(entradas.findLastIndex((e) => e.type === 'assistant') + 1);
-	const bloqueouAntes = desdeAResposta.some((e) => e.type === 'user' && typeof e.message?.content === 'string' && e.message.content.startsWith('Stop hook feedback:') && e.message.content.includes(PROPRIO_BLOQUEIO));
-	if (evento.stop_hook_active && bloqueouAntes) {
+	const feedback = entradas.filter((e) => e.type === 'user' && typeof e.message?.content === 'string' && e.message.content.startsWith('Stop hook feedback:')).at(-1);
+	if (evento.stop_hook_active && feedback?.message.content.includes(PROPRIO_BLOQUEIO)) {
 		for (const categoria of faltam) grava(arquivo, { sessao, agente, categoria, item: 'não declarado', motivo: 'o agente parou duas vezes sem gravar' });
 		sai({ systemMessage: `alicerce: o turno de ${agente} terminou sem o fechamento de ${faltam.join(', ')}. O hook gravou "não declarado" em ${arquivo}.` });
 	}
