@@ -139,6 +139,12 @@ espera('stop: depois do stop.js, o fechamento bloqueia uma vez', para({ stop_hoo
 parouCom(depoisDoStop.o.reason);
 espera('stop: a parada depois do próprio bloqueio não bloqueia', para({ stop_hook_active: true }).resultado, 'avisa');
 usa('Edit');
+parouCom(motivo);
+parouCom(DO_STOP);
+const antesDosDois = desta('s1', 'principal').length;
+espera('stop: o próprio bloqueio antes do feedback do stop.js não bloqueia de novo', para({ stop_hook_active: true }).resultado, 'avisa');
+espera('stop: com os dois feedbacks, grava não declarado nas três', JSON.stringify(desta('s1', 'principal').slice(antesDosDois).map((x) => [x.categoria, x.item])), JSON.stringify(['nao-fez', 'deduziu', 'pulou'].map((c) => [c, 'não declarado'])));
+usa('Edit');
 fechaNumComando('s2', 'principal');
 espera('stop: fechamento de outra sessão não vale', para().resultado, 'bloqueia');
 fechaNumComando('s1', 'a1');
