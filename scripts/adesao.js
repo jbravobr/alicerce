@@ -5,6 +5,7 @@
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
+const { PAPEIS, lePapel } = require('../hooks/papeis');
 
 function argumento(nome, padrao) {
 	const i = process.argv.indexOf(nome);
@@ -34,6 +35,11 @@ const DE_TESTE = /alicerce-e2e-/;
 const SCRIPT_DO_LOG = /[\\/]scripts[\\/]log\.(?:js|ps1)\b/;
 const GIT_COMMIT = /\bgit\b[^\n;|&]*\bcommit\b/;
 
+function papelDoPrompt(prompt, deFork) {
+	const { papel } = lePapel(deFork ? prompt.split('Your directive:').slice(1).join('Your directive:') : prompt);
+	return Object.hasOwn(PAPEIS, papel) ? papel : 'sem papel';
+}
+
 function temPainel(chamadas) {
 	const modelos = new Map();
 	for (const c of chamadas) modelos.set(c.prompt, (modelos.get(c.prompt) || new Set()).add(String(c.model).toLowerCase()));
@@ -52,9 +58,11 @@ function transcripts(pasta) {
 	return lista;
 }
 
+const texto = (b) => (typeof b.text === 'string' ? b.text : '');
+
 function blocos(entrada) {
 	const c = entrada.message?.content;
-	return Array.isArray(c) ? c : typeof c === 'string' ? [{ type: 'text', text: c }] : [];
+	return Array.isArray(c) ? c.filter((b) => b && typeof b === 'object') : typeof c === 'string' ? [{ type: 'text', text: c }] : [];
 }
 
 const m = {
@@ -67,7 +75,12 @@ const m = {
 	logsRestaurados: 0,
 	paradasDevolvidas: 0,
 	revisao: { sessoesQueCommitaram: 0, comCommentSicko: 0, comPainel: 0 },
+	tokens: {},
 };
+
+const CAMPOS = { entrada: 'input_tokens', escritaCache: 'cache_creation_input_tokens', leituraCache: 'cache_read_input_tokens', saida: 'output_tokens' };
+// O transcript repete a resposta em várias linhas, com a saída parcial antes da final, e uma sessão retomada copia as da original.
+const respostas = new Map();
 
 for (const arquivo of transcripts(PROJETOS)) {
 	if (!COM_TESTES && DE_TESTE.test(path.relative(PROJETOS, arquivo))) continue;
@@ -79,19 +92,27 @@ for (const arquivo of transcripts(PROJETOS)) {
 	let commitou = false;
 	let sicko = false;
 	const chamadas = [];
+	let papel = deSubagente ? null : 'principal';
+	const entradas = [];
 	for (const linha of fs.readFileSync(arquivo, 'utf8').split('\n')) {
-		if (!linha) continue;
-		let e;
 		try {
-			e = JSON.parse(linha);
-		} catch {
-			continue;
-		}
+			if (linha) entradas.push(JSON.parse(linha));
+		} catch {}
+	}
+	const diretivaDoFork = deSubagente ? entradas.findLastIndex((e) => e.type === 'user' && blocos(e).some((b) => b.type === 'text' && texto(b).startsWith('<fork-boilerplate>'))) : -1;
+	for (const e of entradas.slice(Math.max(diretivaDoFork, 0))) {
+		if (papel === null && e.type === 'user') papel = papelDoPrompt(blocos(e).map(texto).join('\n'), diretivaDoFork >= 0);
 		if (!(Date.parse(e.timestamp) >= DESDE)) continue;
 		contou = true;
 		if (bloqueioDeHook(e, 'Stop', 'não gravou nenhuma linha no log de decisões')) m.paradasDevolvidas++;
 		if (bloqueioDeHook(e, 'PostToolUse', 'O hook restaurou')) m.logsRestaurados++;
 		if (regrasInjetadas(e)) recebeuRegras = true;
+		if (e.type === 'assistant' && e.message?.usage && e.message.model !== '<synthetic>') {
+			const id = e.message.id || e.uuid;
+			if (!respostas.has(id)) respostas.set(id, { papel: papel || 'sem papel', model: typeof e.message.model === 'string' ? e.message.model : 'sem modelo', entrada: 0, escritaCache: 0, leituraCache: 0, saida: 0 });
+			const r = respostas.get(id);
+			for (const [campo, chave] of Object.entries(CAMPOS)) r[campo] = Math.max(r[campo], Number.isFinite(e.message.usage[chave]) ? e.message.usage[chave] : 0);
+		}
 		for (const b of blocos(e)) {
 			if (b.type === 'tool_use') {
 				const i = b.input || {};
@@ -132,6 +153,12 @@ for (const arquivo of transcripts(PROJETOS)) {
 	}
 }
 
+for (const r of respostas.values()) {
+	const t = (m.tokens[`${r.papel}/${r.model}`] ||= { respostas: 0, entrada: 0, escritaCache: 0, leituraCache: 0, saida: 0 });
+	t.respostas++;
+	for (const campo of Object.keys(CAMPOS)) t[campo] += r[campo];
+}
+
 if (process.argv.includes('--json')) {
 	process.stdout.write(JSON.stringify(m) + '\n');
 } else {
@@ -144,4 +171,5 @@ if (process.argv.includes('--json')) {
 	const r = m.revisao;
 	console.log(`transcripts que commitaram: ${r.sessoesQueCommitaram}; com comment-sicko ${r.comCommentSicko} (${pct(r.comCommentSicko, r.sessoesQueCommitaram)}), com painel no mesmo prompt ${r.comPainel} (${pct(r.comPainel, r.sessoesQueCommitaram)})`);
 	console.log(`escritas no log negadas: ${m.escritasNegadas}; logs restaurados: ${m.logsRestaurados}; paradas devolvidas pelo Stop: ${m.paradasDevolvidas}`);
+	for (const [quem, t] of Object.entries(m.tokens)) console.log(`tokens ${quem}: ${t.respostas} respostas; entrada ${t.entrada}, escrita de cache ${t.escritaCache}, leitura de cache ${t.leituraCache}, saída ${t.saida}`);
 }

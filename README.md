@@ -65,7 +65,7 @@ Um playbook é um arquivo com os passos de um tipo de tarefa. O agente lê o pla
 | Tarefa | Arquivo | O que o distingue |
 | --- | --- | --- |
 | Correção de bug | `playbooks/bug-fix.md` | O agente reproduz o bug e faz busca binária da causa. |
-| Feature | `playbooks/feature.md` | Um checkpoint de vazão antes de dividir o trabalho. A implementação vai para subagentes. |
+| Feature | `playbooks/feature.md` | Um checkpoint de vazão antes de dividir o trabalho. Só uma frente grande e independente vai para subagente. |
 | Refatoração | `playbooks/refactoring.md` | Um teste de caracterização fixa o comportamento antes de a estrutura mudar. |
 | Protótipo | `playbooks/prototype.md` | Código descartável num diretório isolado. A saída é uma decisão de desenho. |
 | Antes do commit | `playbooks/antes-do-commit.md` | O `alicerce:comment-sicko` e o painel de revisão rodam antes de toda publicação do agente principal. O `portao.js` confere. |
@@ -130,7 +130,7 @@ Para que branches que acrescentam itens se juntem sem conflito, ponha a linha `.
 ### Scripts
 
 - `scripts/install.js`: os três comandos do `/alicerce:setup`. O `--migrar-para-plugin` tira a versão 2, o `--permissao` soma a regra de leitura e o `--check-plugin` confere o que sobrou.
-- `scripts/adesao.js`: conta nos transcripts quanto as regras são cumpridas e quanto os hooks agiram.
+- `scripts/adesao.js`: conta nos transcripts quanto as regras são cumpridas, quanto os hooks agiram e quantos tokens cada papel gastou em cada modelo.
 - `scripts/mede-inicio.js`: mede o tempo do hook de início em 10 execuções.
 
 ## Requisitos
