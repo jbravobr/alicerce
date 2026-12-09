@@ -1,6 +1,6 @@
 {
   "name": "alicerce",
-  "version": "3.6.0",
+  "version": "3.7.0",
   "description": "Regras de engenharia, playbooks e guardrails para agentes de código: princípios sempre carregados, log de decisões só de acréscimo, política de subagentes e prova por teste.",
   "author": { "name": "jbravobr" },
   "license": "MIT",
