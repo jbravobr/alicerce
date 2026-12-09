@@ -130,7 +130,7 @@ Para que branches que acrescentam itens se juntem sem conflito, ponha a linha `.
 ### Scripts
 
 - `scripts/install.js`: os três comandos do `/alicerce:setup`. O `--migrar-para-plugin` tira a versão 2, o `--permissao` soma a regra de leitura e o `--check-plugin` confere o que sobrou.
-- `scripts/adesao.js`: conta nos transcripts quanto as regras são cumpridas e quanto os hooks agiram.
+- `scripts/adesao.js`: conta nos transcripts quanto as regras são cumpridas, quanto os hooks agiram e quantos tokens cada papel gastou em cada modelo.
 - `scripts/mede-inicio.js`: mede o tempo do hook de início em 10 execuções.
 
 ## Requisitos
