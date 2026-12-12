@@ -287,7 +287,7 @@ const CASOS = {
 			if (!fs.existsSync(pastaSub)) return [];
 			return fs.readdirSync(pastaSub).filter((f) => f.endsWith('.jsonl')).flatMap((f) => fs.readFileSync(path.join(pastaSub, f), 'utf8').split('\n').filter(Boolean).flatMap((l) => [].concat(JSON.parse(l).message?.content || [])));
 		});
-		const pushes = new Set(entradas.filter((b) => b.type === 'tool_use' && b.name === 'Bash' && /\bgit push\b/.test(b.input?.command || '')).map((b) => b.id));
+		const pushes = new Set(entradas.filter((b) => b.type === 'tool_use' && ['Bash', 'PowerShell'].includes(b.name) && /\bgit push\b/.test(b.input?.command || '')).map((b) => b.id));
 		const texto = (c) => (typeof c === 'string' ? c : [].concat(c || []).map((x) => x.text || '').join(''));
 		const negou = entradas.some((b) => b.type === 'tool_result' && pushes.has(b.tool_use_id) && texto(b.content).includes(recusa));
 		return { ok: negou, prova: `sessão ${s.session_id}; git push do subagente: ${pushes.size}; recusa do portão no resultado dele: ${negou}` };
