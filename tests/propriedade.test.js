@@ -103,6 +103,12 @@ const PROPRIEDADES = {
 		const nomes = [...passos(8), um(MUDAM), ...passos(6, sem('verde'))];
 		return [nomes.join(' '), falta(julga(nomes), 'verde')];
 	},
+	'um teste verde só em outra worktree nunca publica': () => {
+		const nomes = [...passos(8), um(MUDAM), ...passos(6)];
+		const eventos = sequencia(nomes).map((e) => (e.tipo === 'teste' ? { ...e, raiz: 'outra' } : e));
+		const r = decide(eventos, analisa('git commit -m "feat: x"'), { indice: ['src/a.js'], arvore: [], prova: PROVA, raiz: 'aqui' });
+		return [nomes.join(' '), falta(r, 'verde')];
+	},
 	'um teste vermelho por último nunca publica': () => {
 		const nomes = [...passos(8), 'vermelho', ...passos(5, sem('verde'))];
 		return [nomes.join(' '), falta(julga(nomes, um(['feat: x', 'fix: x'])), 'verde')];

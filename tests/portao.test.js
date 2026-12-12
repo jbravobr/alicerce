@@ -643,8 +643,40 @@ transcript();
 espera('portão: cd para a worktree, a árvore de lá decide', v(`cd ${wt.replace(/\\/g, '/')} && git commit -am "feat: x"`), 'deny');
 espera('portão: sem cd, a árvore daqui decide', v('git commit -am "chore: trilha"'), 'livre');
 transcript(uso('Edit', { file_path: path.join(wt, 'a.js'), old_string: '1', new_string: '2' }), testa({ cwd: wt }));
-espera('portão: teste na raiz de outra worktree conta', v('git commit -m "feat: x"'), 'livre');
+espera('portão: teste e commit na mesma worktree', v('cd ../wt && git commit -am "feat: x"'), 'livre');
 git('worktree', 'remove', '--force', wt);
+git('worktree', 'add', '-q', wt, '-b', 'wt2');
+for (const [nome, partes, comando, esperado] of [
+	['verde só na outra worktree', () => [editaNoRepo(), testa({ cwd: wt })], 'git commit -m "feat: x"', 'deny'],
+	['verde aqui e vermelho na outra', () => [editaNoRepo(), testa({ cwd: repo }), testa({ cwd: wt, saida: 'Exit code 1', erro: true })], 'git commit -m "feat: x"', 'livre'],
+	['verde aqui e commit na outra', () => [editaNoRepo(), testa({ cwd: repo })], 'cd ../wt && git commit -m "feat: x"', 'deny'],
+	['verde na outra e commit na outra', () => [editaNoRepo(), testa({ cwd: wt })], 'cd ../wt && git commit -m "feat: x"', 'livre'],
+	['fix com vermelho na outra e verde aqui', () => [testa({ cwd: wt, saida: 'Exit code 1', erro: true }), editaNoRepo(), testa({ cwd: repo })], 'git commit -m "fix: x"', 'livre'],
+	['fix com verde aqui e vermelho só depois, na outra', () => [editaNoRepo(), testa({ cwd: repo }), testa({ cwd: wt, saida: 'Exit code 1', erro: true })], 'git commit -m "fix: x"', 'deny'],
+]) {
+	transcript(...partes());
+	espera(`portão: ${nome}`, v(comando), esperado);
+}
+git('worktree', 'remove', '--force', wt);
+fs.mkdirSync(path.join(repo, 'hooks'));
+fs.mkdirSync(path.join(repo, 'src'));
+fs.writeFileSync(path.join(repo, 'hooks', 'r.js'), 'const regra = 1;\nmodule.exports = regra;\n');
+transcript(editaNoRepo(), testa());
+for (const [nome, comando, esperado] of [
+	['git add de arquivo de risco novo no mesmo comando', 'git add hooks/r.js && git commit -m "feat: x"', 'deny'],
+	['o mesmo, a partir de uma subpasta', 'cd src && git add ../hooks/r.js && git commit -m "feat: x"', 'deny'],
+	['arquivo de risco novo fora do commit', 'git commit -m "feat: x"', 'livre'],
+]) espera(`portão: ${nome}`, v(comando), esperado);
+git('add', 'hooks');
+git('commit', '-q', '-m', 'chore: regra');
+fs.appendFileSync(path.join(repo, 'hooks', 'r.js'), '// 2\n');
+espera('portão: git add de arquivo de risco mudado pelo shell', v('git add hooks/r.js && git commit -m "feat: x"'), 'deny');
+espera('portão: pathspec de risco no commit', v('git commit -m "feat: x" -- hooks/r.js'), 'deny');
+git('reset', '-q', '--hard');
+fs.mkdirSync(path.join(repo, 'src'), { recursive: true });
+git('mv', 'hooks/r.js', 'src/r.js');
+espera('portão: arquivo tirado do caminho de risco por git mv', v('git commit -m "feat: x"'), 'deny');
+git('reset', '-q', '--hard', 'HEAD~1');
 const dentro = path.join(repo, 'wts', 'b');
 git('worktree', 'add', '-q', dentro, '-b', 'dentro');
 transcript(uso('Edit', { file_path: path.join(dentro, 'hooks', 'a.js'), old_string: '1', new_string: '2' }), testa());
