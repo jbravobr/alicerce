@@ -3,7 +3,8 @@ const os = require('os');
 const path = require('path');
 const { execFileSync } = require('child_process');
 const { raizDoProjeto } = require('./logs');
-const { lePapel } = require('./papeis');
+const { lePapel, temEsforcoDoPapel } = require('./papeis');
+const { ehLeve, relatorioDe } = require('./achado');
 const { EH_LOG, LEITURA, le, programa, chamaScriptDoLog, subcomandoGit } = require('./comando');
 
 const SEQUENCIA = ['--abort', '--quit', '--continue'];
@@ -153,11 +154,12 @@ const evento = {
 	mudanca: (ts, arquivo, origem) => ({ tipo: 'mudanca', ts, arquivo, origem }),
 	publicacao: (ts, comando) => ({ tipo: 'publicacao', ts, comando }),
 	commitDeSubagente: (ts, comando, origem) => ({ tipo: 'commit-de-subagente', ts, comando, origem }),
-	revisao: (ts, { id, agente, prompt, model, concluido, leve = false }) => ({ tipo: 'revisao', ts, id, agente, prompt, model, concluido, leve }),
+	revisao: (ts, { id, agente, prompt, model, effort, concluido, leve = false }) => ({ tipo: 'revisao', ts, id, agente, prompt, model, effort, concluido, leve }),
 	mensagemDoUsuario: (ts) => ({ tipo: 'mensagem-do-usuario', ts }),
 };
 const mudaOProjeto = (e) => e.tipo === 'mudanca' || e.tipo === 'commit-de-subagente';
 const temPapelDeRevisao = (prompt) => lePapel(prompt).papel === 'revisao';
+const ehRevisor = (e) => e.agente !== SICKO && temPapelDeRevisao(e.prompt) && temEsforcoDoPapel('revisao', e.effort);
 
 // A ação de um comando. verbos: as publicações que o parser confirmou (commit,
 // merge, cherry-pick, revert, am, push e pr). brutos: as que só o texto bruto de
@@ -452,7 +454,7 @@ function notificadosDe(entradas) {
 		const avisos = e.attachment?.type === 'queued_command' ? textoDe(e.attachment.prompt) : e.type === 'user' ? textoDe(e.message?.content) : '';
 		for (const aviso of avisos.split('<task-notification>').slice(1)) {
 			const id = /<tool-use-id>([^<]*)<\/tool-use-id>/.exec(aviso);
-			if (id && /<status>completed<\/status>/.test(aviso)) notificados.set(id[1], Date.parse(e.timestamp));
+			if (id && !notificados.has(id[1]) && /<status>completed<\/status>/.test(aviso)) notificados.set(id[1], Date.parse(e.timestamp));
 		}
 	}
 	return notificados;
@@ -465,17 +467,10 @@ const digitada = (e, chamadas) =>
 	(e.attachment?.type === 'queued_command' && e.attachment.origin?.kind === 'human') ||
 	(e.type === 'user' && ((e.origin ? e.origin.kind === 'human' : !e.isMeta && !e.isCompactSummary && textoDe(e.message?.content).trim() !== '') || respondeu(e, chamadas)));
 
-function relatorioDe(entradas) {
-	const blocos = entradas.filter((e) => e.type === 'assistant' && Array.isArray(e.message?.content)).flatMap((e) => e.message.content);
-	const entrega = blocos.filter((b) => b?.type === 'tool_use' && b.name === 'SubagentHandback').at(-1);
-	return String(entrega ? entrega.input?.message ?? '' : blocos.filter((b) => b?.type === 'text' && b.text?.trim()).at(-1)?.text ?? '');
-}
-
-const GRAVIDADE = /^[\s>*_`#\d.)-]*gravidade[\s*_`]*:(.*)$/gim;
-const LEVE = /^[\s*_`]*(?:baixa|nenhuma)[\s*_`]*(?:$|[.,;:(—–-])(?!.*(?<!\p{L})(?:alt[ao]|m[eé]di[ao])s?(?!\p{L}))/iu;
-function ehLeve(relatorio) {
-	const valores = [...relatorio.matchAll(GRAVIDADE)].map((m) => m[1]);
-	return valores.length > 0 && valores.every((v) => LEVE.test(v));
+function comoRodou(entradas) {
+	const respostas = entradas.filter((e) => e.type === 'assistant' && /claude-[a-z]+/.test(e.message?.model));
+	const valores = (le) => [...new Set(respostas.map(le).filter(Boolean))].join('+');
+	return { model: valores((e) => /claude-([a-z]+)/.exec(e.message.model)[1]), effort: valores((e) => e.effort) };
 }
 
 // O arquivo repete chamadas, uma cópia sem timestamp: conta cada id uma vez.
@@ -484,7 +479,7 @@ function ehLeve(relatorio) {
 function linhaDoTempo(principal, subagentes, raizes) {
 	const notificados = notificadosDe(principal);
 	const entradasDe = new Map(subagentes.map((s) => [s.origem, s.entradas]));
-	const relatorioNaConclusao = (id, concluido) => relatorioDe((entradasDe.get(id) || []).filter((e) => Date.parse(e.timestamp) <= concluido));
+	const ateAConclusao = (id, concluido) => (entradasDe.get(id) || []).filter((e) => Date.parse(e.timestamp) <= concluido);
 	const chamadas = new Map(principal.flatMap((e) => (Array.isArray(e.message?.content) ? e.message.content : [])).filter((b) => b?.type === 'tool_use').map((b) => [b.id, b]));
 	const revisor = (origem) => {
 		const b = chamadas.get(origem);
@@ -508,7 +503,9 @@ function linhaDoTempo(principal, subagentes, raizes) {
 		}
 		if (b.name === 'Agent' && origem === 'principal') {
 			const concluido = Boolean(r) && !r.erro && !r.texto.trimStart().startsWith('Async agent launched') ? r.ts : (!r?.erro && notificados.get(b.id)) || null;
-			return evento.revisao(ts, { id: b.id, agente: String(input.subagent_type || ''), prompt: String(input.prompt || ''), model: String(input.model || ''), concluido, leve: ehLeve(relatorioNaConclusao(b.id, concluido)) });
+			const doAgente = ateAConclusao(b.id, concluido);
+			const { model, effort } = comoRodou(doAgente);
+			return evento.revisao(ts, { id: b.id, agente: String(input.subagent_type || ''), prompt: String(input.prompt || ''), model: model || String(input.model || ''), effort, concluido, leve: ehLeve(relatorioDe(doAgente)) });
 		}
 		return null;
 	};
@@ -535,7 +532,7 @@ function linhaDoTempo(principal, subagentes, raizes) {
 }
 
 function faltaNoPainel(concluidas, fase) {
-	const em = (modelo) => concluidas.filter((e) => e.agente !== SICKO && temPapelDeRevisao(e.prompt) && e.model.toLowerCase() === modelo);
+	const em = (modelo) => concluidas.filter((e) => ehRevisor(e) && e.model.toLowerCase() === modelo);
 	const fable = new Set(em('fable').map((e) => e.prompt));
 	const opus = em('opus');
 	if (opus.some((e) => fable.has(e.prompt))) return null;
@@ -558,14 +555,23 @@ function passo(r, e) {
 	if (e.tipo === 'revisao' && e.concluido) return { ...r, revisoes: [...r.revisoes, e] };
 	if (!mudaOProjeto(e)) return r;
 	const falta = faltaNoPainel(r.revisoes.filter((v) => v.concluido <= e.ts), r.fase);
-	const superou = falta === null || falta === 'assento-grave';
 	const graveNaRodada = faltaNoPainel(r.revisoes, r.fase) === 'assento-grave';
+	const superou = falta === null || falta === 'assento-grave' || graveNaRodada;
 	return {
 		fase: r.fase === 'sem-mudanca' || graveNaRodada ? 'par' : superou ? 'assento' : r.fase,
 		revisoes: r.revisoes.filter((v) => v.agente === SICKO && (!superou || v.id === e.origem)),
 		superados: r.superados + (superou ? 1 : 0),
-		superado: superou ? r.revisoes.reduce((m, v) => (v.agente === SICKO ? m : Math.max(m, v.concluido)), -Infinity) : r.superado,
+		superado: superou ? r.revisoes.reduce((m, v) => (ehRevisor(v) ? Math.max(m, v.concluido) : m), -Infinity) : r.superado,
 	};
+}
+
+function correcaoReprovada(eventos) {
+	const inicio = eventos.reduce((m, e) => (e.tipo === 'publicacao' && tem(analisa(e.comando), GRAVA) ? Math.max(m, e.ts) : m), -Infinity);
+	const concluidos = eventos.filter((e) => e.tipo === 'revisao' && e.concluido && e.ts > inicio);
+	const correcoes = concluidos.filter((e) => lePapel(e.prompt).papel === 'correcao');
+	const revisoes = concluidos.filter((r) => ehRevisor(r) && correcoes.some((c) => c.concluido <= r.ts));
+	const quitada = (grave) => correcoes.some((c) => c.ts >= grave.concluido && revisoes.some((r) => r.leve && r.ts >= c.concluido));
+	return revisoes.some((r) => !r.leve && !quitada(r));
 }
 
 // A decisão, pura. fatos: { indice, arvore, subagentesIlegiveis }. indice e arvore
@@ -591,10 +597,10 @@ function decide(eventos, acao, fatos) {
 
 const FALTA = {
 	sicko: `uma chamada Agent do ${SICKO}, concluída`,
-	painel: 'o painel: duas chamadas Agent com Papel: revisao e o mesmo prompt, uma com model fable e outra com model opus, as duas concluídas',
+	painel: 'o painel: duas chamadas Agent com Papel: revisao e o mesmo prompt, uma com model fable e outra com model opus, as duas concluídas. O portão lê o model e o effort que rodaram, não os pedidos',
 	'painel-sem-fable': 'o par do painel: há chamada Agent em opus sem outra em fable com o mesmo prompt, as duas concluídas',
 	assento: 'a revisão da correção: basta uma chamada Agent em opus com Papel: revisao, concluída',
-	'assento-grave': 'o fable na revisão da correção: o relatório de um assento em opus traz Gravidade: alta ou média, ou não traz a linha Gravidade:. Corrija o achado e rode o par na revisão seguinte, ou rode agora uma chamada Agent em fable com o mesmo prompt desse assento',
+	'assento-grave': 'o fable na revisão da correção: o relatório de um assento em opus traz Gravidade: alta ou média, ou está fora do formato de achado. Corrija o achado e rode o par na revisão seguinte, ou rode agora uma chamada Agent em fable com o mesmo prompt desse assento',
 };
 
 function motivo(falta) {
@@ -678,6 +684,10 @@ function raizesDoRepositorio(cwd) {
 	return raizes;
 }
 
+function reprovouACorrecao(transcript, cwd) {
+	return correcaoReprovada(linhaDoTempo(linhasJson(transcript), leSubagentes(transcript).transcripts, raizesDoRepositorio(cwd)));
+}
+
 function sai(objeto) {
 	if (objeto) process.stdout.write(JSON.stringify(objeto));
 	process.exit(0);
@@ -727,4 +737,4 @@ function principal() {
 
 if (require.main === module) principal();
 
-module.exports = { analisa, linhaDoTempo, decide, evento, publica, tem };
+module.exports = { analisa, linhaDoTempo, decide, correcaoReprovada, reprovouACorrecao, evento, publica, tem };

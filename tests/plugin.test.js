@@ -35,6 +35,12 @@ const faltando = citados.filter((s) => !fs.existsSync(s.replace('${CLAUDE_PLUGIN
 espera('hooks.json: arquivos citados existem', `${citados.length - faltando.length}/${citados.length}${faltando.length ? ` faltam ${faltando}` : ''}`, `${citados.length}/${citados.length}`);
 espera('hooks.json: nenhum caminho absoluto fixo', String(JSON.stringify(hooks).includes(':/') || JSON.stringify(hooks).includes('/Users/')), 'false');
 
+const temRelatorio = (evento, matcher) => String((hooks[evento] || []).some((g) => g.matcher === matcher && JSON.stringify(g.hooks).includes('/hooks/relatorio.js')));
+espera('hooks.json: relatorio.js na SubagentHandback', temRelatorio('PreToolUse', 'SubagentHandback'), 'true');
+espera('hooks.json: relatorio.js no SubagentStop', temRelatorio('SubagentStop', undefined), 'true');
+
+for (const p of ['subagente-1', 'subagente-2', 'subagente-3']) espera(`hooks.json: ${p} no SubagentStart`, String((hooks.SubagentStart || []).some((g) => g.hooks.some((h) => JSON.stringify(h).includes('/hooks/regras.js') && h.args.includes(p)))), 'true');
+
 // Regras: cada parte cabe no teto de 10.000 caracteres por saída de hook.
 const REGRAS = path.join(RAIZ, 'hooks', 'regras.js');
 function regras(parte, evento) {
@@ -54,12 +60,14 @@ const partes = {
 	'sessao-2': regras('sessao-2', 'SessionStart'),
 	'subagente-1': regras('subagente-1', 'SubagentStart'),
 	'subagente-2': regras('subagente-2', 'SubagentStart'),
+	'subagente-3': regras('subagente-3', 'SubagentStart'),
 };
 for (const [nome, { texto, bruto }] of Object.entries(partes)) {
 	espera(`regras ${nome}: tem texto`, String(texto.length > 500), 'true');
 	espera(`regras ${nome}: saída até 10.000`, String(bruto.length <= 10000), 'true');
 	espera(`regras ${nome}: sem marcador`, String(texto.includes('<ALICERCE>')), 'false');
 }
+espera('regras subagente-3: traz o formato do achado', String(partes['subagente-3'].texto.includes('### Achado 1:')), 'true');
 // A raiz do plugin entra no texto a cada <ALICERCE>; com uma raiz longa, como a do
 // cache numa pasta pessoal de nome comprido, cada parte ainda cabe no teto.
 const RAIZ_LONGA = 250;
@@ -104,7 +112,7 @@ esperado = esperado.replace(
 );
 esperado = esperado.replace(
 	'Diga isso ao relatar.',
-	'Diga isso ao relatar.\n\n**Painel de revisão.** Rode o painel no passo de revisão do playbook **Antes do commit**. O painel é uma segunda opinião, então os dois assentos recebem o mesmo prompt. Espere os dois concluírem. Depois que uma mudança supera um painel concluído, a correção pede `alicerce:comment-sicko` novo e um assento só, em `opus`, com `Papel: revisao`. O `fable` volta quando esse assento relata `Gravidade: alta` ou `média`. Achado baixo vira linha `open` e não abre rodada.',
+	'Diga isso ao relatar.\n\n**Painel de revisão.** Rode o painel no passo de revisão do playbook **Antes do commit**. O painel é uma segunda opinião, então os dois assentos recebem o mesmo prompt. Espere os dois concluírem. Depois que uma mudança supera um painel concluído, a correção pede `alicerce:comment-sicko` novo e um assento só, em `opus`, com `Papel: revisao`. O `fable` volta quando esse assento relata `Gravidade: alta` ou `média`, ou foge do formato de achado. Achado baixo vira linha `open` e não abre rodada.',
 );
 esperado = esperado.replace(
 	'Uma pendência é uma linha com `result` igual a `open`. Ela fecha com uma linha nova.',
@@ -119,7 +127,7 @@ esperado = esperado.replace(
 		'| `desenho` | Fase nova, código novo, concorrência, máquina de estados. | `xhigh` |\n' +
 		'| `diagnostico` | Causa raiz, mecanismo. | `xhigh` |\n' +
 		'| `prosa` | Documentação, inclusive o `alicerce:technical-writer`. | `xhigh` |\n' +
-		'| `correcao` | O brief traz o defeito, o arquivo e a linha, a correção e a sonda. | `high` |\n' +
+		'| `correcao` | Corrigir achados. Veja **Modelo da correção**. | `high` |\n' +
 		'| `localizacao` | Onde está X, quem chama Y, mapear. | `high` |\n' +
 		'| `mecanica` | Edição trivial, renomeação. | `high` |\n' +
 		'| `verificacao` | Conferir o trabalho: rodar a checagem, ler o valor real. Inclui o subagente vigia da **Execução autônoma**. | `high` |\n' +
@@ -128,7 +136,7 @@ esperado = esperado.replace(
 esperado = esperado.replace(
 	/\*\*Ajuste o modelo ao trabalho\.\*\*[^\n]*/,
 	() =>
-		'**Escala.** Só `correcao` escala, e só depois de duas rodadas que falharam no mesmo gate. Uma rodada de correção que falhou no gate grava uma linha no log com `result` igual a `falhou` e o gate na `phase`. Para escalar, ponha a linha `Escala: <motivo>` logo depois de `Papel:`, como a segunda linha não vazia do prompt, com o `ts` das duas linhas que registram as falhas. O hook ignora `Escala:` em qualquer outra linha. O hook sobe o `effort` um passo, para `xhigh`. Um hook nega a chamada `Agent` sem `Papel:` conhecido na primeira linha, sem `model` ou com modelo fora de `opus`, `fable` e `sonnet`. Ele também nega a `Escala:` em outro papel, sem duas linhas `falhou` da mesma `phase` nas últimas 24 horas, ou quando uma linha mais nova dessa `phase` tem outro `result`, porque o gate já passou.',
+		'**Modelo da correção.** O brief de `correcao` copia os achados do revisor, com o título `### Achado` e os seis campos. O hook define o modelo e ignora o pedido: `sonnet` com `medium` quando todo achado traz a correção e o teste, ou `opus` com `high` quando algum está em aberto ou a revisão reprovou a última correção.\n\n**Escala.** Só `correcao` escala, e só depois de duas rodadas que falharam no mesmo gate. Cada uma grava uma linha no log com `result` igual a `falhou` e o gate na `phase`. Na segunda linha do prompt, ponha `Escala: <motivo>` com os dois `ts`. O hook sobe o `effort` para `xhigh`. Ele nega a `Escala:` sem as duas linhas nas últimas 24 horas ou com o gate já verde, e a chamada `Agent` sem `Papel:` conhecido ou com `model` fora da política.',
 );
 const porSecao = (t) => Object.fromEntries(t.split(/\n(?=#{1,2} )/).filter((s) => s.startsWith('## ')).map((s) => [s.split('\n')[0], s.trim()]));
 const atual = porSecao(semCr(fs.readFileSync(path.join(RAIZ, 'regras', 'sessao-1.md'), 'utf8') + '\n' + fs.readFileSync(path.join(RAIZ, 'regras', 'sessao-2.md'), 'utf8')));

@@ -7,7 +7,8 @@
 
 const fs = require('fs');
 const { raizDoProjeto, logsDe, guardaCopias, aviso: avisoDosLogs } = require('./logs');
-const { MODELO_DO_TIPO, decidePapel } = require('./papeis');
+const { MODELO_DO_TIPO, decidePapel, rotaDaCorrecao } = require('./papeis');
+const { reprovouACorrecao } = require('./portao');
 const { SUBSTITUICAO_DE_COMANDO_OU_PROCESSO, NOME_LOG, EH_LOG, LEITURA, SCRIPT_DO_LOG: SCRIPT, le, subcomandoGit, chamaScriptDoLog } = require('./comando');
 
 // Aviso ao usuário que acompanha a saída do hook, que é sempre um objeto só.
@@ -83,10 +84,24 @@ function leLogs(cwd) {
 	return lidos;
 }
 
-function checaAgente(entrada, cwd) {
+function reprovada(transcript, cwd) {
+	try {
+		return reprovouACorrecao(transcript, cwd);
+	} catch {
+		return true;
+	}
+}
+
+function rotaDe(entrada, papel, transcript, cwd) {
+	if (papel.papel === 'correcao' && papel.escalou) return { model: String(entrada.model).toLowerCase() === 'fable' ? 'fable' : 'opus', effort: papel.effort };
+	if (papel.papel === 'correcao') return rotaDaCorrecao(String(entrada.prompt || ''), reprovada(transcript, cwd));
+	return { model: Object.hasOwn(MODELO_DO_TIPO, entrada.subagent_type) ? MODELO_DO_TIPO[entrada.subagent_type] : entrada.model, effort: papel.effort };
+}
+
+function checaAgente(entrada, cwd, transcript) {
 	if (entrada.subagent_type === 'fork') return;
 	const papel = decidePapel({ prompt: String(entrada.prompt || ''), effortPedido: entrada.effort, tipo: entrada.subagent_type, ...leLogs(cwd), agora: Date.now() });
-	const model = Object.hasOwn(MODELO_DO_TIPO, entrada.subagent_type) ? MODELO_DO_TIPO[entrada.subagent_type] : entrada.model;
+	const { model, effort, motivo } = rotaDe(entrada, papel, transcript, cwd);
 	const erros = [];
 	if (!model) erros.push('falta model');
 	else if (!MODELOS.has(String(model).toLowerCase())) erros.push(`model da política (${[...MODELOS].join(', ')}), não ${model}`);
@@ -95,10 +110,10 @@ function checaAgente(entrada, cwd) {
 		decide('deny', `Chamada Agent fora da regra: ${erros.join('; ').replace(/\.$/, '')}. Veja a seção Subagentes das regras do alicerce.`);
 	}
 	const trocouModelo = model !== entrada.model ? ` (model reescrito de ${entrada.model || 'ausente'})` : '';
-	const notas = trocouModelo + (papel.reescreveu ? ` (reescrito de ${entrada.effort || 'ausente'})` : '') + (papel.escalou ? ' (escala)' : '');
-	aviso = `alicerce: papel ${papel.papel} -> ${model}/${papel.effort}${notas}`;
+	const notas = trocouModelo + (String(entrada.effort ?? '').toLowerCase() !== effort ? ` (reescrito de ${entrada.effort || 'ausente'})` : '') + (papel.escalou ? ' (escala)' : '') + (motivo ? ` (${motivo})` : '');
+	aviso = `alicerce: papel ${papel.papel} -> ${model}/${effort}${notas}`;
 	// Sem permissionDecision: a avaliação normal de permissão do Agent continua valendo.
-	sai({ updatedInput: { ...entrada, model, effort: papel.effort } });
+	sai({ updatedInput: { ...entrada, model, effort } });
 }
 
 let evento;
@@ -132,7 +147,7 @@ if (ferramenta === 'Bash' || ferramenta === 'PowerShell') {
 	}
 }
 
-if (ferramenta === 'Agent') checaAgente(entrada, evento.cwd || process.cwd());
+if (ferramenta === 'Agent') checaAgente(entrada, evento.cwd || process.cwd(), evento.transcript_path);
 
 if (aviso) process.stdout.write(JSON.stringify({ systemMessage: aviso }));
 process.exit(0);

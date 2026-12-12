@@ -1,0 +1,92 @@
+const path = require('path');
+
+const HOOKS = path.resolve(__dirname, '..', 'hooks');
+const { leRelatorio, faltasDoRelatorio, ehLeve, temCorrecaoFechada } = require(path.join(HOOKS, 'achado.js'));
+const { correcaoReprovada, evento } = require(path.join(HOOKS, 'portao.js'));
+
+const CASOS = 5000;
+const SEMENTE = Number(process.env.ALICERCE_SEMENTE) || 12345;
+let estado = SEMENTE;
+const sorteia = (n) => ((estado = (Math.imul(estado, 1103515245) + 12345) >>> 0), (estado >>> 8) % n);
+const um = (lista) => lista[sorteia(lista.length)];
+const varios = (n, cria) => Array.from({ length: n }, (_, i) => cria(i));
+
+const CRASES = '`'.repeat(3);
+const GRAVIDADES = ['baixa', 'média', 'alta'];
+const pior = (achados) => GRAVIDADES[Math.max(...achados.map((a) => GRAVIDADES.indexOf(a.gravidade)))];
+const citacao = () => um(['`return a + b`', '`npm test`', '**`npm test`**', 'troque `x` por `y`', 'rode `t.js` e compare', `\n${CRASES}js\nsoma(1)\n${CRASES}`, `${CRASES}\nsoma(1)\n${CRASES}`]);
+const prosa = () => um(['refaça a fila, p.ex. com uma trava', 'reescreva o serviço em Node.js', 'separe as camadas', 'os casos acima', 'veja example.com']);
+const semValor = () => um(['em aberto', '(em aberto)', '**em aberto**', '`em aberto`', 'nenhum', '`nenhum`', 'nenhuma', 'a definir', 'pendente', 'não há', 'N/A', '—']);
+const saida = () => um([citacao(), 'imprimiu 1, esperado 2', 'trava', `\n${CRASES}\nGravidade: alta\n${CRASES}`]);
+const decora = (nome) => um([`- ${nome}:`, `- **${nome}:**`, `* **${nome}**:`, `${nome}:`]);
+const cria = () => ({ saida: saida(), correcao: citacao(), teste: citacao(), gravidade: um(GRAVIDADES) });
+const TITULOS_ERRADOS = [(i) => `**Achado ${i}: y**`, (i) => `### ${i}. y`, (i) => `### Defeito ${i}`, (i) => `- Achado ${i}: y`];
+const escreve = (achados) => achados.map((a, i) => [
+	(a.titulo || ((n) => `### Achado ${n}: y`))(i + 1),
+	...[['Local', 'a.js:1'], ['Comando', '`node t.js`'], ['Saída', a.saida], ['Correção', a.correcao], ['Teste', a.teste], ['Gravidade', a.gravidade]].map(([nome, valor]) => `${decora(nome)} ${valor}`),
+].join('\n')).join('\n\n');
+const relatorio = (achados, ultima = pior(achados)) => `${escreve(achados)}\n\nGravidade: ${ultima}`;
+const trocaUm = (achados, muda) => {
+	const alvo = sorteia(achados.length);
+	return achados.map((a, i) => (i === alvo ? { ...a, ...muda(a) } : a));
+};
+const T = (min) => Date.parse('2026-03-01T10:00:00Z') + min * 60e3;
+
+const PROPRIEDADES = {
+	'todo relatório completo é aceito': () => {
+		const texto = relatorio(varios(1 + sorteia(3), cria));
+		return [texto, faltasDoRelatorio(leRelatorio(texto)).length === 0];
+	},
+	'toda correção com citação vai ao sonnet': () => {
+		const texto = `Papel: correcao\n${escreve(varios(1 + sorteia(3), cria))}`;
+		return [texto, temCorrecaoFechada(texto)];
+	},
+	'uma correção ou um teste sem valor vai ao opus': () => {
+		const texto = escreve(trocaUm(varios(1 + sorteia(3), cria), () => ({ [um(['correcao', 'teste'])]: semValor() })));
+		return [texto, !temCorrecaoFechada(texto)];
+	},
+	'uma correção ou um teste em prosa vai ao opus': () => {
+		const texto = escreve(trocaUm(varios(1 + sorteia(3), cria), () => ({ [um(['correcao', 'teste'])]: prosa() })));
+		return [texto, !temCorrecaoFechada(texto)];
+	},
+	'um achado alto sob qualquer título nunca fica leve': () => {
+		const leves = varios(1 + sorteia(3), () => ({ ...cria(), gravidade: 'baixa' }));
+		const texto = relatorio([...leves, { ...cria(), gravidade: 'alta', titulo: um([undefined, ...TITULOS_ERRADOS]) }], 'baixa');
+		return [texto, !ehLeve(texto)];
+	},
+	'uma gravidade alta ou média fora dos campos nunca fica leve': () => {
+		const grave = `${um(['Gravidade:', '**Gravidade:**', 'gravidade :'])} ${um(['alta', '**alta**', 'média', 'media'])}`;
+		const linha = um([`## ${grave}`, `### Defeito 2, ${grave}`, `O segundo defeito tem ${grave}.`, `| fila | ${grave} |`, `## Resumo\nPerde dados. ${grave}`]);
+		const leves = varios(sorteia(3), () => ({ ...cria(), gravidade: 'baixa' }));
+		const corpo = escreve(leves);
+		const texto = `${um([`${linha}\n\n${corpo}`, `${corpo}\n\n${linha}`])}\n\n## Fim\nGravidade: ${leves.length ? 'baixa' : 'nenhuma'}`;
+		return [texto, !ehLeve(texto)];
+	},
+	'uma revisão grave sem revisão leve depois mantém a correção reprovada': () => {
+		const eventos = varios(2 + sorteia(5), (i) => {
+			const papel = um(['correcao', 'revisao']);
+			const inicio = i * 2 + sorteia(2);
+			return evento.revisao(T(inicio), { id: `${i}`, agente: 'general-purpose', prompt: `Papel: ${papel}\nx`, model: 'opus', concluido: T(inicio + 1 + sorteia(6)), leve: papel === 'revisao' && sorteia(2) === 1 });
+		});
+		const correcoes = eventos.filter((e) => e.prompt.startsWith('Papel: correcao'));
+		const julgam = eventos.filter((e) => !correcoes.includes(e) && correcoes.some((c) => c.concluido <= e.ts));
+		const texto = eventos.map((e) => `${e.prompt.split('\n')[0]} ${(e.ts - T(0)) / 60e3}-${(e.concluido - T(0)) / 60e3} ${e.leve ? 'leve' : 'grave'}`).join(' | ');
+		return [texto, !julgam.length || julgam.at(-1).leve || correcaoReprovada(eventos)];
+	},
+};
+
+let falhas = 0;
+for (const [nome, sonda] of Object.entries(PROPRIEDADES)) {
+	let quebras = 0;
+	let menor = null;
+	for (let i = 0; i < CASOS; i++) {
+		const [texto, vale] = sonda();
+		if (vale) continue;
+		quebras++;
+		if (menor === null || texto.length < menor.length) menor = texto;
+	}
+	if (quebras) falhas++;
+	console.log(quebras ? `FALHA propriedade: ${nome}: ${quebras} de ${CASOS}, semente ${SEMENTE}, menor caso ${JSON.stringify(menor)}` : `ok   propriedade: ${nome}: ${CASOS} casos`);
+}
+console.log(falhas ? `${falhas} FALHA(S)` : 'TODOS OK');
+process.exit(falhas ? 1 : 0);

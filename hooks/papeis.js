@@ -1,3 +1,5 @@
+const { temCorrecaoFechada } = require('./achado');
+
 const ESFORCOS = ['low', 'medium', 'high', 'xhigh'];
 
 const PAPEIS = {
@@ -19,6 +21,9 @@ const PAPEL_DO_TIPO = {
 const MODELO_DO_TIPO = {
 	'alicerce:technical-writer': 'sonnet',
 };
+
+const CORRECAO_FECHADA = { model: 'sonnet', effort: 'medium' };
+const CORRECAO_ABERTA = { model: 'opus', effort: PAPEIS.correcao.effort };
 
 const TABELA = Object.entries(PAPEIS)
 	.map(([nome, { effort, escala }]) => `${nome} (${effort}${escala ? ', aceita Escala:' : ''})`)
@@ -107,4 +112,13 @@ function decidePapel({ prompt, effortPedido, tipo, linhas, ilegiveis, agora }) {
 	return define(papel, ESFORCOS[Math.min(passo, ESFORCOS.length - 1)], Boolean(escala), effortPedido);
 }
 
-module.exports = { PAPEIS, MODELO_DO_TIPO, decidePapel, lePapel };
+function rotaDaCorrecao(prompt, reprovada) {
+	if (!temCorrecaoFechada(prompt)) return { ...CORRECAO_ABERTA, motivo: 'correção em aberto, Correção ou Teste sem código entre crases, ou achado fora do formato' };
+	if (reprovada) return { ...CORRECAO_ABERTA, motivo: 'a revisão reprovou a última correção' };
+	return { ...CORRECAO_FECHADA, motivo: 'correção fechada' };
+}
+
+const ORDEM = [...ESFORCOS, 'max'];
+const temEsforcoDoPapel = (papel, effort) => !effort || effort.split('+').every((e) => ORDEM.indexOf(e) >= ORDEM.indexOf(PAPEIS[papel].effort));
+
+module.exports = { PAPEIS, MODELO_DO_TIPO, decidePapel, lePapel, rotaDaCorrecao, temEsforcoDoPapel };

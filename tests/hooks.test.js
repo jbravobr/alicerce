@@ -186,6 +186,7 @@ espera('agent escala: aviso ao usuário', escala.systemMessage, 'alicerce: papel
 const [TS_AUDIT1, TS_AUDIT2] = [horasAtras(1.5), horasAtras(1.2)];
 fs.mkdirSync(path.join(projetoAgent, '.audit'));
 fs.writeFileSync(path.join(projetoAgent, '.audit', 'frente.tsv'), `ts\tphase\tdecision\twhy\tevidence\tresult\n${TS_AUDIT1}\tgate-audit\td\tw\te\tfalhou\n${TS_AUDIT2}\tgate-audit\td\tw\te\tfalhou\n`);
+for (const [model, esperado] of [['sonnet', 'opus'], ['fable', 'fable']]) espera(`agent escala pedida em ${model} roda em ${esperado}`, guardSaida(A({ prompt: `Papel: correcao\nEscala: ${TS_A} ${TS_B}`, model })).hookSpecificOutput?.updatedInput?.model, esperado);
 espera('agent escala com as falhas num log de .audit', efetivo(A({ prompt: `Papel: correcao\nEscala: ${TS_AUDIT1} ${TS_AUDIT2}`, model: 'opus' })), 'define xhigh');
 // Um preload faz a leitura do log de .audit falhar, como um arquivo sem permissão.
 const falhaLeitura = path.join(projetoAgent, 'falha-leitura.js');
