@@ -19,7 +19,7 @@ function tenta(f) {
 	}
 }
 
-const resumo = (a) => [publica(a) && 'publica', tem(a, ['commit']) && 'commit', a.todos && 'todos', a.nomeiaCodigo && 'código', a.pasta && a.pasta !== '.' && `pasta=${a.pasta}`, ...a.mensagens.map((m) => `msg=${m}`)].filter(Boolean).join(' ') || 'nada';
+const resumo = (a) => [publica(a) && 'publica', tem(a, ['commit']) && 'commit', a.todos && 'todos', a.nomeiaCodigo && 'código', ...[...a.pastas].filter((p) => p !== '.').map((p) => `pasta=${p}`), ...a.mensagens.map((m) => `msg=${m}`)].filter(Boolean).join(' ') || 'nada';
 for (const [comando, esperado, dialeto] of [
 	['git commit -m "feat: x"', 'publica commit msg=feat: x'],
 	['git -C pasta commit -m "feat: x"', 'publica commit pasta=pasta msg=feat: x'],
@@ -42,7 +42,7 @@ for (const [comando, esperado, dialeto] of [
 	['git push origin main', 'publica'],
 	['git -C ../wt push', `publica pasta=${path.join('..', 'wt')}`],
 	['cd ../wt && gh pr create --fill', `publica pasta=${path.join('..', 'wt')}`],
-	['git push; cd ../wt && git merge x', 'publica'],
+	['git push; cd ../wt && git merge x', `publica pasta=${path.join('..', 'wt')}`],
 	['git merge feat/x', 'publica'],
 	['git cherry-pick abc', 'publica'],
 	['git revert abc', 'publica'],
@@ -654,6 +654,19 @@ for (const [nome, partes, comando, esperado] of [
 	['verde aqui e vermelho na outra', () => [editaNoRepo(), testa({ cwd: repo }), testa({ cwd: wt, saida: 'Exit code 1', erro: true })], 'git commit -m "feat: x"', 'livre'],
 	['verde aqui e commit na outra', () => [editaNoRepo(), testa({ cwd: repo })], 'cd ../wt && git commit -m "feat: x"', 'deny'],
 	['verde na outra e commit na outra', () => [editaNoRepo(), testa({ cwd: wt })], 'cd ../wt && git commit -m "feat: x"', 'livre'],
+	['verde nas duas e push em cada uma', () => [editaNoRepo(), testa({ cwd: repo }), testa({ cwd: wt })], 'git push && cd ../wt && git push', 'deny'],
+	['verde aqui, commit aqui e push na outra', () => [editaNoRepo(), testa({ cwd: repo })], 'git commit -m "feat: x" && git -C ../wt push', 'deny'],
+	['verde aqui, commit na outra dentro de bash -c', () => [editaNoRepo(), testa({ cwd: repo })], 'git commit -m "feat: x" && bash -c "cd ../wt && git commit -m \'feat: y\'"', 'deny'],
+	['só push, sem mudança, nas duas', () => [], 'git push && git -C ../wt push', 'deny'],
+	['verde aqui e duas publicações na mesma worktree', () => [editaNoRepo(), testa({ cwd: repo })], 'git commit -m "feat: x" && git -C . push', 'livre'],
+	['cd dentro de subshell entre duas publicações daqui', () => [editaNoRepo(), testa({ cwd: repo }), testa({ cwd: wt })], 'git commit -m "feat: x" && (cd ../wt && npm test) && git push', 'livre'],
+	['push na outra dentro de subshell e commit aqui', () => [editaNoRepo(), testa({ cwd: wt })], '(cd ../wt && git push) && git commit -am "feat: x"', 'deny'],
+	['dois subshells seguidos, push no segundo', () => [editaNoRepo(), testa({ cwd: repo }), testa({ cwd: wt })], 'git commit -m "feat: x"; (cd ../wt); (git push)', 'livre'],
+	['subshell dentro de subshell', () => [editaNoRepo(), testa({ cwd: repo }), testa({ cwd: wt })], '(cd ../wt; (cd ..); git push); git push', 'deny'],
+	['cd - de volta antes do push', () => [editaNoRepo(), testa({ cwd: repo }), testa({ cwd: wt })], 'git commit -m "feat: x" && cd ../wt && npm test && cd - && git push', 'livre'],
+	['commit na outra, cd - e commit aqui', () => [editaNoRepo(), testa({ cwd: wt })], 'cd ../wt && git commit -m "feat: x"; cd - && git commit -am "feat: y"', 'deny'],
+	['push numa substituição e cd depois', () => [editaNoRepo(), testa({ cwd: repo }), testa({ cwd: wt })], 'git commit -m "feat: x"; echo "$(git push 2>&1)"; cd ../wt; ls', 'livre'],
+	['push na outra numa substituição e push aqui', () => [editaNoRepo(), testa({ cwd: repo }), testa({ cwd: wt })], 'cd ../wt && echo "$(git push)"; cd ../repo; git push', 'deny'],
 	['verde aqui e cherry-pick na outra por cd', () => [editaNoRepo(), testa({ cwd: repo })], 'cd ../wt && git cherry-pick abc', 'deny'],
 	['verde aqui e cherry-pick na outra por -C', () => [editaNoRepo(), testa({ cwd: repo })], 'git -C ../wt cherry-pick abc', 'deny'],
 	['verde na outra e cherry-pick na outra', () => [editaNoRepo(), testa({ cwd: wt })], 'git -C ../wt cherry-pick abc', 'livre'],
