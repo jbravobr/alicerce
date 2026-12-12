@@ -72,6 +72,7 @@ Sem nenhum desses sinais, a chamada roda em `sonnet` com `medium`. Uma forma amb
 - Um bloco de código sem fechamento.
 - Uma marca de bloco, como três crases, no meio de uma frase.
 - `### Achado` ou `Correção:` dentro de um bloco de código.
+- `Gravidade:` com `alta` ou `média` num título ou no meio de um texto, sem crases.
 
 A revisão reprova a correção quando um revisor lançado depois da conclusão dela entrega relatório fora do formato ou com gravidade `alta` ou `média`. A reprovação termina quando uma correção lançada depois dessa revisão recebe uma revisão no formato com gravidade `baixa` ou `nenhuma`. Para a reprovação, o hook só considera as chamadas `Agent` lançadas depois do último `commit`, `cherry-pick`, `revert` ou `am` do agente principal. Push, merge e PR não apagam a reprovação. Se o hook não consegue ler o transcript, a chamada roda em `opus` com `high`. A linha `Escala:` leva a `correcao` a `xhigh` quando cita o `ts` de duas linhas do log com `result` igual a `falhou` na mesma `phase`. Com `Escala:` válida, a chamada roda em `opus`, ou em `fable` se ela pediu `fable`. Um fork fica de fora. O `hooks/logs.js` é o código comum dos hooks do log.
 

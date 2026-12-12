@@ -6,6 +6,7 @@ const CAMPO = new RegExp(`^[^\\p{L}\\n]*(${NOMES})[\\s*_\`]*:(?:[\\s*_]|\`(?=[\\
 const MARCA = /`{3,}|~{3,}/g;
 const ABRE = new RegExp(`^([^\\p{L}\`~]*(?:(?:${NOMES})[\\s*_]*:[\\s*_]*)?)(\`{3,}|~{3,})[^\\s\`~]*\\s*$`, 'iu');
 const FECHA = /^[^\p{L}`~]*(`{3,}|~{3,})\s*$/u;
+const GRAVE_SOLTA = /gravidade[\s*_`]*:[\s*_`]*(?:alta|m[eé]dia)(?!\p{L})/iu;
 const EM_ABERTO = /(?<!\p{L})em[\s*_]+aberto(?!\p{L})/iu;
 const SEM_VALOR = /^[^\p{L}]*(?:$|(?:nenhuma?|nada|n[ãa]o|sem|abert[ao]|a (?:definir|decidir)|pendente|depende|n\/a)(?!\p{L}))/iu;
 const CITA_CODIGO = /`[^`]+`|\[bloco\]/;
@@ -45,7 +46,10 @@ function leRelatorio(texto) {
 	let atual = null;
 	let campo = null;
 	for (const linha of linhas) {
+		const lido = CAMPO.exec(linha);
 		const titulo = TITULO.exec(linha);
+		const solta = titulo ? linha : semAcento(lido?.[1] ?? '') === 'gravidade' ? '' : linha.replace(/`[^`]*`/g, '');
+		if (GRAVE_SOLTA.test(solta)) problemas.add('há Gravidade: alta ou média num título ou no meio de um texto. Ponha o defeito sob "### Achado", com os seis campos, ou cite a frase entre crases');
 		if (titulo) {
 			const nivel = titulo[1].length;
 			if (ehTituloDeAchado(linha)) achados.push((atual = { titulo: titulo[2].trim(), nivel, campos: {} }));
@@ -53,7 +57,6 @@ function leRelatorio(texto) {
 			campo = null;
 			continue;
 		}
-		const lido = CAMPO.exec(linha);
 		if (!lido) {
 			if (atual && campo) atual.campos[campo] = `${atual.campos[campo]} ${linha.trim()}`.trim();
 			continue;

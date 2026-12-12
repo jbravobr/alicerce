@@ -72,6 +72,7 @@ soUmaFalta('linguagem separada da marca', rel([achado({ Saída: '\n```1``` e ```
 espera('formato: título do mesmo nível fecha o achado', faltas(`${achado()}### Conferido\nComando: node x.js\n\nGravidade: média`), '');
 espera('formato: texto depois da Gravidade do achado', faltas(`${achado()}Vale conferir no Linux.\n\n## Fim\nGravidade: média`), '');
 soUmaFalta('a gravidade nenhuma no achado', rel([achado({ Gravidade: 'nenhuma' })], 'baixa'), 'Gravidade igual a');
+espera('formato: gravidade citada entre crases não conta', faltas(rel([achado({ Saída: 'o título `Gravidade: alta` passa' })], 'média')), '');
 soUmaFalta('última linha menor que a pior', rel([achado({ Gravidade: 'alta' })], 'baixa'), 'não é a pior gravidade');
 soUmaFalta('gravidade sem achado', 'um problema\n\nGravidade: baixa', 'nenhum achado está sob um título');
 espera('formato: subtítulo menor não fecha o achado', faltas(rel([achado().replace('- **Teste', '#### Detalhe\n- **Teste')], 'média')), '');
