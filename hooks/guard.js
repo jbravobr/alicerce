@@ -7,7 +7,7 @@
 
 const fs = require('fs');
 const { raizDoProjeto, logsDe, guardaCopias, aviso: avisoDosLogs } = require('./logs');
-const { decidePapel } = require('./papeis');
+const { MODELO_DO_TIPO, decidePapel } = require('./papeis');
 const { SUBSTITUICAO_DE_COMANDO_OU_PROCESSO, NOME_LOG, EH_LOG, LEITURA, SCRIPT_DO_LOG: SCRIPT, le, subcomandoGit, chamaScriptDoLog } = require('./comando');
 
 // Aviso ao usuário que acompanha a saída do hook, que é sempre um objeto só.
@@ -86,17 +86,19 @@ function leLogs(cwd) {
 function checaAgente(entrada, cwd) {
 	if (entrada.subagent_type === 'fork') return;
 	const papel = decidePapel({ prompt: String(entrada.prompt || ''), effortPedido: entrada.effort, tipo: entrada.subagent_type, ...leLogs(cwd), agora: Date.now() });
+	const model = Object.hasOwn(MODELO_DO_TIPO, entrada.subagent_type) ? MODELO_DO_TIPO[entrada.subagent_type] : entrada.model;
 	const erros = [];
-	if (!entrada.model) erros.push('falta model');
-	else if (!MODELOS.has(String(entrada.model).toLowerCase())) erros.push(`model da política (${[...MODELOS].join(', ')}), não ${entrada.model}`);
+	if (!model) erros.push('falta model');
+	else if (!MODELOS.has(String(model).toLowerCase())) erros.push(`model da política (${[...MODELOS].join(', ')}), não ${model}`);
 	if (papel.tipo === 'nega') erros.push(papel.motivo);
 	if (erros.length) {
 		decide('deny', `Chamada Agent fora da regra: ${erros.join('; ').replace(/\.$/, '')}. Veja a seção Subagentes das regras do alicerce.`);
 	}
-	const notas = (papel.reescreveu ? ` (reescrito de ${entrada.effort || 'ausente'})` : '') + (papel.escalou ? ' (escala)' : '');
-	aviso = `alicerce: papel ${papel.papel} -> ${entrada.model}/${papel.effort}${notas}`;
+	const trocouModelo = model !== entrada.model ? ` (model reescrito de ${entrada.model || 'ausente'})` : '';
+	const notas = trocouModelo + (papel.reescreveu ? ` (reescrito de ${entrada.effort || 'ausente'})` : '') + (papel.escalou ? ' (escala)' : '');
+	aviso = `alicerce: papel ${papel.papel} -> ${model}/${papel.effort}${notas}`;
 	// Sem permissionDecision: a avaliação normal de permissão do Agent continua valendo.
-	sai({ updatedInput: { ...entrada, effort: papel.effort } });
+	sai({ updatedInput: { ...entrada, model, effort: papel.effort } });
 }
 
 let evento;

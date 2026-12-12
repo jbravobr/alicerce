@@ -2,7 +2,7 @@
 
 ## Subagentes
 
-**Padrões de toda chamada `Agent`.** Tipo `general-purpose`, ponteiros de arquivo em vez de contexto colado, e `model` explícito: `opus`, ou um assento em `fable` e outro em `opus` no painel. Uma skill ou um gatilho que nomeia o próprio agente (`alicerce:comment-sicko`, `alicerce:technical-writer`) define o tipo. Respeite.
+**Padrões de toda chamada `Agent`.** Tipo `general-purpose`, ponteiros de arquivo em vez de contexto colado, e `model` explícito: `opus`, ou um assento em `fable` e outro em `opus` no painel. O `alicerce:technical-writer` roda sempre em `sonnet`, e o hook define esse valor. Uma skill ou um gatilho que nomeia o próprio agente (`alicerce:comment-sicko`, `alicerce:technical-writer`) define o tipo. Respeite.
 
 **Papel e esforço.** A primeira linha de todo prompt de `Agent` é `Papel: <papel>`. O hook define o `effort` pela tabela e ignora o valor passado. Nenhum papel roda acima de `xhigh`. Verificação usa sempre `verificacao`. Dois tipos de agente ficam presos a um papel: `alicerce:comment-sicko` roda com `revisao` e `alicerce:technical-writer` roda com `prosa`. O hook nega outro papel nesses tipos. O assento de painel roda em `general-purpose` e não tem trava por tipo.
 
@@ -23,7 +23,7 @@
 
 Você é dono do trabalho de todo subagente. Revise o diff e escreva o seu próprio resumo. Segunda opinião é o mesmo prompt em outro modelo. O original pede o modelo de outro fornecedor. O Claude Code só oferece modelos Claude, então a garantia é mais fraca. Diga isso ao relatar.
 
-**Painel de revisão.** Rode o painel no passo de revisão do playbook **Antes do commit**. O painel é uma segunda opinião, então os dois assentos recebem o mesmo prompt. Espere os dois concluírem.
+**Painel de revisão.** Rode o painel no passo de revisão do playbook **Antes do commit**. O painel é uma segunda opinião, então os dois assentos recebem o mesmo prompt. Espere os dois concluírem. Depois que uma mudança supera um painel concluído, a correção pede `alicerce:comment-sicko` novo e um assento só, em `opus`, com `Papel: revisao`. O `fable` volta quando esse assento relata `Gravidade: alta` ou `média`. Achado baixo vira linha `open` e não abre rodada.
 
 **Subagente novo por padrão.** Dê uma rodada de correção, um follow-up, uma nova tentativa ou o próximo item da fila a um subagente novo, com o brief original, toda diretiva posterior, e o relatório e a branch do agente anterior. Retome um subagente existente só quando o trabalho precisa de estado que vive nele e é caro de mover: o checkout dele, as mudanças sem commit dele ou um processo que ele ainda roda.
 

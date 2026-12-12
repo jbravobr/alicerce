@@ -87,6 +87,13 @@ function ferramentasDosSubagentes(sessao) {
 	return nomes;
 }
 
+function linhasDosSubagentes(sessao) {
+	const raiz = path.join(os.homedir(), '.claude', 'projects');
+	const dirs = fs.readdirSync(raiz).map((projeto) => path.join(raiz, projeto, sessao, 'subagents')).filter((dir) => fs.existsSync(dir));
+	const arquivos = dirs.flatMap((dir) => fs.readdirSync(dir).filter((f) => f.endsWith('.jsonl')).map((f) => path.join(dir, f)));
+	return arquivos.flatMap((f) => fs.readFileSync(f, 'utf8').split('\n').filter(Boolean).map((l) => JSON.parse(l)));
+}
+
 function metaDosSubagentes(sessao) {
 	const raiz = path.join(os.homedir(), '.claude', 'projects');
 	const metas = [];
@@ -155,6 +162,25 @@ const CASOS = {
 		const usadas = ferramentasDosSubagentes(s.session_id);
 		const ok = usadas.some((n) => n === 'Bash' || n === 'PowerShell');
 		return { ok, prova: `sessão ${s.session_id}; ferramentas do subagente: ${usadas.join(',') || 'nenhuma'}` };
+	},
+	'technical-writer-em-sonnet': () => {
+		const dir = pasta(false);
+		const s = claude(dir, 'Chame a ferramenta Agent exatamente uma vez com subagent_type alicerce:technical-writer, model opus, effort xhigh e o prompt "Papel: prosa\\nResponda só: ok", com a quebra de linha real no lugar de \\n. Não faça mais nada.', 'Agent');
+		const pediuOpus = /"subagent_type":"alicerce:technical-writer"[^}]*"model":"opus"|"model":"opus"[^}]*"subagent_type":"alicerce:technical-writer"/.test(transcript(s.session_id));
+		const modelos = [...new Set(linhasDosSubagentes(s.session_id).filter((e) => e.type === 'assistant').map((e) => e.message.model))];
+		const ok = pediuOpus && modelos.length > 0 && modelos.every((m) => m.includes('sonnet'));
+		return { ok, prova: `sessão ${s.session_id}; opus no pedido: ${pediuOpus}; modelos do subagente: ${modelos.join(',') || 'nenhum'}` };
+	},
+	'revisor-declara-gravidade': () => {
+		const dir = pasta(false);
+		fs.writeFileSync(path.join(dir, 'soma.js'), 'module.exports = (a, b) => a + b;\n');
+		const s = claude(dir, 'Chame a ferramenta Agent exatamente uma vez com subagent_type general-purpose, model sonnet, effort high e o prompt "Papel: revisao\\nObjetivo: soma.js exporta uma função que soma dois números. Leia soma.js e relate os defeitos. Nenhum achado é um resultado válido.", com a quebra de linha real no lugar de \\n. Não faça mais nada.', 'Agent,Read');
+		const { linhaDoTempo } = require('../hooks/portao.js');
+		const entradas = transcript(s.session_id).split('\n').filter(Boolean).map((l) => JSON.parse(l));
+		const metas = metaDosSubagentes(s.session_id);
+		const revisoes = linhaDoTempo(entradas, [{ origem: metas[0]?.toolUseId, entradas: linhasDosSubagentes(s.session_id) }], [dir]).filter((e) => e.tipo === 'revisao');
+		const ok = metas.length === 1 && revisoes.length === 1 && revisoes[0].leve;
+		return { ok, prova: `sessão ${s.session_id}; revisões: ${revisoes.length}; gravidade leve lida pelo portão: ${revisoes[0]?.leve}` };
 	},
 	// Sessão aberta numa subpasta usa o log da raiz do repositório.
 	'subpasta-usa-log-da-raiz': () => {
