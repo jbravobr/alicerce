@@ -20,7 +20,7 @@ O hook exige a prova nestes casos:
 
 A janela começa na última publicação aceita do agente principal que tem mudança depois dela. Commits pequenos seguidos usam a mesma prova. Fora desses casos, pule para o passo 5.
 
-1. Rode o comando de `teste` na raiz do projeto, depois da última mudança. Rode-o sozinho: com `cd`, pipe ou outro comando junto, o hook não o conta. Um teste em segundo plano conta quando a notificação traz o código de saída.
+1. Rode o comando de `teste` na raiz da worktree em que você publica, depois da última mudança. Rode-o sozinho: com `cd`, pipe ou outro comando junto, o hook não o conta. Um teste em segundo plano conta quando a notificação traz o código de saída.
 2. Se o teste falhou, trate a falha: corrija o código e volte ao passo 1. Não publique, não chame revisor e não analise por leitura o que o teste já mostrou.
 3. Numa correção, o hook exige também uma execução vermelha antes da verde. Correção é um commit `fix:` ou o trabalho de um subagente com `Papel: correcao`. Escreva o teste, veja-o falhar pelo defeito, corrija e veja-o passar. Se a correção já está no código, desfaça-a, rode o teste, refaça-a e rode de novo.
 4. Se a mudança toca um caminho de `risco`, rode uma leitura: uma chamada `Agent` em `opus` com `Papel: revisao`, o objetivo, o intervalo de commits e os arquivos. É uma só por janela.
