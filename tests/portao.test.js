@@ -283,7 +283,9 @@ for (const [nome, eventos, acao, fatos, esperado] of [
 	['par depois de assento grave libera', [...rodada(1), mudanca(5), sicko(6), grave(7), digitou(8), ...rodada(9)], COMMIT, SEM_FATOS, 'libera'],
 	['assento grave superado conta para o teto', [...rodada(1), mudanca(5), sicko(6), grave(7), ...rodada(9)], COMMIT, SEM_FATOS, 'nega: rodadas'],
 	['correção do par que veio depois do grave volta ao assento', [...rodada(1), mudanca(5), sicko(6), grave(7), ...rodada(9), digitou(13), ...correcao(14)], COMMIT, SEM_FATOS, 'libera'],
-	['assento grave que conclui depois de outra mudança pede o par', [...rodada(1), mudanca(5), sicko(6), assento(7, undefined, 'opus', T(9), false), mudanca(8), sicko(10), assento(11)], COMMIT, SEM_FATOS, 'nega: painel-sem-fable'],
+	['assento grave que conclui depois de outra mudança pede o par', [...rodada(1), mudanca(5), sicko(6), assento(7, undefined, 'opus', T(9), false), mudanca(8), digitou(9.5), sicko(10), assento(11)], COMMIT, SEM_FATOS, 'nega: painel-sem-fable'],
+	['assento grave que conclui depois de outra mudança conta para o teto', [...rodada(1), mudanca(5), sicko(6), assento(7, undefined, 'opus', T(9), false), mudanca(8), sicko(10), assento(11)], COMMIT, SEM_FATOS, 'nega: rodadas'],
+	['teto: agente de outro papel depois da resposta do usuário não pede outra mensagem', [...rodada(1), ...correcao(5), digitou(8), agente(8.2, 'opus', 'Papel: correcao\nx'), ...correcao(9)], COMMIT, SEM_FATOS, 'libera'],
 	['assento leve que conclui depois de outra mudança segue no assento', [...rodada(1), mudanca(5), sicko(6), assento(7, undefined, 'opus', T(9)), mudanca(8), sicko(10), assento(11)], COMMIT, SEM_FATOS, 'libera'],
 	['par de outro papel não vale como painel', [mudanca(1), sicko(2), agente(3, 'fable', 'Papel: desenho\nx'), agente(4, 'opus', 'Papel: desenho\nx')], COMMIT, SEM_FATOS, 'nega: painel'],
 	['par de outro papel não abre a regra da correção', [mudanca(1), agente(2, 'fable', 'Papel: desenho\nx'), agente(3, 'opus', 'Papel: desenho\nx'), ...correcao(4)], COMMIT, SEM_FATOS, 'nega: painel-sem-fable'],
@@ -606,48 +608,63 @@ transcript(edita('a.js'), revSicko(), revPainel(), edita('b.js'), revSicko());
 const soAssento = portao('git commit -m "feat: x"').motivo;
 espera('portão: só o assento falta, motivo pede uma chamada em opus, sem fable', String(soAssento.includes('basta uma chamada Agent em opus com Papel: revisao') && !soAssento.includes('fable') && !soAssento.includes('uma chamada Agent do')), 'true');
 const texto = (t) => ({ type: 'assistant', timestamp: ts(), message: { role: 'assistant', content: [{ type: 'text', text: t }] } });
-const entrega = (message) => uso('SubagentHandback', { message });
-for (const [nome, papel, relatorio, esperado] of [
-	['baixa pela SubagentHandback', 'revisao', [entrega('1 achado\nGravidade: baixa'), texto('Entregue.')], 'livre'],
+const entrega = (message, { model, effort } = {}) => {
+	const e = uso('SubagentHandback', { message });
+	return { ...e, ...(effort && { effort }), message: { ...e.message, ...(model && { model }) } };
+};
+const relatorio = (gravidade, resumo = gravidade) => `### Achado 1: x\n- Local: a.js:1\n- Comando: node t.js\n- Saída: 1, esperado 2\n- Correção: troque 1 por 2\n- Teste: t.js\n- Gravidade: ${gravidade}\n\nGravidade: ${resumo}`;
+for (const [nome, papel, partes, esperado] of [
+	['baixa pela SubagentHandback', 'revisao', [entrega(relatorio('baixa')), texto('Entregue.')], 'livre'],
 	['nenhuma no último texto', 'revisao', [texto('sem achados\n\n**Gravidade:** nenhuma.\n\n| Fechamento | Item |')], 'livre'],
-	['baixa com comentário', 'revisao', [texto('Gravidade: baixa (lacuna de teste)')], 'livre'],
-	['alta', 'revisao', [entrega('Gravidade: alta')], 'deny'],
-	['média', 'revisao', [entrega('Gravidade: média')], 'deny'],
-	['baixa com a palavra falta', 'revisao', [entrega('Gravidade: baixa (falta um teste)')], 'livre'],
-	['baixa com a palavra imediata', 'revisao', [entrega('Gravidade: baixa, correção imediata dispensada')], 'livre'],
-	['baixa a crítica', 'revisao', [entrega('Gravidade: baixa a crítica')], 'deny'],
-	['baixa e moderada', 'revisao', [entrega('Gravidade: baixa e moderada')], 'deny'],
-	['baixa/moderada', 'revisao', [entrega('Gravidade: baixa/moderada')], 'deny'],
-	['baixa com achado médio', 'revisao', [entrega('Gravidade: baixa, com um achado médio')], 'deny'],
-	['alta em lista numerada', 'revisao', [entrega('1. Gravidade: alta\n\nGravidade: baixa')], 'deny'],
-	['baixa a média', 'revisao', [entrega('Gravidade: baixa a média')], 'deny'],
-	['alta num achado e baixa noutro', 'revisao', [entrega('1. x\n- Gravidade: alta\n2. y\n- Gravidade: baixa')], 'deny'],
+	['alta', 'revisao', [entrega(relatorio('alta'))], 'deny'],
+	['média', 'revisao', [entrega(relatorio('média'))], 'deny'],
+	['baixa na última linha e alta no achado', 'revisao', [entrega(relatorio('alta', 'baixa'))], 'deny'],
+	['baixa sem achado no formato', 'revisao', [entrega('1 achado\nGravidade: baixa')], 'deny'],
+	['baixa com comentário', 'revisao', [entrega(relatorio('baixa', 'baixa (lacuna de teste)'))], 'deny'],
+	['alta solta e nenhuma na última linha', 'revisao', [entrega('+ Gravidade: alta\n\nGravidade: nenhuma')], 'deny'],
 	['sem a linha', 'revisao', [entrega('sem achados')], 'deny'],
-	['baixa só antes da entrega', 'revisao', [texto('Gravidade: baixa'), entrega('achado grave')], 'deny'],
+	['baixa só antes da entrega', 'revisao', [texto(relatorio('baixa')), entrega('achado grave')], 'deny'],
 	['sem transcript do assento', 'revisao', null, 'deny'],
-	['baixa com outro papel', 'verificacao', [entrega('Gravidade: baixa')], 'deny'],
+	['baixa com outro papel', 'verificacao', [entrega(relatorio('baixa'))], 'deny'],
+	['nenhuma, mas o agente rodou em sonnet', 'revisao', [entrega('Gravidade: nenhuma', { model: 'claude-sonnet-5-5' })], 'deny'],
+	['nenhuma, com effort abaixo do papel', 'revisao', [entrega('Gravidade: nenhuma', { model: 'claude-opus-5-5', effort: 'medium' })], 'deny'],
+	['nenhuma, com effort max', 'revisao', [entrega('Gravidade: nenhuma', { model: 'claude-opus-5-5', effort: 'max' })], 'livre'],
+	['nenhuma, com effort high e xhigh', 'revisao', [entrega('x', { model: 'claude-opus-5-5', effort: 'high' }), entrega('Gravidade: nenhuma', { model: 'claude-opus-5-5', effort: 'xhigh' })], 'livre'],
+	['nenhuma, com effort high e medium', 'revisao', [entrega('x', { model: 'claude-opus-5-5', effort: 'high' }), entrega('Gravidade: nenhuma', { model: 'claude-opus-5-5', effort: 'medium' })], 'deny'],
+	['nenhuma, em opus e high', 'revisao', [entrega('Gravidade: nenhuma', { model: 'claude-opus-5-5', effort: 'high' })], 'livre'],
 ]) {
 	const antes = [edita('a.js'), revSicko(), revPainel(), edita('b.js'), revSicko()];
 	const lancado = revPainel(`Papel: ${papel}\nrevise o delta`, ['opus']);
 	transcript(...antes, lancado);
-	if (relatorio) {
-		subagente(relatorio);
+	if (partes) {
+		subagente(partes);
 		fs.writeFileSync(path.join(pastaSub, 'agent-1.meta.json'), JSON.stringify({ agentType: 'general-purpose', toolUseId: lancado[0].message.content[0].id }));
 	}
 	espera(`portão: correção com um assento opus, gravidade ${nome}`, v('git commit -m "feat: x"'), esperado);
 	fs.rmSync(path.join(base, 'sessao'), { recursive: true, force: true });
 }
 for (const [nome, naConclusao, naRetomada, esperado] of [
-	['alta e retomado com nenhuma', 'Gravidade: alta', 'Gravidade: nenhuma', 'deny'],
-	['baixa e retomado sem a linha', 'Gravidade: baixa', 'resposta à pergunta', 'livre'],
+	['alta e retomado com nenhuma', relatorio('alta'), 'Gravidade: nenhuma', 'deny'],
+	['baixa e retomado sem a linha', relatorio('baixa'), 'resposta à pergunta', 'livre'],
 ]) {
 	const antes = [edita('a.js'), revSicko(), revPainel(), edita('b.js'), revSicko()];
-	const relatorio = entrega(naConclusao);
+	const primeira = entrega(naConclusao);
 	const lancado = revPainel('Papel: revisao\nrevise o delta', ['opus']);
 	transcript(...antes, lancado);
-	subagente(relatorio, entrega(naRetomada));
+	subagente(primeira, entrega(naRetomada));
 	fs.writeFileSync(path.join(pastaSub, 'agent-1.meta.json'), JSON.stringify({ agentType: 'general-purpose', toolUseId: lancado[0].message.content[0].id }));
 	espera(`portão: assento concluído com ${nome} vale pela conclusão`, v('git commit -m "feat: x"'), esperado);
+	fs.rmSync(path.join(base, 'sessao'), { recursive: true, force: true });
+}
+{
+	const antes = [edita('a.js'), revSicko(), revPainel(), edita('b.js'), revSicko()];
+	const primeira = entrega(relatorio('alta'));
+	const lancado = revPainel('Papel: revisao\nrevise o delta', ['opus'], 'notificado');
+	const id = lancado[0].message.content[0].id;
+	subagente(primeira, entrega('Gravidade: nenhuma'));
+	transcript(...antes, lancado, usuario(aviso(id, 'completed')));
+	fs.writeFileSync(path.join(pastaSub, 'agent-1.meta.json'), JSON.stringify({ agentType: 'general-purpose', toolUseId: id }));
+	espera('portão: assento em segundo plano vale pela primeira notificação', v('git commit -m "feat: x"'), 'deny');
 	fs.rmSync(path.join(base, 'sessao'), { recursive: true, force: true });
 }
 transcript(edita('a.js'), revSicko(), revPainel(), edita('b.js'), revSicko(), revPainel());

@@ -11,7 +11,7 @@
 | `desenho` | Fase nova, código novo, concorrência, máquina de estados. | `xhigh` |
 | `diagnostico` | Causa raiz, mecanismo. | `xhigh` |
 | `prosa` | Documentação, inclusive o `alicerce:technical-writer`. | `xhigh` |
-| `correcao` | O brief traz o defeito, o arquivo e a linha, a correção e a sonda. | `high` |
+| `correcao` | Corrigir achados. Veja **Modelo da correção**. | `high` |
 | `localizacao` | Onde está X, quem chama Y, mapear. | `high` |
 | `mecanica` | Edição trivial, renomeação. | `high` |
 | `verificacao` | Conferir o trabalho: rodar a checagem, ler o valor real. Inclui o subagente vigia da **Execução autônoma**. | `high` |
@@ -19,11 +19,13 @@
 
 **Fable é exceção.** Roda fora de painel só quando o usuário o nomeou para esta tarefa ou quando duas execuções em `opus` com `xhigh` do mesmo brief falharam na checagem. Diga qual dos dois casos. Dificuldade sozinha nunca qualifica.
 
-**Escala.** Só `correcao` escala, e só depois de duas rodadas que falharam no mesmo gate. Uma rodada de correção que falhou no gate grava uma linha no log com `result` igual a `falhou` e o gate na `phase`. Para escalar, ponha a linha `Escala: <motivo>` logo depois de `Papel:`, como a segunda linha não vazia do prompt, com o `ts` das duas linhas que registram as falhas. O hook ignora `Escala:` em qualquer outra linha. O hook sobe o `effort` um passo, para `xhigh`. Um hook nega a chamada `Agent` sem `Papel:` conhecido na primeira linha, sem `model` ou com modelo fora de `opus`, `fable` e `sonnet`. Ele também nega a `Escala:` em outro papel, sem duas linhas `falhou` da mesma `phase` nas últimas 24 horas, ou quando uma linha mais nova dessa `phase` tem outro `result`, porque o gate já passou.
+**Modelo da correção.** O brief de `correcao` copia os achados do revisor, com o título `### Achado` e os seis campos. O hook define o modelo e ignora o pedido: `sonnet` com `medium` quando todo achado traz a correção e o teste, ou `opus` com `high` quando algum está em aberto ou a revisão reprovou a última correção.
+
+**Escala.** Só `correcao` escala, e só depois de duas rodadas que falharam no mesmo gate. Cada uma grava uma linha no log com `result` igual a `falhou` e o gate na `phase`. Na segunda linha do prompt, ponha `Escala: <motivo>` com os dois `ts`. O hook sobe o `effort` para `xhigh`. Ele nega a `Escala:` sem as duas linhas nas últimas 24 horas ou com o gate já verde, e a chamada `Agent` sem `Papel:` conhecido ou com `model` fora da política.
 
 Você é dono do trabalho de todo subagente. Revise o diff e escreva o seu próprio resumo. Segunda opinião é o mesmo prompt em outro modelo. O original pede o modelo de outro fornecedor. O Claude Code só oferece modelos Claude, então a garantia é mais fraca. Diga isso ao relatar.
 
-**Painel de revisão.** Rode o painel no passo de revisão do playbook **Antes do commit**. O painel é uma segunda opinião, então os dois assentos recebem o mesmo prompt. Espere os dois concluírem. Depois que uma mudança supera um painel concluído, a correção pede `alicerce:comment-sicko` novo e um assento só, em `opus`, com `Papel: revisao`. O `fable` volta quando esse assento relata `Gravidade: alta` ou `média`. Achado baixo vira linha `open` e não abre rodada.
+**Painel de revisão.** Rode o painel no passo de revisão do playbook **Antes do commit**. O painel é uma segunda opinião, então os dois assentos recebem o mesmo prompt. Espere os dois concluírem. Depois que uma mudança supera um painel concluído, a correção pede `alicerce:comment-sicko` novo e um assento só, em `opus`, com `Papel: revisao`. O `fable` volta quando esse assento relata `Gravidade: alta` ou `média`, ou foge do formato de achado. Achado baixo vira linha `open` e não abre rodada.
 
 **Subagente novo por padrão.** Dê uma rodada de correção, um follow-up, uma nova tentativa ou o próximo item da fila a um subagente novo, com o brief original, toda diretiva posterior, e o relatório e a branch do agente anterior. Retome um subagente existente só quando o trabalho precisa de estado que vive nele e é caro de mover: o checkout dele, as mudanças sem commit dele ou um processo que ele ainda roda.
 

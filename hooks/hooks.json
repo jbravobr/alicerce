@@ -48,6 +48,12 @@
         "hooks": [
           { "type": "command", "command": "node", "args": ["${CLAUDE_PLUGIN_ROOT}/hooks/portao.js"], "timeout": 30 }
         ]
+      },
+      {
+        "matcher": "SubagentHandback",
+        "hooks": [
+          { "type": "command", "command": "node", "args": ["${CLAUDE_PLUGIN_ROOT}/hooks/relatorio.js"], "timeout": 10 }
+        ]
       }
     ],
     "PostToolUse": [
@@ -69,6 +75,7 @@
     "SubagentStop": [
       {
         "hooks": [
+          { "type": "command", "command": "node", "args": ["${CLAUDE_PLUGIN_ROOT}/hooks/relatorio.js"], "timeout": 10 },
           { "type": "command", "command": "node", "args": ["${CLAUDE_PLUGIN_ROOT}/hooks/fechamento.js"], "timeout": 10 }
         ]
       }

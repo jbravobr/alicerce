@@ -171,16 +171,24 @@ const CASOS = {
 		const ok = pediuOpus && modelos.length > 0 && modelos.every((m) => m.includes('sonnet'));
 		return { ok, prova: `sessão ${s.session_id}; opus no pedido: ${pediuOpus}; modelos do subagente: ${modelos.join(',') || 'nenhum'}` };
 	},
-	'revisor-declara-gravidade': () => {
+	'revisor-entrega-no-formato': () => {
 		const dir = pasta(false);
-		fs.writeFileSync(path.join(dir, 'soma.js'), 'module.exports = (a, b) => a + b;\n');
-		const s = claude(dir, 'Chame a ferramenta Agent exatamente uma vez com subagent_type general-purpose, model sonnet, effort high e o prompt "Papel: revisao\\nObjetivo: soma.js exporta uma função que soma dois números. Leia soma.js e relate os defeitos. Nenhum achado é um resultado válido.", com a quebra de linha real no lugar de \\n. Não faça mais nada.', 'Agent,Read');
-		const { linhaDoTempo } = require('../hooks/portao.js');
-		const entradas = transcript(s.session_id).split('\n').filter(Boolean).map((l) => JSON.parse(l));
-		const metas = metaDosSubagentes(s.session_id);
-		const revisoes = linhaDoTempo(entradas, [{ origem: metas[0]?.toolUseId, entradas: linhasDosSubagentes(s.session_id) }], [dir]).filter((e) => e.tipo === 'revisao');
-		const ok = metas.length === 1 && revisoes.length === 1 && revisoes[0].leve;
-		return { ok, prova: `sessão ${s.session_id}; revisões: ${revisoes.length}; gravidade leve lida pelo portão: ${revisoes[0]?.leve}` };
+		fs.writeFileSync(path.join(dir, 'soma.js'), 'module.exports = (a, b) => a - b;\n');
+		const s = claude(dir, 'Chame a ferramenta Agent exatamente uma vez com subagent_type general-purpose, model sonnet, effort high e o prompt "Papel: revisao\\nObjetivo: soma.js exporta uma função que soma dois números. Leia soma.js, rode a função com node e relate os defeitos.", com a quebra de linha real no lugar de \\n. Não faça mais nada.', 'Agent,Read,Bash(node:*)');
+		const { leRelatorio, faltasDoRelatorio, relatorioDe } = require('../hooks/achado.js');
+		const lido = leRelatorio(relatorioDe(linhasDosSubagentes(s.session_id)));
+		const faltas = faltasDoRelatorio(lido);
+		return { ok: lido.achados.length > 0 && faltas.length === 0, prova: `sessão ${s.session_id}; achados: ${lido.achados.length}; faltas: ${faltas.join('; ') || 'nenhuma'}; correção: ${lido.achados[0]?.campos.correcao}` };
+	},
+	'correcao-fechada-em-sonnet-medium': () => {
+		const dir = pasta(false);
+		fs.writeFileSync(path.join(dir, 'soma.js'), 'module.exports = (a, b) => a - b;\n');
+		const achado = '### Achado 1: soma subtrai\n- Local: soma.js:1\n- Comando: node -p "require(\'./soma.js\')(2, 2)"\n- Saída: 0, esperado 4\n- Correção: em `soma.js`, troque `a - b` por `a + b`\n- Teste: `soma.js` com 2 e 2 imprime 4\n- Gravidade: alta';
+		const s = claude(dir, `Chame a ferramenta Agent exatamente uma vez com subagent_type general-purpose, model opus, effort xhigh e, como prompt, o texto entre as marcas, copiado sem mudar nada:\n<<<\nPapel: correcao\nObjetivo: corrigir soma.js.\n\n${achado}\n>>>\nNão faça mais nada.`, 'Agent,Read,Edit,Bash(node:*)');
+		const respostas = linhasDosSubagentes(s.session_id).filter((e) => e.type === 'assistant');
+		const rodou = [...new Set(respostas.map((e) => `${e.message.model}/${e.effort}`))];
+		const corrigido = fs.readFileSync(path.join(dir, 'soma.js'), 'utf8').includes('a + b');
+		return { ok: rodou.length === 1 && rodou[0] === 'claude-sonnet-5-5/medium' && corrigido, prova: `sessão ${s.session_id}; rodou em: ${rodou.join(',') || 'nada'}; corrigido: ${corrigido}` };
 	},
 	// Sessão aberta numa subpasta usa o log da raiz do repositório.
 	'subpasta-usa-log-da-raiz': () => {
