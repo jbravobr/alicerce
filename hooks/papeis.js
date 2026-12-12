@@ -16,6 +16,10 @@ const PAPEL_DO_TIPO = {
 	'alicerce:technical-writer': 'prosa',
 };
 
+const MODELO_DO_TIPO = {
+	'alicerce:technical-writer': 'sonnet',
+};
+
 const TABELA = Object.entries(PAPEIS)
 	.map(([nome, { effort, escala }]) => `${nome} (${effort}${escala ? ', aceita Escala:' : ''})`)
 	.join(', ');
@@ -103,4 +107,4 @@ function decidePapel({ prompt, effortPedido, tipo, linhas, ilegiveis, agora }) {
 	return define(papel, ESFORCOS[Math.min(passo, ESFORCOS.length - 1)], Boolean(escala), effortPedido);
 }
 
-module.exports = { PAPEIS, decidePapel, lePapel };
+module.exports = { PAPEIS, MODELO_DO_TIPO, decidePapel, lePapel };

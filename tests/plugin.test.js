@@ -104,13 +104,13 @@ esperado = esperado.replace(
 );
 esperado = esperado.replace(
 	'Diga isso ao relatar.',
-	'Diga isso ao relatar.\n\n**Painel de revisão.** Rode o painel no passo de revisão do playbook **Antes do commit**. O painel é uma segunda opinião, então os dois assentos recebem o mesmo prompt. Espere os dois concluírem.',
+	'Diga isso ao relatar.\n\n**Painel de revisão.** Rode o painel no passo de revisão do playbook **Antes do commit**. O painel é uma segunda opinião, então os dois assentos recebem o mesmo prompt. Espere os dois concluírem. Depois que uma mudança supera um painel concluído, a correção pede `alicerce:comment-sicko` novo e um assento só, em `opus`, com `Papel: revisao`. O `fable` volta quando esse assento relata `Gravidade: alta` ou `média`. Achado baixo vira linha `open` e não abre rodada.',
 );
 esperado = esperado.replace(
 	'Uma pendência é uma linha com `result` igual a `open`. Ela fecha com uma linha nova.',
 	'Uma pendência é uma linha com `result` igual a `open`. Use `open` só para pendência real, não para escopo em andamento. A pendência fecha com uma linha nova que cita o `ts` completo dela na coluna `evidence`. Para adiar uma pendência, grave uma linha que cita o `ts` dela, diz para quando e tem `result` igual a `adiada`. O hook de parada devolve o turno uma vez com a lista das pendências desta sessão que nenhuma linha posterior cita.',
 );
-esperado = esperado.replace('e modelo explícito por papel, com `model` e `effort`.', 'e `model` explícito: `opus`, ou um assento em `fable` e outro em `opus` no painel.');
+esperado = esperado.replace('e modelo explícito por papel, com `model` e `effort`.', 'e `model` explícito: `opus`, ou um assento em `fable` e outro em `opus` no painel. O `alicerce:technical-writer` roda sempre em `sonnet`, e o hook define esse valor.');
 esperado = esperado.replace(
 	/- Código, prosa e julgamento:[^\n]*\n- Edição mecânica trivial:[^\n]*\n- Painéis diversos[^\n]*/,
 	() =>
@@ -141,6 +141,11 @@ const textoSessao2 = semCr(fs.readFileSync(path.join(RAIZ, 'regras', 'sessao-2.m
 const daTabela = [...textoSessao2.matchAll(/^\| `(\w+)` \|.*\| `(\w+)` \|$/gm)].map((m) => `${m[1]}=${m[2]}`);
 espera('regras: tabela de papéis igual à de hooks/papeis.js', daTabela.join(' '), Object.entries(PAPEIS).map(([p, { effort }]) => `${p}=${effort}`).join(' '));
 espera('regras: papel que escala igual ao de hooks/papeis.js', (/Só `(\w+)` escala/.exec(textoSessao2) || [])[1], Object.keys(PAPEIS).filter((p) => PAPEIS[p].escala).join(','));
+const { MODELO_DO_TIPO } = require(path.join(RAIZ, 'hooks', 'papeis.js'));
+for (const [tipo, model] of Object.entries(MODELO_DO_TIPO)) {
+	const frontmatter = semCr(fs.readFileSync(path.join(RAIZ, 'agents', `${tipo.split(':')[1]}.md`), 'utf8'));
+	espera(`agente ${tipo}: model do frontmatter igual ao de hooks/papeis.js`, (/^model: (\w+)$/m.exec(frontmatter) || [])[1], model);
+}
 espera('regras: comandos apontam para a raiz do plugin', String(sessao.includes(`${RAIZ.replace(/\\/g, '/')}/scripts/log.js`)), 'true');
 
 // Agentes do plugin são citados com o prefixo do plugin.

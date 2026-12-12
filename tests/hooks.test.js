@@ -202,6 +202,12 @@ espera('agent escala com ts fora do log', efetivo(A({ prompt: `Papel: correcao\n
 espera('agent escala sem log no projeto', efetivo({ ...A({ prompt: `Papel: correcao\nEscala: ${TS_A} ${TS_B}`, model: 'opus' }), cwd: fs.mkdtempSync(path.join(os.tmpdir(), 'alicerce-semlog-')) }), 'deny');
 espera('agent escala em localizacao', efetivo(A({ prompt: `Papel: localizacao\nEscala: ${TS_A} ${TS_B}`, model: 'opus' })), 'deny');
 espera('agent com nome de plugin', efetivo(A({ subagent_type: 'alicerce:technical-writer', prompt: `Papel: prosa\n${KICK}`, model: 'opus' })), 'define xhigh');
+for (const model of ['opus', 'fable', 'haiku', 'sonnet', undefined]) {
+	const saida = guardSaida(A({ subagent_type: 'alicerce:technical-writer', prompt: `Papel: prosa\n${KICK}`, model, effort: 'xhigh' }));
+	espera(`agent technical-writer com model ${model} roda em sonnet`, saida.hookSpecificOutput?.updatedInput?.model, 'sonnet');
+	espera(`agent technical-writer com model ${model}: aviso ao usuário`, saida.systemMessage, `alicerce: papel prosa -> sonnet/xhigh${model === 'sonnet' ? '' : ` (model reescrito de ${model || 'ausente'})`}`);
+}
+espera('agent comment-sicko mantém o model pedido', guardSaida(A({ subagent_type: 'alicerce:comment-sicko', prompt: `Papel: revisao\n${KICK}`, model: 'opus' })).hookSpecificOutput?.updatedInput?.model, 'opus');
 espera('agent technical-writer com papel errado', efetivo(A({ subagent_type: 'alicerce:technical-writer', prompt: `Papel: mecanica\n${KICK}`, model: 'opus' })), 'deny');
 espera('agent comment-sicko com papel errado: motivo', String(motivo(A({ subagent_type: 'alicerce:comment-sicko', prompt: `Papel: desenho\n${KICK}`, model: 'opus' })).includes('roda com Papel: revisao, não com desenho')), 'true');
 espera('agent Explore também declara papel', efetivo(A({ subagent_type: 'Explore', prompt: KICK, model: 'sonnet', effort: 'low' })), 'deny');

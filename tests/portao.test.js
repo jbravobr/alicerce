@@ -228,9 +228,12 @@ const mudanca = (min, origem = 'principal') => evento.mudanca(T(min), 'src/a.js'
 const publicacao = (min) => evento.publicacao(T(min), 'git commit -m "feat: x"');
 const commitDeSubagente = (min, origem = 'subagente') => evento.commitDeSubagente(T(min), 'git commit -m "feat: b"', origem);
 const sicko = (min, concluido = T(min + 0.5)) => evento.revisao(T(min), { id: `s${min}`, agente: 'alicerce:comment-sicko', prompt: 'revise o diff', model: 'opus', concluido });
-const agente = (min, model, prompt = 'revise o diff', concluido = T(min + 0.5)) => evento.revisao(T(min), { id: `a${min}${model}`, agente: 'general-purpose', prompt, model, concluido });
+const agente = (min, model, prompt = 'Papel: revisao\nrevise o diff', concluido = T(min + 0.5)) => evento.revisao(T(min), { id: `a${min}${model}`, agente: 'general-purpose', prompt, model, concluido });
 const digitou = (min) => ({ tipo: 'mensagem-do-usuario', ts: T(min) });
 const rodada = (min) => [mudanca(min), sicko(min + 1), agente(min + 2, 'fable'), agente(min + 3, 'opus')];
+const assento = (min, prompt = 'Papel: revisao\nrevise o delta', model = 'opus', concluido, leve = true) => ({ ...agente(min, model, prompt, concluido), leve });
+const grave = (min, model) => assento(min, undefined, model, undefined, false);
+const correcao = (min) => [mudanca(min), sicko(min + 1), assento(min + 2)];
 const COMMIT = analisa('git commit -m "feat: x"');
 const PUSH = analisa('git push');
 const SEM_FATOS = { indice: [], arvore: [] };
@@ -240,10 +243,10 @@ for (const [nome, eventos, acao, fatos, esperado] of [
 	['mudança sem revisão', [mudanca(1)], COMMIT, SEM_FATOS, 'nega: sicko, painel'],
 	['mudança com revisão completa', [mudanca(1), sicko(2), agente(3, 'fable'), agente(4, 'Opus')], COMMIT, SEM_FATOS, 'libera'],
 	['só opus no painel', [mudanca(1), sicko(2), agente(3, 'opus')], COMMIT, SEM_FATOS, 'nega: painel-sem-fable'],
-	['par em prompts diferentes', [mudanca(1), sicko(2), agente(3, 'fable', 'a'), agente(4, 'opus', 'b')], COMMIT, SEM_FATOS, 'nega: painel-sem-fable'],
+	['par em prompts diferentes', [mudanca(1), sicko(2), agente(3, 'fable', 'Papel: revisao\na'), agente(4, 'opus', 'Papel: revisao\nb')], COMMIT, SEM_FATOS, 'nega: painel-sem-fable'],
 	['só fable', [mudanca(1), sicko(2), agente(3, 'fable')], COMMIT, SEM_FATOS, 'nega: painel'],
 	['sicko não concluído', [mudanca(1), sicko(2, false), agente(3, 'fable'), agente(4, 'opus')], COMMIT, SEM_FATOS, 'nega: sicko'],
-	['par com um lado não concluído', [mudanca(1), sicko(2), agente(3, 'fable', 'revise o diff', false), agente(4, 'opus')], COMMIT, SEM_FATOS, 'nega: painel-sem-fable'],
+	['par com um lado não concluído', [mudanca(1), sicko(2), agente(3, 'fable', undefined, false), agente(4, 'opus')], COMMIT, SEM_FATOS, 'nega: painel-sem-fable'],
 	['revisão antes da última publicação não conta', [mudanca(1), sicko(2), agente(3, 'fable'), agente(4, 'opus'), publicacao(5), mudanca(6)], COMMIT, SEM_FATOS, 'nega: sicko, painel'],
 	['push logo depois do commit aceito', [mudanca(1), sicko(2), agente(3, 'fable'), agente(4, 'opus'), publicacao(5)], PUSH, SEM_FATOS, 'libera'],
 	['mudança antes da publicação, revisão depois', [mudanca(1), publicacao(2), sicko(3)], PUSH, SEM_FATOS, 'libera'],
@@ -263,16 +266,43 @@ for (const [nome, eventos, acao, fatos, esperado] of [
 	['mudança depois do commit recomeça a janela', [mudanca(1), sicko(2), agente(3, 'fable'), agente(4, 'opus'), publicacao(5), publicacao(6), mudanca(7)], COMMIT, SEM_FATOS, 'nega: sicko, painel'],
 	['painel de desenho antes do código não vale', [sicko(1), agente(2, 'fable'), agente(3, 'opus'), mudanca(4)], COMMIT, SEM_FATOS, 'nega: sicko, painel'],
 	['sem mudança na janela, revisão na janela vale', [sicko(1), agente(2, 'fable'), agente(3, 'opus')], COMMIT, { indice: ['src/a.js'], arvore: [] }, 'libera'],
-	['correção depois do painel pede sicko e painel novos', [mudanca(1), sicko(2), agente(3, 'fable'), agente(4, 'opus'), mudanca(5)], COMMIT, SEM_FATOS, 'nega: sicko, painel'],
+	['correção depois do painel pede sicko novo e assento', [...rodada(1), mudanca(5)], COMMIT, SEM_FATOS, 'nega: sicko, assento'],
+	['correção com sicko novo e um assento opus', [...rodada(1), ...correcao(5)], COMMIT, SEM_FATOS, 'libera'],
+	['painel de desenho antes do código não abre a regra da correção', [sicko(1), agente(2, 'fable'), agente(3, 'opus'), ...correcao(4)], COMMIT, SEM_FATOS, 'nega: painel-sem-fable'],
+	['primeira revisão com um assento só', correcao(1), COMMIT, SEM_FATOS, 'nega: painel-sem-fable'],
+	['correção com assento só em fable', [...rodada(1), mudanca(5), sicko(6), assento(7, undefined, 'fable')], COMMIT, SEM_FATOS, 'nega: assento'],
+	['correção com opus de outro papel', [...rodada(1), mudanca(5), sicko(6), assento(7, 'Papel: verificacao\nconfira')], COMMIT, SEM_FATOS, 'nega: assento'],
+	['correção com opus sem papel', [...rodada(1), mudanca(5), sicko(6), agente(7, 'opus', 'revise o diff')], COMMIT, SEM_FATOS, 'nega: assento'],
+	['correção em que o sicko não vale como assento', [...rodada(1), mudanca(5), evento.revisao(T(6), { id: 's6', agente: 'alicerce:comment-sicko', prompt: 'Papel: revisao', model: 'opus', concluido: T(6.5) })], COMMIT, SEM_FATOS, 'nega: assento'],
+	['correção com assento lançado antes da última mudança', [...rodada(1), mudanca(5), sicko(6), assento(7), mudanca(8, 's6'), digitou(9)], COMMIT, SEM_FATOS, 'nega: assento'],
+	['correção com assento não concluído', [...rodada(1), mudanca(5), sicko(6), assento(7, undefined, 'opus', null)], COMMIT, SEM_FATOS, 'nega: assento'],
+	['correção com assento grave pede o fable', [...rodada(1), mudanca(5), sicko(6), grave(7)], COMMIT, SEM_FATOS, 'nega: assento-grave'],
+	['correção com assento grave e o fable no mesmo prompt', [...rodada(1), mudanca(5), sicko(6), grave(7), grave(8, 'fable')], COMMIT, SEM_FATOS, 'libera'],
+	['assento leve não apaga o grave da mesma rodada', [...rodada(1), mudanca(5), sicko(6), grave(7), assento(8, 'Papel: revisao\nde novo')], COMMIT, SEM_FATOS, 'nega: assento-grave'],
+	['correção depois de assento grave pede o par', [...rodada(1), mudanca(5), sicko(6), grave(7), digitou(8), ...correcao(9)], COMMIT, SEM_FATOS, 'nega: painel-sem-fable'],
+	['par depois de assento grave libera', [...rodada(1), mudanca(5), sicko(6), grave(7), digitou(8), ...rodada(9)], COMMIT, SEM_FATOS, 'libera'],
+	['assento grave superado conta para o teto', [...rodada(1), mudanca(5), sicko(6), grave(7), ...rodada(9)], COMMIT, SEM_FATOS, 'nega: rodadas'],
+	['correção do par que veio depois do grave volta ao assento', [...rodada(1), mudanca(5), sicko(6), grave(7), ...rodada(9), digitou(13), ...correcao(14)], COMMIT, SEM_FATOS, 'libera'],
+	['assento grave que conclui depois de outra mudança pede o par', [...rodada(1), mudanca(5), sicko(6), assento(7, undefined, 'opus', T(9), false), mudanca(8), sicko(10), assento(11)], COMMIT, SEM_FATOS, 'nega: painel-sem-fable'],
+	['assento leve que conclui depois de outra mudança segue no assento', [...rodada(1), mudanca(5), sicko(6), assento(7, undefined, 'opus', T(9)), mudanca(8), sicko(10), assento(11)], COMMIT, SEM_FATOS, 'libera'],
+	['par de outro papel não vale como painel', [mudanca(1), sicko(2), agente(3, 'fable', 'Papel: desenho\nx'), agente(4, 'opus', 'Papel: desenho\nx')], COMMIT, SEM_FATOS, 'nega: painel'],
+	['par de outro papel não abre a regra da correção', [mudanca(1), agente(2, 'fable', 'Papel: desenho\nx'), agente(3, 'opus', 'Papel: desenho\nx'), ...correcao(4)], COMMIT, SEM_FATOS, 'nega: painel-sem-fable'],
+	['par de outro papel não encobre o assento grave', [...rodada(1), mudanca(5), sicko(6), grave(7), agente(8, 'fable', 'Papel: verificacao\nx'), agente(9, 'opus', 'Papel: verificacao\nx')], COMMIT, SEM_FATOS, 'nega: assento-grave'],
+	['painel incompleto não abre a regra da correção', [mudanca(1), sicko(2), agente(3, 'opus'), ...correcao(5)], COMMIT, SEM_FATOS, 'nega: painel-sem-fable'],
+	['publicação aceita volta a pedir o par', [...rodada(1), publicacao(5), ...correcao(6)], COMMIT, SEM_FATOS, 'nega: painel-sem-fable'],
+	['assento superado pede sicko e assento novos', [...rodada(1), ...correcao(5), digitou(8), mudanca(9)], COMMIT, SEM_FATOS, 'nega: sicko, assento'],
+	['assento superado conta para o teto', [...rodada(1), ...correcao(5), ...correcao(9)], COMMIT, SEM_FATOS, 'nega: rodadas'],
+	['teto e o usuário depois da conclusão do último assento', [...rodada(1), ...correcao(5), digitou(7.75), ...correcao(9)], COMMIT, SEM_FATOS, 'libera'],
+	['teto e o usuário antes da conclusão do último assento', [...rodada(1), ...correcao(5), digitou(7.25), ...correcao(9)], COMMIT, SEM_FATOS, 'nega: rodadas'],
 	['correção com painel novo e sem sicko novo', [...rodada(1), mudanca(5), agente(6, 'fable'), agente(7, 'opus')], COMMIT, SEM_FATOS, 'nega: sicko'],
 	['correção com sicko e painel novos', [...rodada(1), ...rodada(5)], COMMIT, SEM_FATOS, 'libera'],
 	['edição do sicko depois da publicação não invalida o sicko', [...rodada(1), publicacao(5), sicko(6), mudanca(7, 's6'), agente(8, 'fable'), agente(9, 'opus')], COMMIT, SEM_FATOS, 'libera'],
 	['commit do sicko não invalida o sicko', [sicko(1), commitDeSubagente(2, 's1'), agente(3, 'fable'), agente(4, 'opus')], PUSH, SEM_FATOS, 'libera'],
 	['edição de outro autor antes do painel não derruba o sicko', [mudanca(1), sicko(2), mudanca(3, 's9'), agente(4, 'fable'), agente(5, 'opus')], COMMIT, SEM_FATOS, 'libera'],
 	['correção do principal antes do painel não derruba o sicko', [mudanca(1), sicko(2), mudanca(3), agente(4, 'fable'), agente(5, 'opus')], COMMIT, SEM_FATOS, 'libera'],
-	['correção do principal com o painel rodando não derruba o sicko', [mudanca(1, 'w1'), sicko(2), agente(3, 'fable', 'revise o diff', T(5)), agente(3, 'opus', 'revise o diff', T(5)), mudanca(4), agente(6, 'fable'), agente(7, 'opus')], COMMIT, SEM_FATOS, 'libera'],
-	['painel lançado antes da edição do sicko', [mudanca(1), sicko(2), agente(3, 'fable'), agente(4, 'opus'), mudanca(5, 's2')], COMMIT, SEM_FATOS, 'nega: painel'],
-	['edição de um assento do painel pede painel novo', [mudanca(1), sicko(2), agente(3, 'fable'), agente(4, 'opus'), mudanca(5, 'a3fable')], COMMIT, SEM_FATOS, 'nega: sicko, painel'],
+	['correção do principal com o painel rodando não derruba o sicko', [mudanca(1, 'w1'), sicko(2), agente(3, 'fable', undefined, T(5)), agente(3, 'opus', undefined, T(5)), mudanca(4), agente(6, 'fable'), agente(7, 'opus')], COMMIT, SEM_FATOS, 'libera'],
+	['painel lançado antes da edição do sicko', [mudanca(1), sicko(2), agente(3, 'fable'), agente(4, 'opus'), mudanca(5, 's2')], COMMIT, SEM_FATOS, 'nega: assento'],
+	['edição de um assento do painel pede painel novo', [mudanca(1), sicko(2), agente(3, 'fable'), agente(4, 'opus'), mudanca(5, 'a3fable')], COMMIT, SEM_FATOS, 'nega: sicko, assento'],
 	['revisão lançada junto com a mudança não conta', [mudanca(1), sicko(1), agente(1, 'fable'), agente(1, 'opus')], COMMIT, SEM_FATOS, 'nega: painel'],
 	['duas correções depois do painel, sem o usuário', [...rodada(1), ...rodada(5), ...rodada(9)], COMMIT, SEM_FATOS, 'nega: rodadas'],
 	['duas correções e o usuário depois da conclusão do último painel', [...rodada(1), ...rodada(5), digitou(8.75), ...rodada(9)], COMMIT, SEM_FATOS, 'libera'],
@@ -359,7 +389,7 @@ function chamada(input, fim = 'sincrono') {
 	return [u, lancado, ...depois];
 }
 const revSicko = (fim) => chamada({ subagent_type: 'alicerce:comment-sicko', prompt: 'revise o diff', model: 'opus' }, fim);
-const revPainel = (prompt = 'revise o diff', modelos = ['fable', 'opus'], fim) => modelos.flatMap((model) => chamada({ subagent_type: 'general-purpose', prompt, model }, fim));
+const revPainel = (prompt = 'Papel: revisao\nrevise o diff', modelos = ['fable', 'opus'], fim) => modelos.flatMap((model) => chamada({ subagent_type: 'general-purpose', prompt, model }, fim));
 const editaNoRepo = () => uso('Edit', { file_path: path.join(repo, 'a.js'), old_string: '1', new_string: '2' });
 function commitAceito(comando = 'git commit -m "feat: x"') {
 	const u = uso('Bash', { command: comando });
@@ -395,11 +425,11 @@ espera('portão: motivo explica a janela', String(negado.includes('última publi
 espera('portão: motivo dá a saída do usuário', String(negado.includes('! git commit')), 'true');
 transcript(editaNoRepo(), revSicko(), revPainel());
 espera('portão: sicko e par fable+opus concluídos', v('git commit -m "feat: x"'), 'livre');
-transcript(editaNoRepo(), revSicko(), revPainel('revise o diff', ['opus']));
+transcript(editaNoRepo(), revSicko(), revPainel(undefined, ['opus']));
 const soOpus = portao('git commit -m "feat: x"');
 espera('portão: só opus nega', soOpus.veredito, 'deny');
 espera('portão: só opus, motivo cita o painel e o fable', String(/painel/.test(soOpus.motivo) && /opus sem/.test(soOpus.motivo)), 'true');
-transcript(editaNoRepo(), revSicko(), revPainel('revise o diff A', ['fable']), revPainel('revise o diff B', ['opus']));
+transcript(editaNoRepo(), revSicko(), revPainel('Papel: revisao\nrevise o diff A', ['fable']), revPainel('Papel: revisao\nrevise o diff B', ['opus']));
 espera('portão: par em prompts diferentes', v('git commit -m "feat: x"'), 'deny');
 transcript(editaNoRepo(), revSicko('async'), revPainel(undefined, undefined, 'async'));
 espera('portão: revisão lançada sem conclusão', v('git commit -m "feat: x"'), 'deny');
@@ -569,7 +599,57 @@ espera('portão: rg citando git push não consome a revisão', v('git commit -m 
 transcript(revSicko(), revPainel(), edita('a.js'));
 espera('portão: revisão antes da primeira mudança não vale', v('git commit -m "feat: x"'), 'deny');
 transcript(edita('a.js'), revSicko(), revPainel(), edita('b.js'));
-espera('portão: correção depois do painel pede sicko e painel novos', v('git commit -m "feat: x"'), 'deny');
+espera('portão: correção depois do painel pede revisão nova', v('git commit -m "feat: x"'), 'deny');
+const semNada = portao('git commit -m "feat: x"').motivo;
+espera('portão: motivo da correção cita sicko e assento, sem fable', String(semNada.includes('alicerce:comment-sicko') && semNada.includes('basta uma chamada Agent em opus com Papel: revisao') && !semNada.includes('fable')), 'true');
+transcript(edita('a.js'), revSicko(), revPainel(), edita('b.js'), revSicko());
+const soAssento = portao('git commit -m "feat: x"').motivo;
+espera('portão: só o assento falta, motivo pede uma chamada em opus, sem fable', String(soAssento.includes('basta uma chamada Agent em opus com Papel: revisao') && !soAssento.includes('fable') && !soAssento.includes('uma chamada Agent do')), 'true');
+const texto = (t) => ({ type: 'assistant', timestamp: ts(), message: { role: 'assistant', content: [{ type: 'text', text: t }] } });
+const entrega = (message) => uso('SubagentHandback', { message });
+for (const [nome, papel, relatorio, esperado] of [
+	['baixa pela SubagentHandback', 'revisao', [entrega('1 achado\nGravidade: baixa'), texto('Entregue.')], 'livre'],
+	['nenhuma no último texto', 'revisao', [texto('sem achados\n\n**Gravidade:** nenhuma.\n\n| Fechamento | Item |')], 'livre'],
+	['baixa com comentário', 'revisao', [texto('Gravidade: baixa (lacuna de teste)')], 'livre'],
+	['alta', 'revisao', [entrega('Gravidade: alta')], 'deny'],
+	['média', 'revisao', [entrega('Gravidade: média')], 'deny'],
+	['baixa com a palavra falta', 'revisao', [entrega('Gravidade: baixa (falta um teste)')], 'livre'],
+	['baixa com a palavra imediata', 'revisao', [entrega('Gravidade: baixa, correção imediata dispensada')], 'livre'],
+	['baixa a crítica', 'revisao', [entrega('Gravidade: baixa a crítica')], 'deny'],
+	['baixa e moderada', 'revisao', [entrega('Gravidade: baixa e moderada')], 'deny'],
+	['baixa/moderada', 'revisao', [entrega('Gravidade: baixa/moderada')], 'deny'],
+	['baixa com achado médio', 'revisao', [entrega('Gravidade: baixa, com um achado médio')], 'deny'],
+	['alta em lista numerada', 'revisao', [entrega('1. Gravidade: alta\n\nGravidade: baixa')], 'deny'],
+	['baixa a média', 'revisao', [entrega('Gravidade: baixa a média')], 'deny'],
+	['alta num achado e baixa noutro', 'revisao', [entrega('1. x\n- Gravidade: alta\n2. y\n- Gravidade: baixa')], 'deny'],
+	['sem a linha', 'revisao', [entrega('sem achados')], 'deny'],
+	['baixa só antes da entrega', 'revisao', [texto('Gravidade: baixa'), entrega('achado grave')], 'deny'],
+	['sem transcript do assento', 'revisao', null, 'deny'],
+	['baixa com outro papel', 'verificacao', [entrega('Gravidade: baixa')], 'deny'],
+]) {
+	const antes = [edita('a.js'), revSicko(), revPainel(), edita('b.js'), revSicko()];
+	const lancado = revPainel(`Papel: ${papel}\nrevise o delta`, ['opus']);
+	transcript(...antes, lancado);
+	if (relatorio) {
+		subagente(relatorio);
+		fs.writeFileSync(path.join(pastaSub, 'agent-1.meta.json'), JSON.stringify({ agentType: 'general-purpose', toolUseId: lancado[0].message.content[0].id }));
+	}
+	espera(`portão: correção com um assento opus, gravidade ${nome}`, v('git commit -m "feat: x"'), esperado);
+	fs.rmSync(path.join(base, 'sessao'), { recursive: true, force: true });
+}
+for (const [nome, naConclusao, naRetomada, esperado] of [
+	['alta e retomado com nenhuma', 'Gravidade: alta', 'Gravidade: nenhuma', 'deny'],
+	['baixa e retomado sem a linha', 'Gravidade: baixa', 'resposta à pergunta', 'livre'],
+]) {
+	const antes = [edita('a.js'), revSicko(), revPainel(), edita('b.js'), revSicko()];
+	const relatorio = entrega(naConclusao);
+	const lancado = revPainel('Papel: revisao\nrevise o delta', ['opus']);
+	transcript(...antes, lancado);
+	subagente(relatorio, entrega(naRetomada));
+	fs.writeFileSync(path.join(pastaSub, 'agent-1.meta.json'), JSON.stringify({ agentType: 'general-purpose', toolUseId: lancado[0].message.content[0].id }));
+	espera(`portão: assento concluído com ${nome} vale pela conclusão`, v('git commit -m "feat: x"'), esperado);
+	fs.rmSync(path.join(base, 'sessao'), { recursive: true, force: true });
+}
 transcript(edita('a.js'), revSicko(), revPainel(), edita('b.js'), revSicko(), revPainel());
 espera('portão: correção com sicko e painel novos', v('git commit -m "feat: x"'), 'livre');
 {
@@ -609,7 +689,7 @@ function pergunta(erro) {
 transcript(rodadaNoRepo(), rodadaNoRepo(), rodadaNoRepo());
 const teto = portao('git commit -m "feat: x"');
 espera('portão: duas correções depois do painel, sem o usuário', teto.veredito, 'deny');
-espera('portão: motivo do teto pede a mensagem do usuário, numa frase só', String(teto.motivo === 'Portão de revisão do alicerce: depois de 2 painéis seguidos de mudança, a publicação espera uma mensagem digitada pelo usuário depois da conclusão do último painel.'), 'true');
+espera('portão: motivo do teto pede a mensagem do usuário, numa frase só', String(teto.motivo === 'Portão de revisão do alicerce: depois de 2 revisões seguidas de mudança, a publicação espera uma mensagem digitada pelo usuário depois da conclusão da última revisão.'), 'true');
 for (const [nome, entrada, esperado] of [
 	['mensagem com origin human', () => digitado('pode seguir'), 'livre'],
 	['mensagem sem origin', () => usuario('pode seguir'), 'livre'],

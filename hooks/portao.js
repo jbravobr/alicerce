@@ -141,7 +141,7 @@ const REMOTO = ['push', 'pr'];
 const FORMATO = /^(?:(?:fixup|squash|amend)! |Merge |Revert ")|^(feat|fix|docs|style|refactor|perf|test|build|ci|chore|revert)(\([^()]+\))?!?: \S/;
 const PLAYBOOK = path.join(__dirname, '..', 'playbooks', 'antes-do-commit.md');
 const SICKO = 'alicerce:comment-sicko';
-const PAINEIS_SEM_O_USUARIO = 2;
+const REVISOES_SEM_O_USUARIO = 2;
 const MARCA = 'Portão de revisão do alicerce';
 
 const PASTA_DE_LOG = /(?:^|[\\/])\.audit[\\/]?$/i;
@@ -149,15 +149,15 @@ const NOTA_DE_RETOMADA = /(?:^|[\\/])\.audit[\\/][^\\/]+-resume\.md$/i;
 const JSONL_DE_LOG = /(?:^|[\\/])\.audit[\\/][^\\/]+\.jsonl$/i;
 const naoLog = (arquivo) => !EH_LOG.test(arquivo) && !PASTA_DE_LOG.test(arquivo) && !NOTA_DE_RETOMADA.test(arquivo) && !JSONL_DE_LOG.test(arquivo);
 
-// Os eventos da linha do tempo. ts é o instante em milissegundos; numa revisão, o do lançamento.
 const evento = {
 	mudanca: (ts, arquivo, origem) => ({ tipo: 'mudanca', ts, arquivo, origem }),
 	publicacao: (ts, comando) => ({ tipo: 'publicacao', ts, comando }),
 	commitDeSubagente: (ts, comando, origem) => ({ tipo: 'commit-de-subagente', ts, comando, origem }),
-	revisao: (ts, { id, agente, prompt, model, concluido }) => ({ tipo: 'revisao', ts, id, agente, prompt, model, concluido }),
+	revisao: (ts, { id, agente, prompt, model, concluido, leve = false }) => ({ tipo: 'revisao', ts, id, agente, prompt, model, concluido, leve }),
 	mensagemDoUsuario: (ts) => ({ tipo: 'mensagem-do-usuario', ts }),
 };
 const mudaOProjeto = (e) => e.tipo === 'mudanca' || e.tipo === 'commit-de-subagente';
+const temPapelDeRevisao = (prompt) => lePapel(prompt).papel === 'revisao';
 
 // A ação de um comando. verbos: as publicações que o parser confirmou (commit,
 // merge, cherry-pick, revert, am, push e pr). brutos: as que só o texto bruto de
@@ -465,15 +465,30 @@ const digitada = (e, chamadas) =>
 	(e.attachment?.type === 'queued_command' && e.attachment.origin?.kind === 'human') ||
 	(e.type === 'user' && ((e.origin ? e.origin.kind === 'human' : !e.isMeta && !e.isCompactSummary && textoDe(e.message?.content).trim() !== '') || respondeu(e, chamadas)));
 
+function relatorioDe(entradas) {
+	const blocos = entradas.filter((e) => e.type === 'assistant' && Array.isArray(e.message?.content)).flatMap((e) => e.message.content);
+	const entrega = blocos.filter((b) => b?.type === 'tool_use' && b.name === 'SubagentHandback').at(-1);
+	return String(entrega ? entrega.input?.message ?? '' : blocos.filter((b) => b?.type === 'text' && b.text?.trim()).at(-1)?.text ?? '');
+}
+
+const GRAVIDADE = /^[\s>*_`#\d.)-]*gravidade[\s*_`]*:(.*)$/gim;
+const LEVE = /^[\s*_`]*(?:baixa|nenhuma)[\s*_`]*(?:$|[.,;:(—–-])(?!.*(?<!\p{L})(?:alt[ao]|m[eé]di[ao])s?(?!\p{L}))/iu;
+function ehLeve(relatorio) {
+	const valores = [...relatorio.matchAll(GRAVIDADE)].map((m) => m[1]);
+	return valores.length > 0 && valores.every((v) => LEVE.test(v));
+}
+
 // O arquivo repete chamadas, uma cópia sem timestamp: conta cada id uma vez.
 // raizes: as worktrees do repositório; a primeira resolve caminho relativo.
 // Publicação e commit de subagente entram só quando o parser confirma.
 function linhaDoTempo(principal, subagentes, raizes) {
 	const notificados = notificadosDe(principal);
+	const entradasDe = new Map(subagentes.map((s) => [s.origem, s.entradas]));
+	const relatorioNaConclusao = (id, concluido) => relatorioDe((entradasDe.get(id) || []).filter((e) => Date.parse(e.timestamp) <= concluido));
 	const chamadas = new Map(principal.flatMap((e) => (Array.isArray(e.message?.content) ? e.message.content : [])).filter((b) => b?.type === 'tool_use').map((b) => [b.id, b]));
 	const revisor = (origem) => {
 		const b = chamadas.get(origem);
-		return b?.name === 'Agent' && b.input?.subagent_type !== SICKO && lePapel(String(b.input?.prompt || '')).papel === 'revisao';
+		return b?.name === 'Agent' && b.input?.subagent_type !== SICKO && temPapelDeRevisao(String(b.input?.prompt || ''));
 	};
 	const noProjeto = (arquivo) => {
 		const absoluto = path.resolve(raizes[0], caminhoLocal(arquivo));
@@ -493,7 +508,7 @@ function linhaDoTempo(principal, subagentes, raizes) {
 		}
 		if (b.name === 'Agent' && origem === 'principal') {
 			const concluido = Boolean(r) && !r.erro && !r.texto.trimStart().startsWith('Async agent launched') ? r.ts : (!r?.erro && notificados.get(b.id)) || null;
-			return evento.revisao(ts, { id: b.id, agente: String(input.subagent_type || ''), prompt: String(input.prompt || ''), model: String(input.model || ''), concluido });
+			return evento.revisao(ts, { id: b.id, agente: String(input.subagent_type || ''), prompt: String(input.prompt || ''), model: String(input.model || ''), concluido, leve: ehLeve(relatorioNaConclusao(b.id, concluido)) });
 		}
 		return null;
 	};
@@ -519,26 +534,34 @@ function linhaDoTempo(principal, subagentes, raizes) {
 	return eventos;
 }
 
-function faltaNaRevisao(revisoes) {
-	const concluidas = revisoes.filter((e) => e.concluido);
-	const painel = concluidas.filter((e) => e.agente !== SICKO);
-	const em = (modelo) => painel.filter((e) => e.model.toLowerCase() === modelo);
-	const falta = [];
-	if (!concluidas.some((e) => e.agente === SICKO)) falta.push('sicko');
+function faltaNoPainel(concluidas, fase) {
+	const em = (modelo) => concluidas.filter((e) => e.agente !== SICKO && temPapelDeRevisao(e.prompt) && e.model.toLowerCase() === modelo);
 	const fable = new Set(em('fable').map((e) => e.prompt));
 	const opus = em('opus');
-	if (!opus.some((e) => fable.has(e.prompt))) falta.push(opus.length ? 'painel-sem-fable' : 'painel');
-	return falta;
+	if (opus.some((e) => fable.has(e.prompt))) return null;
+	if (fase !== 'assento') return opus.length ? 'painel-sem-fable' : 'painel';
+	if (!opus.length) return 'assento';
+	return opus.every((e) => e.leve) ? null : 'assento-grave';
 }
 
-const fechouPainel = (revisoes) => faltaNaRevisao(revisoes).every((f) => f === 'sicko');
+function faltaNaRevisao(revisoes, fase) {
+	const concluidas = revisoes.filter((e) => e.concluido);
+	const sicko = concluidas.some((e) => e.agente === SICKO) ? null : 'sicko';
+	return [sicko, faltaNoPainel(concluidas, fase)].filter(Boolean);
+}
+
 const emOrdem = (a, b) => a.ts - b.ts || mudaOProjeto(a) - mudaOProjeto(b);
+
+const JANELA_NOVA = { fase: 'sem-mudanca', revisoes: [], superados: 0, superado: -Infinity };
 
 function passo(r, e) {
 	if (e.tipo === 'revisao' && e.concluido) return { ...r, revisoes: [...r.revisoes, e] };
 	if (!mudaOProjeto(e)) return r;
-	const superou = fechouPainel(r.revisoes.filter((v) => v.concluido <= e.ts));
+	const falta = faltaNoPainel(r.revisoes.filter((v) => v.concluido <= e.ts), r.fase);
+	const superou = falta === null || falta === 'assento-grave';
+	const graveNaRodada = faltaNoPainel(r.revisoes, r.fase) === 'assento-grave';
 	return {
+		fase: r.fase === 'sem-mudanca' || graveNaRodada ? 'par' : superou ? 'assento' : r.fase,
 		revisoes: r.revisoes.filter((v) => v.agente === SICKO && (!superou || v.id === e.origem)),
 		superados: r.superados + (superou ? 1 : 0),
 		superado: superou ? r.revisoes.reduce((m, v) => (v.agente === SICKO ? m : Math.max(m, v.concluido)), -Infinity) : r.superado,
@@ -558,27 +581,29 @@ function decide(eventos, acao, fatos) {
 	const temCodigo = (arquivos) => arquivos === null || arquivos.some(naoLog);
 	const levaCodigo = acao.nomeiaCodigo || (tem(acao, ['commit']) && (temCodigo(fatos.indice) || (acao.todos && temCodigo(fatos.arvore))));
 	const precisa = levaCodigo || (tem(acao, GRAVA) && mudou) || (tem(acao, ENVIA) && subagenteCommitou);
-	const r = [...janela].sort(emOrdem).reduce(passo, { revisoes: [], superados: 0, superado: -Infinity });
+	const r = [...janela].sort(emOrdem).reduce(passo, JANELA_NOVA);
 	const usuario = eventos.reduce((m, e) => (e.tipo === 'mensagem-do-usuario' ? Math.max(m, e.ts) : m), -Infinity);
-	const teto = r.superados >= PAINEIS_SEM_O_USUARIO && usuario <= r.superado;
-	const falta = !precisa ? [] : teto ? ['rodadas'] : faltaNaRevisao(r.revisoes);
+	const teto = r.superados >= REVISOES_SEM_O_USUARIO && usuario <= r.superado;
+	const falta = !precisa ? [] : teto ? ['rodadas'] : faltaNaRevisao(r.revisoes, r.fase);
 	if (acao.mensagens.some((m) => !FORMATO.test(m))) falta.push('mensagem');
 	return falta.length ? { libera: false, falta } : { libera: true };
 }
 
 const FALTA = {
 	sicko: `uma chamada Agent do ${SICKO}, concluída`,
-	painel: 'o painel: duas chamadas Agent com o mesmo prompt, uma com model fable e outra com model opus, as duas concluídas',
+	painel: 'o painel: duas chamadas Agent com Papel: revisao e o mesmo prompt, uma com model fable e outra com model opus, as duas concluídas',
 	'painel-sem-fable': 'o par do painel: há chamada Agent em opus sem outra em fable com o mesmo prompt, as duas concluídas',
+	assento: 'a revisão da correção: basta uma chamada Agent em opus com Papel: revisao, concluída',
+	'assento-grave': 'o fable na revisão da correção: o relatório de um assento em opus traz Gravidade: alta ou média, ou não traz a linha Gravidade:. Corrija o achado e rode o par na revisão seguinte, ou rode agora uma chamada Agent em fable com o mesmo prompt desse assento',
 };
 
 function motivo(falta) {
 	const partes = [];
 	const revisao = falta.filter((f) => Object.hasOwn(FALTA, f)).map((f) => FALTA[f]);
 	if (revisao.length) {
-		partes.push(`o projeto mudou desde a última publicação aceita, e falta ${revisao.join('; e ')}. A janela começa na última publicação aceita desta sessão (commit, merge, cherry-pick, revert, am, push ou PR) que teve mudança depois dela. Só contam revisões já concluídas. O painel conta só quando foi lançado depois da última mudança, e uma mudança depois do painel pede sicko e painel novos. Push, merge e PR pedem a revisão só quando um subagente commitou na janela. Siga o playbook antes-do-commit, em ${PLAYBOOK}. O usuário pode publicar ele mesmo, fora do portão, com \`! git commit ...\`.`);
+		partes.push(`o projeto mudou desde a última publicação aceita, e falta ${revisao.join('; e ')}. A janela começa na última publicação aceita desta sessão (commit, merge, cherry-pick, revert, am, push ou PR) que teve mudança depois dela. Só contam revisões já concluídas. A revisão conta só quando foi lançada depois da última mudança, e uma mudança depois de uma revisão completa pede sicko e revisão novos. Achado de gravidade baixa vira linha open no log, sem correção nem rodada nova. Push, merge e PR pedem a revisão só quando um subagente commitou na janela. Siga o playbook antes-do-commit, em ${PLAYBOOK}. O usuário pode publicar ele mesmo, fora do portão, com \`! git commit ...\`.`);
 	}
-	if (falta.includes('rodadas')) partes.push(`depois de ${PAINEIS_SEM_O_USUARIO} painéis seguidos de mudança, a publicação espera uma mensagem digitada pelo usuário depois da conclusão do último painel.`);
+	if (falta.includes('rodadas')) partes.push(`depois de ${REVISOES_SEM_O_USUARIO} revisões seguidas de mudança, a publicação espera uma mensagem digitada pelo usuário depois da conclusão da última revisão.`);
 	if (falta.includes('mensagem')) {
 		partes.push('A mensagem do commit precisa começar com type(scope): subject, com type entre feat, fix, docs, style, refactor, perf, test, build, ci, chore e revert; o scope e o ! são opcionais. Exemplo: fix(hooks): confere o -C do git. Também valem fixup!, squash!, amend!, Merge e Revert ".');
 	}

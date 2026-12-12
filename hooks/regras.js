@@ -13,7 +13,7 @@ const PARTES = {
 	'sessao-3': ['regras/fechamento.md'],
 	'subagente-1': ['regras/sessao-1.md'],
 	'subagente-2': ['worker.md', 'regras/sessao-2.md'],
-	'subagente-3': ['regras/fechamento.md'],
+	'subagente-3': ['regras/gravidade.md', 'regras/fechamento.md'],
 };
 
 const parte = process.argv[2];
