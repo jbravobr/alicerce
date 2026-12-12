@@ -19,7 +19,7 @@ function tenta(f) {
 	}
 }
 
-const resumo = (a) => [publica(a) && 'publica', tem(a, ['commit']) && 'commit', a.todos && 'todos', a.nomeiaCodigo && 'código', a.pasta && `pasta=${a.pasta}`, ...a.mensagens.map((m) => `msg=${m}`)].filter(Boolean).join(' ') || 'nada';
+const resumo = (a) => [publica(a) && 'publica', tem(a, ['commit']) && 'commit', a.todos && 'todos', a.nomeiaCodigo && 'código', a.pasta && a.pasta !== '.' && `pasta=${a.pasta}`, ...a.mensagens.map((m) => `msg=${m}`)].filter(Boolean).join(' ') || 'nada';
 for (const [comando, esperado, dialeto] of [
 	['git commit -m "feat: x"', 'publica commit msg=feat: x'],
 	['git -C pasta commit -m "feat: x"', 'publica commit pasta=pasta msg=feat: x'],
@@ -40,6 +40,9 @@ for (const [comando, esperado, dialeto] of [
 	['git commit -qa -m "chore: trilha`n`ncorpo"; git log --oneline -1', 'publica commit todos'],
 	['echo $(date) && git push', 'publica'],
 	['git push origin main', 'publica'],
+	['git -C ../wt push', `publica pasta=${path.join('..', 'wt')}`],
+	['cd ../wt && gh pr create --fill', `publica pasta=${path.join('..', 'wt')}`],
+	['git push; cd ../wt && git merge x', 'publica'],
 	['git merge feat/x', 'publica'],
 	['git cherry-pick abc', 'publica'],
 	['git revert abc', 'publica'],
@@ -651,6 +654,11 @@ for (const [nome, partes, comando, esperado] of [
 	['verde aqui e vermelho na outra', () => [editaNoRepo(), testa({ cwd: repo }), testa({ cwd: wt, saida: 'Exit code 1', erro: true })], 'git commit -m "feat: x"', 'livre'],
 	['verde aqui e commit na outra', () => [editaNoRepo(), testa({ cwd: repo })], 'cd ../wt && git commit -m "feat: x"', 'deny'],
 	['verde na outra e commit na outra', () => [editaNoRepo(), testa({ cwd: wt })], 'cd ../wt && git commit -m "feat: x"', 'livre'],
+	['verde aqui e cherry-pick na outra por cd', () => [editaNoRepo(), testa({ cwd: repo })], 'cd ../wt && git cherry-pick abc', 'deny'],
+	['verde aqui e cherry-pick na outra por -C', () => [editaNoRepo(), testa({ cwd: repo })], 'git -C ../wt cherry-pick abc', 'deny'],
+	['verde na outra e cherry-pick na outra', () => [editaNoRepo(), testa({ cwd: wt })], 'git -C ../wt cherry-pick abc', 'livre'],
+	['verde aqui e commit em pasta montada por variável', () => [editaNoRepo(), testa({ cwd: repo })], 'cd "$PASTA" && git commit -m "feat: x"', 'deny'],
+	['verde aqui e cherry-pick em pasta que não existe', () => [editaNoRepo(), testa({ cwd: repo })], 'git -C ../nada cherry-pick abc', 'deny'],
 	['fix com vermelho na outra e verde aqui', () => [testa({ cwd: wt, saida: 'Exit code 1', erro: true }), editaNoRepo(), testa({ cwd: repo })], 'git commit -m "fix: x"', 'livre'],
 	['fix com verde aqui e vermelho só depois, na outra', () => [editaNoRepo(), testa({ cwd: repo }), testa({ cwd: wt, saida: 'Exit code 1', erro: true })], 'git commit -m "fix: x"', 'deny'],
 ]) {
@@ -665,6 +673,7 @@ transcript(editaNoRepo(), testa());
 for (const [nome, comando, esperado] of [
 	['git add de arquivo de risco novo no mesmo comando', 'git add hooks/r.js && git commit -m "feat: x"', 'deny'],
 	['o mesmo, a partir de uma subpasta', 'cd src && git add ../hooks/r.js && git commit -m "feat: x"', 'deny'],
+	['git add de arquivo de risco novo e commit -a', 'git add hooks/r.js && git commit -am "feat: x"', 'deny'],
 	['arquivo de risco novo fora do commit', 'git commit -m "feat: x"', 'livre'],
 ]) espera(`portão: ${nome}`, v(comando), esperado);
 git('add', 'hooks');
@@ -677,6 +686,20 @@ fs.mkdirSync(path.join(repo, 'src'), { recursive: true });
 git('mv', 'hooks/r.js', 'src/r.js');
 espera('portão: arquivo tirado do caminho de risco por git mv', v('git commit -m "feat: x"'), 'deny');
 git('reset', '-q', '--hard', 'HEAD~1');
+const outro = path.join(base, 'outro');
+fs.mkdirSync(path.join(outro, '.claude'), { recursive: true });
+spawnSync('git', ['init', '-q'], { cwd: outro });
+fs.writeFileSync(path.join(outro, '.claude', 'alicerce.json'), '{"teste":"make test"}');
+const editaNoOutro = () => uso('Edit', { file_path: path.join(outro, 'x.js'), old_string: '1', new_string: '2' });
+const commitNoOutro = `cd ${outro.replace(/\\/g, '/')} && git commit -m "feat: x"`;
+for (const [nome, partes, esperado] of [
+	['sem teste', () => [editaNoOutro()], 'deny'],
+	['com o teste desta sessão', () => [editaNoOutro(), testa({ cwd: repo })], 'deny'],
+	['com o teste dele, na raiz dele', () => [editaNoOutro(), testa({ comando: 'make test', cwd: outro })], 'livre'],
+]) {
+	transcript(...partes());
+	espera(`portão: commit em outro repositório ${nome}`, v(commitNoOutro), esperado);
+}
 const dentro = path.join(repo, 'wts', 'b');
 git('worktree', 'add', '-q', dentro, '-b', 'dentro');
 transcript(uso('Edit', { file_path: path.join(dentro, 'hooks', 'a.js'), old_string: '1', new_string: '2' }), testa());
