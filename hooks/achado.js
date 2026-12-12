@@ -40,7 +40,7 @@ function semBlocos(texto) {
 }
 
 function leRelatorio(texto) {
-	const { linhas, problemas } = semBlocos(String(texto));
+	const { linhas, problemas } = semBlocos(String(texto).normalize('NFC'));
 	const achados = [];
 	const resumos = [];
 	let atual = null;
@@ -48,7 +48,7 @@ function leRelatorio(texto) {
 	for (const linha of linhas) {
 		const lido = CAMPO.exec(linha);
 		const titulo = TITULO.exec(linha);
-		const solta = titulo ? linha : semAcento(lido?.[1] ?? '') === 'gravidade' ? '' : linha.replace(/`[^`]*`/g, '');
+		const solta = titulo ? linha : semAcento(lido?.[1] ?? '') === 'gravidade' ? '' : linha.replace(/`([^`]*)`/g, (_, dentro) => (/gravidade/i.test(dentro) ? '' : dentro));
 		if (GRAVE_SOLTA.test(solta)) problemas.add('há Gravidade: alta ou média num título ou no meio de um texto. Ponha o defeito sob "### Achado", com os seis campos, ou cite a frase entre crases');
 		if (titulo) {
 			const nivel = titulo[1].length;

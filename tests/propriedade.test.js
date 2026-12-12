@@ -55,12 +55,17 @@ const PROPRIEDADES = {
 		return [texto, !ehLeve(texto)];
 	},
 	'uma gravidade alta ou média fora dos campos nunca fica leve': () => {
-		const grave = `${um(['Gravidade:', '**Gravidade:**', 'gravidade :'])} ${um(['alta', '**alta**', 'média', 'media'])}`;
+		const grave = `${um(['Gravidade:', '**Gravidade:**', 'gravidade :'])} ${um(['alta', '**alta**', '`alta`', 'média', '`média`', 'media'])}`;
 		const linha = um([`## ${grave}`, `### Defeito 2, ${grave}`, `O segundo defeito tem ${grave}.`, `| fila | ${grave} |`, `## Resumo\nPerde dados. ${grave}`]);
 		const leves = varios(sorteia(3), () => ({ ...cria(), gravidade: 'baixa' }));
 		const corpo = escreve(leves);
 		const texto = `${um([`${linha}\n\n${corpo}`, `${corpo}\n\n${linha}`])}\n\n## Fim\nGravidade: ${leves.length ? 'baixa' : 'nenhuma'}`;
 		return [texto, !ehLeve(texto)];
+	},
+	'um relatório em NFD é lido como em NFC': () => {
+		const texto = relatorio(varios(1 + sorteia(3), cria));
+		const le = (forma) => JSON.stringify(leRelatorio(texto.normalize(forma)));
+		return [texto, le('NFD') === le('NFC')];
 	},
 	'uma revisão grave sem revisão leve depois mantém a correção reprovada': () => {
 		const eventos = varios(2 + sorteia(5), (i) => {
