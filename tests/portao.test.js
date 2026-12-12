@@ -35,7 +35,8 @@ for (const [comando, esperado, dialeto] of [
 	['git commit -m "\nfeat: linha em branco antes\n\ncorpo"', 'publica commit msg=feat: linha em branco antes'],
 	['git commit -F msg.txt', 'publica commit'],
 	['git commit', 'publica commit'],
-	["git commit -m \"$(cat <<'EOF'\nfeat: x\n\nCo-Authored-By: y\nEOF\n)\"", 'publica commit'],
+	["git commit -m \"$(cat <<'EOF'\nfeat: x\n\nCo-Authored-By: y\nEOF\n)\"", 'publica commit msg=feat: x'],
+	["git commit -m \"$(cat <<EOF\nfeat: $X\nEOF\n)\"", 'publica commit'],
 	['git commit -qa -m "chore: trilha`n`ncorpo"; git log --oneline -1', 'publica commit todos'],
 	['echo $(date) && git push', 'publica'],
 	['git push origin main', 'publica'],
@@ -126,12 +127,12 @@ for (const [comando, esperado, dialeto] of [
 	['git commit -m "feat: x', 'publica commit todos'],
 	['echo "it\'s', 'nada'],
 	// P3: redirecionamento de entrada e heredoc são dado.
-	["git add decisions.tsv && git commit -F - <<'EOF'\nchore: trilha\n\nObjetivo: x\nEOF", 'publica commit'],
+	["git add decisions.tsv && git commit -F - <<'EOF'\nchore: trilha\n\nObjetivo: x\nEOF", 'publica commit msg=chore: trilha'],
 	['git commit -m "chore: trilha" < /dev/null', 'publica commit msg=chore: trilha'],
 	["cat > notas.md <<'EOF'\nDepois rode git commit e git push.\nEOF", 'nada'],
 	['cat <<-EOF\n\tgit push\n\tEOF\ngit status', 'nada'],
-	["git commit -m \"$(cat <<'EOF'\nfix: it's fine\nEOF\n)\"", 'publica commit'],
-	['git commit -F - <<< "chore: trilha"', 'publica commit'],
+	["git commit -m \"$(cat <<'EOF'\nfix: it's fine\nEOF\n)\"", "publica commit msg=fix: it's fine"],
+	['git commit -F - <<< "chore: trilha"', 'publica commit msg=chore: trilha'],
 	["bash <<'EOF'\ngit push\nEOF", 'publica'],
 	['bash <<< "git push"', 'publica'],
 	["python - <<'EOF'\nimport subprocess; subprocess.run(['git', 'push'])\nEOF", 'publica'],
@@ -224,111 +225,89 @@ for (const [comando, esperado, dialeto] of [
 ]) espera(`analisa(${JSON.stringify(comando)})${dialeto ? ` no ${dialeto}` : ''}`, tenta(() => resumo(analisa(comando, dialeto))), esperado);
 
 const T = (min) => Date.parse('2026-03-01T10:00:00Z') + min * 60000;
-const mudanca = (min, origem = 'principal') => evento.mudanca(T(min), 'src/a.js', origem);
+const mudanca = (min, arquivo = 'src/a.js') => evento.mudanca(T(min), arquivo, 'principal');
+const risco = (min) => mudanca(min, 'hooks/a.js');
 const publicacao = (min) => evento.publicacao(T(min), 'git commit -m "feat: x"');
-const commitDeSubagente = (min, origem = 'subagente') => evento.commitDeSubagente(T(min), 'git commit -m "feat: b"', origem);
-const sicko = (min, concluido = T(min + 0.5)) => evento.revisao(T(min), { id: `s${min}`, agente: 'alicerce:comment-sicko', prompt: 'revise o diff', model: 'opus', concluido });
-const agente = (min, model, prompt = 'Papel: revisao\nrevise o diff', concluido = T(min + 0.5)) => evento.revisao(T(min), { id: `a${min}${model}`, agente: 'general-purpose', prompt, model, concluido });
-const digitou = (min) => ({ tipo: 'mensagem-do-usuario', ts: T(min) });
-const rodada = (min) => [mudanca(min), sicko(min + 1), agente(min + 2, 'fable'), agente(min + 3, 'opus')];
-const assento = (min, prompt = 'Papel: revisao\nrevise o delta', model = 'opus', concluido, leve = true) => ({ ...agente(min, model, prompt, concluido), leve });
-const grave = (min, model) => assento(min, undefined, model, undefined, false);
-const correcao = (min) => [mudanca(min), sicko(min + 1), assento(min + 2)];
+const commitDeSubagente = (min) => evento.commitDeSubagente(T(min), 'git commit -m "feat: b"', 'subagente');
+const verde = (min) => evento.teste(T(min), true);
+const vermelho = (min) => evento.teste(T(min), false);
+const agente = (min, { model = 'opus', prompt = 'Papel: revisao\nleia o diff', agente = 'general-purpose', concluido = T(min + 0.5), effort } = {}) => evento.revisao(T(min), { id: `a${min}`, agente, prompt, model, effort, concluido });
+const CORRIGE = 'Papel: correcao\nx';
 const COMMIT = analisa('git commit -m "feat: x"');
 const PUSH = analisa('git push');
-const SEM_FATOS = { indice: [], arvore: [] };
+const FIX = analisa('git commit -m "fix: x"');
+const SEM_FATOS = { indice: [], arvore: [], prova: { teste: 'npm test', risco: ['hooks'] } };
+const fatosCom = (mais) => ({ ...SEM_FATOS, ...mais });
 const veredito = (r) => (r.libera ? 'libera' : `nega: ${r.falta.join(', ')}`);
 for (const [nome, eventos, acao, fatos, esperado] of [
-	['nada mudou, nada a revisar', [], COMMIT, SEM_FATOS, 'libera'],
-	['mudança sem revisão', [mudanca(1)], COMMIT, SEM_FATOS, 'nega: sicko, painel'],
-	['mudança com revisão completa', [mudanca(1), sicko(2), agente(3, 'fable'), agente(4, 'Opus')], COMMIT, SEM_FATOS, 'libera'],
-	['só opus no painel', [mudanca(1), sicko(2), agente(3, 'opus')], COMMIT, SEM_FATOS, 'nega: painel-sem-fable'],
-	['par em prompts diferentes', [mudanca(1), sicko(2), agente(3, 'fable', 'Papel: revisao\na'), agente(4, 'opus', 'Papel: revisao\nb')], COMMIT, SEM_FATOS, 'nega: painel-sem-fable'],
-	['só fable', [mudanca(1), sicko(2), agente(3, 'fable')], COMMIT, SEM_FATOS, 'nega: painel'],
-	['sicko não concluído', [mudanca(1), sicko(2, false), agente(3, 'fable'), agente(4, 'opus')], COMMIT, SEM_FATOS, 'nega: sicko'],
-	['par com um lado não concluído', [mudanca(1), sicko(2), agente(3, 'fable', undefined, false), agente(4, 'opus')], COMMIT, SEM_FATOS, 'nega: painel-sem-fable'],
-	['revisão antes da última publicação não conta', [mudanca(1), sicko(2), agente(3, 'fable'), agente(4, 'opus'), publicacao(5), mudanca(6)], COMMIT, SEM_FATOS, 'nega: sicko, painel'],
-	['push logo depois do commit aceito', [mudanca(1), sicko(2), agente(3, 'fable'), agente(4, 'opus'), publicacao(5)], PUSH, SEM_FATOS, 'libera'],
-	['mudança antes da publicação, revisão depois', [mudanca(1), publicacao(2), sicko(3)], PUSH, SEM_FATOS, 'libera'],
-	['commit de subagente na janela', [commitDeSubagente(1)], PUSH, SEM_FATOS, 'nega: sicko, painel'],
-	['índice com código', [], COMMIT, { indice: ['src/a.js'], arvore: [] }, 'nega: sicko, painel'],
-	['índice só com logs', [], COMMIT, { indice: ['decisions.tsv', '.audit/t.tsv'], arvore: ['src/a.js'] }, 'libera'],
-	['índice com o fechamento do turno', [], COMMIT, { indice: ['decisions.tsv', '.audit/fechamento.jsonl'], arvore: ['src/a.js'] }, 'libera'],
-	['-a com código na árvore', [], analisa('git commit -a -m "chore: x"'), { indice: [], arvore: ['src/a.js'] }, 'nega: sicko, painel'],
-	['-a só com log na árvore', [], analisa('git commit -a -m "chore: x"'), { indice: [], arvore: ['decisions.tsv'] }, 'libera'],
-	['git add . no mesmo comando', [], analisa('git add . && git commit -m "chore: x"'), SEM_FATOS, 'nega: sicko, painel'],
-	['push não olha o índice', [], PUSH, { indice: ['src/a.js'], arvore: [] }, 'libera'],
-	['mensagem fora do formato com revisão completa', [mudanca(1), sicko(2), agente(3, 'fable'), agente(4, 'opus')], analisa('git commit -m "arruma coisa"'), SEM_FATOS, 'nega: mensagem'],
+	['nada mudou, nada a provar', [], COMMIT, SEM_FATOS, 'libera'],
+	['mudança sem teste', [mudanca(1)], COMMIT, SEM_FATOS, 'nega: verde'],
+	['mudança com teste verde', [mudanca(1), verde(2)], COMMIT, SEM_FATOS, 'libera'],
+	['mudança com teste vermelho', [mudanca(1), vermelho(2)], COMMIT, SEM_FATOS, 'nega: verde'],
+	['teste verde antes da mudança', [verde(1), mudanca(2)], COMMIT, SEM_FATOS, 'nega: verde'],
+	['teste lançado junto com a mudança', [mudanca(1), verde(1)], COMMIT, SEM_FATOS, 'nega: verde'],
+	['vermelho depois do verde, sem mudança', [mudanca(1), verde(2), vermelho(3)], COMMIT, SEM_FATOS, 'nega: verde'],
+	['verde, vermelho e verde, sem mudança', [mudanca(1), verde(2), vermelho(3), verde(4)], COMMIT, SEM_FATOS, 'libera'],
+	['push logo depois do commit aceito', [mudanca(1), verde(2), publicacao(3)], PUSH, SEM_FATOS, 'libera'],
+	['commits seguidos usam o mesmo teste', [mudanca(1), verde(2), publicacao(3), publicacao(4)], COMMIT, fatosCom({ indice: ['src/b.js'] }), 'libera'],
+	['mudança depois do commit pede teste novo', [mudanca(1), verde(2), publicacao(3), mudanca(4)], COMMIT, SEM_FATOS, 'nega: verde'],
+	['projeto sem comando de teste', [mudanca(1), verde(2)], COMMIT, fatosCom({ prova: { problema: 'ausente' } }), 'nega: ausente'],
+	['projeto sem comando de teste, commit só de log', [], COMMIT, fatosCom({ indice: ['decisions.tsv'], prova: { problema: 'ausente' } }), 'libera'],
+	['projeto com comando inválido e mensagem ruim', [mudanca(1)], analisa('git commit -m "arruma"'), fatosCom({ prova: { problema: 'comando' } }), 'nega: comando, mensagem'],
+	['índice com código', [], COMMIT, fatosCom({ indice: ['src/a.js'] }), 'nega: verde'],
+	['índice só com logs', [], COMMIT, fatosCom({ indice: ['decisions.tsv', '.audit/t.tsv'], arvore: ['src/a.js'] }), 'libera'],
+	['índice com o fechamento do turno', [], COMMIT, fatosCom({ indice: ['decisions.tsv', '.audit/fechamento.jsonl'], arvore: ['src/a.js'] }), 'libera'],
+	['-a com código na árvore', [], analisa('git commit -a -m "chore: x"'), fatosCom({ arvore: ['src/a.js'] }), 'nega: verde'],
+	['-a só com log na árvore', [], analisa('git commit -a -m "chore: x"'), fatosCom({ arvore: ['decisions.tsv'] }), 'libera'],
+	['git add . no mesmo comando', [], analisa('git add . && git commit -m "chore: x"'), SEM_FATOS, 'nega: verde'],
+	['push não olha o índice', [], PUSH, fatosCom({ indice: ['src/a.js'] }), 'libera'],
+	['mensagem fora do formato com teste verde', [mudanca(1), verde(2)], analisa('git commit -m "arruma coisa"'), SEM_FATOS, 'nega: mensagem'],
 	['mensagem fora do formato sem mudança', [], analisa('git commit -m "arruma coisa"'), SEM_FATOS, 'nega: mensagem'],
-	['mensagem e revisão faltando', [mudanca(1)], analisa('git commit -m "arruma coisa"'), SEM_FATOS, 'nega: sicko, painel, mensagem'],
-	// W1: publicação sem mudança depois dela não recomeça a janela.
-	['commits seguidos usam a mesma revisão', [mudanca(1), sicko(2), agente(3, 'fable'), agente(4, 'opus'), publicacao(5), publicacao(6)], COMMIT, { indice: ['src/b.js'], arvore: [] }, 'libera'],
-	['mudança depois do commit recomeça a janela', [mudanca(1), sicko(2), agente(3, 'fable'), agente(4, 'opus'), publicacao(5), publicacao(6), mudanca(7)], COMMIT, SEM_FATOS, 'nega: sicko, painel'],
-	['painel de desenho antes do código não vale', [sicko(1), agente(2, 'fable'), agente(3, 'opus'), mudanca(4)], COMMIT, SEM_FATOS, 'nega: sicko, painel'],
-	['sem mudança na janela, revisão na janela vale', [sicko(1), agente(2, 'fable'), agente(3, 'opus')], COMMIT, { indice: ['src/a.js'], arvore: [] }, 'libera'],
-	['correção depois do painel pede sicko novo e assento', [...rodada(1), mudanca(5)], COMMIT, SEM_FATOS, 'nega: sicko, assento'],
-	['correção com sicko novo e um assento opus', [...rodada(1), ...correcao(5)], COMMIT, SEM_FATOS, 'libera'],
-	['painel de desenho antes do código não abre a regra da correção', [sicko(1), agente(2, 'fable'), agente(3, 'opus'), ...correcao(4)], COMMIT, SEM_FATOS, 'nega: painel-sem-fable'],
-	['primeira revisão com um assento só', correcao(1), COMMIT, SEM_FATOS, 'nega: painel-sem-fable'],
-	['correção com assento só em fable', [...rodada(1), mudanca(5), sicko(6), assento(7, undefined, 'fable')], COMMIT, SEM_FATOS, 'nega: assento'],
-	['correção com opus de outro papel', [...rodada(1), mudanca(5), sicko(6), assento(7, 'Papel: verificacao\nconfira')], COMMIT, SEM_FATOS, 'nega: assento'],
-	['correção com opus sem papel', [...rodada(1), mudanca(5), sicko(6), agente(7, 'opus', 'revise o diff')], COMMIT, SEM_FATOS, 'nega: assento'],
-	['correção em que o sicko não vale como assento', [...rodada(1), mudanca(5), evento.revisao(T(6), { id: 's6', agente: 'alicerce:comment-sicko', prompt: 'Papel: revisao', model: 'opus', concluido: T(6.5) })], COMMIT, SEM_FATOS, 'nega: assento'],
-	['correção com assento lançado antes da última mudança', [...rodada(1), mudanca(5), sicko(6), assento(7), mudanca(8, 's6'), digitou(9)], COMMIT, SEM_FATOS, 'nega: assento'],
-	['correção com assento não concluído', [...rodada(1), mudanca(5), sicko(6), assento(7, undefined, 'opus', null)], COMMIT, SEM_FATOS, 'nega: assento'],
-	['correção com assento grave pede o fable', [...rodada(1), mudanca(5), sicko(6), grave(7)], COMMIT, SEM_FATOS, 'nega: assento-grave'],
-	['correção com assento grave e o fable no mesmo prompt', [...rodada(1), mudanca(5), sicko(6), grave(7), grave(8, 'fable')], COMMIT, SEM_FATOS, 'libera'],
-	['assento leve não apaga o grave da mesma rodada', [...rodada(1), mudanca(5), sicko(6), grave(7), assento(8, 'Papel: revisao\nde novo')], COMMIT, SEM_FATOS, 'nega: assento-grave'],
-	['correção depois de assento grave pede o par', [...rodada(1), mudanca(5), sicko(6), grave(7), digitou(8), ...correcao(9)], COMMIT, SEM_FATOS, 'nega: painel-sem-fable'],
-	['par depois de assento grave libera', [...rodada(1), mudanca(5), sicko(6), grave(7), digitou(8), ...rodada(9)], COMMIT, SEM_FATOS, 'libera'],
-	['assento grave superado conta para o teto', [...rodada(1), mudanca(5), sicko(6), grave(7), ...rodada(9)], COMMIT, SEM_FATOS, 'nega: rodadas'],
-	['correção do par que veio depois do grave volta ao assento', [...rodada(1), mudanca(5), sicko(6), grave(7), ...rodada(9), digitou(13), ...correcao(14)], COMMIT, SEM_FATOS, 'libera'],
-	['assento grave que conclui depois de outra mudança pede o par', [...rodada(1), mudanca(5), sicko(6), assento(7, undefined, 'opus', T(9), false), mudanca(8), digitou(9.5), sicko(10), assento(11)], COMMIT, SEM_FATOS, 'nega: painel-sem-fable'],
-	['assento grave que conclui depois de outra mudança conta para o teto', [...rodada(1), mudanca(5), sicko(6), assento(7, undefined, 'opus', T(9), false), mudanca(8), sicko(10), assento(11)], COMMIT, SEM_FATOS, 'nega: rodadas'],
-	['teto: agente de outro papel depois da resposta do usuário não pede outra mensagem', [...rodada(1), ...correcao(5), digitou(8), agente(8.2, 'opus', 'Papel: correcao\nx'), ...correcao(9)], COMMIT, SEM_FATOS, 'libera'],
-	['assento leve que conclui depois de outra mudança segue no assento', [...rodada(1), mudanca(5), sicko(6), assento(7, undefined, 'opus', T(9)), mudanca(8), sicko(10), assento(11)], COMMIT, SEM_FATOS, 'libera'],
-	['par de outro papel não vale como painel', [mudanca(1), sicko(2), agente(3, 'fable', 'Papel: desenho\nx'), agente(4, 'opus', 'Papel: desenho\nx')], COMMIT, SEM_FATOS, 'nega: painel'],
-	['par de outro papel não abre a regra da correção', [mudanca(1), agente(2, 'fable', 'Papel: desenho\nx'), agente(3, 'opus', 'Papel: desenho\nx'), ...correcao(4)], COMMIT, SEM_FATOS, 'nega: painel-sem-fable'],
-	['par de outro papel não encobre o assento grave', [...rodada(1), mudanca(5), sicko(6), grave(7), agente(8, 'fable', 'Papel: verificacao\nx'), agente(9, 'opus', 'Papel: verificacao\nx')], COMMIT, SEM_FATOS, 'nega: assento-grave'],
-	['painel incompleto não abre a regra da correção', [mudanca(1), sicko(2), agente(3, 'opus'), ...correcao(5)], COMMIT, SEM_FATOS, 'nega: painel-sem-fable'],
-	['publicação aceita volta a pedir o par', [...rodada(1), publicacao(5), ...correcao(6)], COMMIT, SEM_FATOS, 'nega: painel-sem-fable'],
-	['assento superado pede sicko e assento novos', [...rodada(1), ...correcao(5), digitou(8), mudanca(9)], COMMIT, SEM_FATOS, 'nega: sicko, assento'],
-	['assento superado conta para o teto', [...rodada(1), ...correcao(5), ...correcao(9)], COMMIT, SEM_FATOS, 'nega: rodadas'],
-	['teto e o usuário depois da conclusão do último assento', [...rodada(1), ...correcao(5), digitou(7.75), ...correcao(9)], COMMIT, SEM_FATOS, 'libera'],
-	['teto e o usuário antes da conclusão do último assento', [...rodada(1), ...correcao(5), digitou(7.25), ...correcao(9)], COMMIT, SEM_FATOS, 'nega: rodadas'],
-	['correção com painel novo e sem sicko novo', [...rodada(1), mudanca(5), agente(6, 'fable'), agente(7, 'opus')], COMMIT, SEM_FATOS, 'nega: sicko'],
-	['correção com sicko e painel novos', [...rodada(1), ...rodada(5)], COMMIT, SEM_FATOS, 'libera'],
-	['edição do sicko depois da publicação não invalida o sicko', [...rodada(1), publicacao(5), sicko(6), mudanca(7, 's6'), agente(8, 'fable'), agente(9, 'opus')], COMMIT, SEM_FATOS, 'libera'],
-	['commit do sicko não invalida o sicko', [sicko(1), commitDeSubagente(2, 's1'), agente(3, 'fable'), agente(4, 'opus')], PUSH, SEM_FATOS, 'libera'],
-	['edição de outro autor antes do painel não derruba o sicko', [mudanca(1), sicko(2), mudanca(3, 's9'), agente(4, 'fable'), agente(5, 'opus')], COMMIT, SEM_FATOS, 'libera'],
-	['correção do principal antes do painel não derruba o sicko', [mudanca(1), sicko(2), mudanca(3), agente(4, 'fable'), agente(5, 'opus')], COMMIT, SEM_FATOS, 'libera'],
-	['correção do principal com o painel rodando não derruba o sicko', [mudanca(1, 'w1'), sicko(2), agente(3, 'fable', undefined, T(5)), agente(3, 'opus', undefined, T(5)), mudanca(4), agente(6, 'fable'), agente(7, 'opus')], COMMIT, SEM_FATOS, 'libera'],
-	['painel lançado antes da edição do sicko', [mudanca(1), sicko(2), agente(3, 'fable'), agente(4, 'opus'), mudanca(5, 's2')], COMMIT, SEM_FATOS, 'nega: assento'],
-	['edição de um assento do painel pede painel novo', [mudanca(1), sicko(2), agente(3, 'fable'), agente(4, 'opus'), mudanca(5, 'a3fable')], COMMIT, SEM_FATOS, 'nega: sicko, assento'],
-	['revisão lançada junto com a mudança não conta', [mudanca(1), sicko(1), agente(1, 'fable'), agente(1, 'opus')], COMMIT, SEM_FATOS, 'nega: painel'],
-	['duas correções depois do painel, sem o usuário', [...rodada(1), ...rodada(5), ...rodada(9)], COMMIT, SEM_FATOS, 'nega: rodadas'],
-	['duas correções e o usuário depois da conclusão do último painel', [...rodada(1), ...rodada(5), digitou(8.75), ...rodada(9)], COMMIT, SEM_FATOS, 'libera'],
-	['duas correções e o usuário antes da conclusão do último painel', [...rodada(1), ...rodada(5), digitou(8.25), ...rodada(9)], COMMIT, SEM_FATOS, 'nega: rodadas'],
-	['cada correção depois do teto pede o usuário de novo', [...rodada(1), ...rodada(5), digitou(8.75), ...rodada(9), ...rodada(13)], COMMIT, SEM_FATOS, 'nega: rodadas'],
-	['publicação aceita recomeça a contagem das rodadas', [...rodada(1), ...rodada(5), publicacao(9), ...rodada(10)], COMMIT, SEM_FATOS, 'libera'],
-	['teto com a mensagem fora do formato', [...rodada(1), ...rodada(5), ...rodada(9)], analisa('git commit -m "arruma coisa"'), SEM_FATOS, 'nega: rodadas, mensagem'],
-	// W4: push, merge e PR pedem revisão só com commit de subagente na janela.
-	['push depois do commit aceito, com Edit sem commit', [mudanca(1), sicko(2), agente(3, 'fable'), agente(4, 'opus'), publicacao(5), mudanca(6)], PUSH, SEM_FATOS, 'libera'],
-	['push com Edit de subagente sem commit', [mudanca(1, 'subagente')], PUSH, SEM_FATOS, 'libera'],
-	['push com commit de subagente e revisão depois', [commitDeSubagente(1), sicko(2), agente(3, 'fable'), agente(4, 'opus')], PUSH, SEM_FATOS, 'libera'],
-	['merge com commit de subagente', [commitDeSubagente(1)], analisa('git merge feat/x'), SEM_FATOS, 'nega: sicko, painel'],
-	['gh pr create com commit de subagente', [commitDeSubagente(1)], analisa('gh pr create --fill'), SEM_FATOS, 'nega: sicko, painel'],
-	['origin pr create com commit de subagente', [commitDeSubagente(1)], analisa('origin pr create --status open'), SEM_FATOS, 'nega: sicko, painel'],
-	['cherry-pick com mudança na janela', [mudanca(1)], analisa('git cherry-pick abc'), SEM_FATOS, 'nega: sicko, painel'],
-	['commit e push juntos seguem a regra do commit', [mudanca(1)], analisa('git commit -am "feat: x" && git push'), SEM_FATOS, 'nega: sicko, painel'],
-	// P5: commit pelo texto bruto lê o índice e a árvore; nomeiaCodigo vale em toda publicação.
-	['commit pelo texto bruto com código na árvore', [], analisa('timeout 60 git commit -m x'), { indice: [], arvore: ['src/a.js'] }, 'nega: sicko, painel'],
-	// R2: o git falhou ao ler os fatos: não sei, e o commit conta como se levasse código.
-	['índice ilegível', [], COMMIT, { indice: null, arvore: [] }, 'nega: sicko, painel'],
-	['árvore ilegível com -a', [], analisa('git commit -a -m "chore: x"'), { indice: [], arvore: null }, 'nega: sicko, painel'],
-	// R3: transcript de subagente ilegível conta como mudança na janela.
-	['subagente ilegível e commit', [], COMMIT, { ...SEM_FATOS, subagentesIlegiveis: 1 }, 'nega: sicko, painel'],
-	['subagente ilegível e push', [], PUSH, { ...SEM_FATOS, subagentesIlegiveis: 1 }, 'nega: sicko, painel'],
+	// Correção: vermelho, depois verde.
+	['fix com vermelho e verde', [mudanca(1), vermelho(2), mudanca(3), verde(4)], FIX, SEM_FATOS, 'libera'],
+	['fix sem vermelho', [mudanca(1), verde(2)], FIX, SEM_FATOS, 'nega: vermelho'],
+	['fix sem teste nenhum', [mudanca(1)], FIX, SEM_FATOS, 'nega: verde, vermelho'],
+	['fix com vermelho e sem verde', [vermelho(1), mudanca(2)], FIX, SEM_FATOS, 'nega: verde'],
+	['fix desfeito e refeito para mostrar o vermelho', [mudanca(1), verde(2), mudanca(3), vermelho(4), mudanca(5), verde(6)], FIX, SEM_FATOS, 'libera'],
+	['fix: só no meio do assunto', [mudanca(1), verde(2)], analisa('git commit -m "test: fix: x"'), SEM_FATOS, 'libera'],
+	['vermelho anterior a uma mudança já publicada', [vermelho(1), mudanca(2), verde(3), publicacao(4), mudanca(5), verde(6)], FIX, SEM_FATOS, 'nega: vermelho'],
+	['vermelho antes de um commit só de log', [mudanca(1), verde(2), publicacao(3), vermelho(4), publicacao(5), mudanca(6), verde(7)], FIX, SEM_FATOS, 'libera'],
+	['commit do repro e commit da correção com a mesma prova', [mudanca(1), vermelho(2), mudanca(3), verde(4), publicacao(5)], FIX, fatosCom({ indice: ['src/a.js'] }), 'libera'],
+	['correção delegada sem vermelho', [mudanca(1), agente(2, { prompt: CORRIGE, model: 'sonnet' }), verde(3)], COMMIT, SEM_FATOS, 'nega: vermelho'],
+	['correção delegada com vermelho e verde', [vermelho(1), agente(2, { prompt: CORRIGE, model: 'sonnet' }), mudanca(2.2), verde(3)], COMMIT, SEM_FATOS, 'libera'],
+	['correção delegada que não concluiu', [mudanca(1), agente(2, { prompt: CORRIGE, concluido: null }), verde(3)], COMMIT, SEM_FATOS, 'libera'],
+	// Risco: uma leitura por janela.
+	['risco sem leitura', [risco(1), verde(2)], COMMIT, SEM_FATOS, 'nega: leitura'],
+	['risco com leitura', [risco(1), verde(2), agente(3)], COMMIT, SEM_FATOS, 'libera'],
+	['risco com leitura em fable', [risco(1), verde(2), agente(3, { model: 'Fable' })], COMMIT, SEM_FATOS, 'libera'],
+	['risco com leitura em sonnet', [risco(1), verde(2), agente(3, { model: 'sonnet' })], COMMIT, SEM_FATOS, 'nega: leitura'],
+	['risco com leitura de effort baixo', [risco(1), verde(2), agente(3, { effort: 'medium' })], COMMIT, SEM_FATOS, 'nega: leitura'],
+	['risco com agente de outro papel', [risco(1), verde(2), agente(3, { prompt: 'Papel: verificacao\nx' })], COMMIT, SEM_FATOS, 'nega: leitura'],
+	['risco em que o sicko não vale como leitura', [risco(1), verde(2), agente(3, { agente: 'alicerce:comment-sicko' })], COMMIT, SEM_FATOS, 'nega: leitura'],
+	['risco com leitura não concluída', [risco(1), verde(2), agente(3, { concluido: null })], COMMIT, SEM_FATOS, 'nega: leitura'],
+	['risco com leitura anterior à mudança', [mudanca(1), agente(2), risco(3), verde(4)], COMMIT, SEM_FATOS, 'nega: leitura'],
+	['correção depois da leitura não pede outra', [risco(1), agente(2), vermelho(3), risco(4), verde(5), risco(6), verde(7)], FIX, SEM_FATOS, 'libera'],
+	['publicação aceita e risco de novo pede leitura', [risco(1), agente(2), verde(3), publicacao(4), risco(5), verde(6)], COMMIT, SEM_FATOS, 'nega: leitura'],
+	['risco só no índice', [mudanca(1), verde(2)], COMMIT, fatosCom({ indice: ['hooks/a.js'] }), 'nega: leitura'],
+	['risco só na árvore, com -a', [mudanca(1), verde(2)], analisa('git commit -am "feat: x"'), fatosCom({ arvore: ['hooks/a.js'] }), 'nega: leitura'],
+	['risco só na árvore, sem -a', [mudanca(1), verde(2)], COMMIT, fatosCom({ arvore: ['hooks/a.js'] }), 'libera'],
+	['risco só no índice, com leitura', [mudanca(1), agente(2), verde(3)], COMMIT, fatosCom({ indice: ['hooks/a.js'] }), 'libera'],
+	['índice ilegível, com risco declarado', [mudanca(1), verde(2)], COMMIT, fatosCom({ indice: null }), 'nega: leitura'],
+	['índice ilegível, sem risco declarado', [mudanca(1), verde(2)], COMMIT, fatosCom({ indice: null, prova: { teste: 'npm test', risco: [] } }), 'libera'],
+	// Push, merge e PR pedem a prova só com commit de subagente na janela.
+	['push com Edit sem commit', [mudanca(1)], PUSH, SEM_FATOS, 'libera'],
+	['push com commit de subagente', [verde(1), commitDeSubagente(2)], PUSH, SEM_FATOS, 'nega: verde'],
+	['push com commit de subagente e teste depois', [commitDeSubagente(1), verde(2)], PUSH, SEM_FATOS, 'libera'],
+	['merge com commit de subagente', [commitDeSubagente(1)], analisa('git merge feat/x'), SEM_FATOS, 'nega: verde'],
+	['gh pr create com commit de subagente', [commitDeSubagente(1)], analisa('gh pr create --fill'), SEM_FATOS, 'nega: verde'],
+	['origin pr create com commit de subagente', [commitDeSubagente(1)], analisa('origin pr create --status open'), SEM_FATOS, 'nega: verde'],
+	['cherry-pick com mudança na janela', [mudanca(1)], analisa('git cherry-pick abc'), SEM_FATOS, 'nega: verde'],
+	['commit e push juntos seguem a regra do commit', [mudanca(1)], analisa('git commit -am "feat: x" && git push'), SEM_FATOS, 'nega: verde'],
+	['commit pelo texto bruto com código na árvore', [], analisa('timeout 60 git commit -m x'), fatosCom({ arvore: ['src/a.js'] }), 'nega: verde'],
+	['índice ilegível', [], COMMIT, fatosCom({ indice: null }), 'nega: verde, leitura'],
+	['árvore ilegível com -a', [], analisa('git commit -a -m "chore: x"'), fatosCom({ arvore: null }), 'nega: verde, leitura'],
+	['subagente ilegível e commit', [], COMMIT, fatosCom({ subagentesIlegiveis: 1 }), 'nega: verde'],
+	['subagente ilegível e push', [], PUSH, fatosCom({ subagentesIlegiveis: 1 }), 'nega: verde'],
 ]) espera(`decide: ${nome}`, tenta(() => veredito(decide(eventos, acao, fatos))), esperado);
 for (const [mensagem, ok] of [
 	['fix(hooks): arruma coisa', true],
@@ -351,13 +330,33 @@ for (const [mensagem, ok] of [
 	['Revert x', false],
 ]) espera(`mensagem ${JSON.stringify(mensagem)}`, String(decide([], { ...COMMIT, mensagens: [mensagem] }, SEM_FATOS).libera), String(ok));
 
-espera('linhaDoTempo: transcript com 300 mil mensagens do usuário', (() => {
-	try {
-		return String(linhaDoTempo(new Array(300000).fill({ type: 'user', timestamp: '2026-03-01T10:00:00Z', message: { content: 'oi' } }), [], [os.tmpdir()]).length);
-	} catch (erro) {
-		return erro.message;
-	}
-})(), '300000');
+espera('decide: 300 mil eventos não estouram a pilha', tenta(() => veredito(decide(new Array(300000).fill(mudanca(1)), COMMIT, SEM_FATOS))), 'nega: verde');
+
+const { leProva, emRisco, ehOTeste } = require(path.join(__dirname, '..', 'hooks', 'prova.js'));
+for (const [arquivo, riscos, esperado] of [
+	['hooks/a.js', ['hooks'], true],
+	['hooks\\a.js', ['hooks/'], true],
+	['Hooks/a.js', ['./hooks'], true],
+	['hooks2/a.js', ['hooks'], false],
+	['src/hooks/a.js', ['hooks'], false],
+	['hooks/a.js', ['hooks/a.js'], true],
+	['hooks/b.js', ['hooks/a.js'], false],
+	['x.js', ['.'], true],
+	['x.js', [], false],
+]) espera(`emRisco(${arquivo}, ${JSON.stringify(riscos)})`, emRisco(arquivo, riscos), esperado);
+for (const [comando, esperado] of [
+	['npm test', true],
+	['  npm test  ', true],
+	['npm test 2>&1', true],
+	['npm test | tail -5', false],
+	['npm test; true', false],
+	['npm test || true', false],
+	['npm test &', false],
+	['cd x && npm test', false],
+	['npm test -- --grep x', false],
+	['echo npm test', false],
+]) espera(`ehOTeste(${JSON.stringify(comando)})`, ehOTeste(comando, 'npm test'), esperado);
+espera('ehOTeste sem comando declarado', ehOTeste('', undefined), false);
 
 const base = fs.mkdtempSync(path.join(os.tmpdir(), 'alicerce-portao-'));
 const repo = path.join(base, 'repo');
@@ -368,6 +367,30 @@ git('config', 'user.email', 't@t');
 git('config', 'user.name', 't');
 fs.writeFileSync(path.join(repo, 'decisions.tsv'), 'ts\tphase\tdecision\twhy\tevidence\tresult\n');
 fs.writeFileSync(path.join(repo, 'a.js'), '1\n');
+const CONFIG = path.join(repo, '.claude', 'alicerce.json');
+const declara = (conteudo) => fs.writeFileSync(CONFIG, typeof conteudo === 'string' ? conteudo : JSON.stringify(conteudo));
+fs.mkdirSync(path.dirname(CONFIG));
+for (const [nome, conteudo, esperado] of [
+	['ausente', undefined, 'ausente'],
+	['JSON quebrado', '{', 'ilegivel'],
+	['null', 'null', 'comando'],
+	['sem teste', {}, 'comando'],
+	['teste que não é texto', { teste: ['npm test'] }, 'comando'],
+	['teste vazio', { teste: ' ' }, 'comando'],
+	['teste com pipe', { teste: 'npm test | tail' }, 'comando'],
+	['teste com ||', { teste: 'npm test || true' }, 'comando'],
+	['teste com ;', { teste: 'npm test; true' }, 'comando'],
+	['teste em segundo plano', { teste: 'npm test &' }, 'comando'],
+	['risco que não é lista', { teste: 'npm test', risco: 'hooks' }, 'risco'],
+	['risco com item vazio', { teste: 'npm test', risco: [''] }, 'risco'],
+	['só o teste', { teste: ' npm run lint && npm test 2>&1 ' }, 'npm run lint && npm test []'],
+	['teste e risco, com BOM', '\uFEFF{"teste":"npm test","risco":["hooks"]}', 'npm test ["hooks"]'],
+]) {
+	if (conteudo !== undefined) declara(conteudo);
+	const p = leProva([path.join(base, 'nada'), repo]);
+	espera(`leProva: ${nome}`, p.problema ?? `${p.teste} ${JSON.stringify(p.risco)}`, esperado);
+}
+declara({ teste: 'npm test', risco: ['hooks'] });
 git('add', '.');
 git('commit', '-q', '-m', 'chore: base');
 const tr = path.join(base, 'sessao.jsonl');
@@ -390,8 +413,17 @@ function chamada(input, fim = 'sincrono') {
 	const depois = { async: [], notificado: [usuario(aviso(id, 'completed'))], fila: [naFila(id)], falhou: [usuario(aviso(id, 'failed'))] }[fim];
 	return [u, lancado, ...depois];
 }
-const revSicko = (fim) => chamada({ subagent_type: 'alicerce:comment-sicko', prompt: 'revise o diff', model: 'opus' }, fim);
-const revPainel = (prompt = 'Papel: revisao\nrevise o diff', modelos = ['fable', 'opus'], fim) => modelos.flatMap((model) => chamada({ subagent_type: 'general-purpose', prompt, model }, fim));
+const leitura = (fim, prompt = 'Papel: revisao\nleia o diff', model = 'opus') => chamada({ subagent_type: 'general-purpose', prompt, model }, fim);
+function testa({ comando = 'npm test', saida = 'ok', erro = false, cwd, noFundo, status, resumo } = {}) {
+	const u = uso('Bash', { command: comando });
+	const id = u.message.content[0].id;
+	const r = resultado(id, noFundo ? 'Command running in background with ID: b1.' : saida, erro);
+	const fim = status && usuario(`<task-notification>\n<tool-use-id>${id}</tool-use-id>\n<status>${status}</status>\n<summary>Background command "npm test" ${resumo}</summary>\n</task-notification>`);
+	return [{ ...u, ...(cwd && { cwd }) }, { ...r, ...(noFundo && { toolUseResult: { backgroundTaskId: 'b1' } }) }, ...(fim ? [fim] : [])];
+}
+const PASSOU_NO_FUNDO = { noFundo: true, status: 'completed', resumo: 'completed (exit code 0)' };
+const FALHOU_NO_FUNDO = { noFundo: true, status: 'failed', resumo: 'failed with exit code 1' };
+const falhou = () => testa({ saida: 'Exit code 1\n1 falha', erro: true });
 const editaNoRepo = () => uso('Edit', { file_path: path.join(repo, 'a.js'), old_string: '1', new_string: '2' });
 function commitAceito(comando = 'git commit -m "feat: x"') {
 	const u = uso('Bash', { command: comando });
@@ -418,31 +450,76 @@ const v = (comando, extra) => portao(comando, extra).veredito;
 fs.writeFileSync(path.join(repo, 'a.js'), '2\n');
 git('add', 'a.js');
 transcript();
-espera('portão: código no índice, sem revisão', v('git commit -m "feat: x"'), 'deny');
+espera('portão: código no índice, sem teste', v('git commit -m "feat: x"'), 'deny');
 const negado = portao('git commit -m "feat: x"').motivo;
-espera('portão: motivo cita o sicko', String(negado.includes('alicerce:comment-sicko')), 'true');
-espera('portão: motivo cita o painel', String(/painel/.test(negado) && /fable/.test(negado)), 'true');
+espera('portão: motivo cita o comando de teste', String(negado.includes('`npm test`')), 'true');
 espera('portão: motivo aponta o playbook', String(negado.includes(path.join(__dirname, '..', 'playbooks', 'antes-do-commit.md'))), 'true');
 espera('portão: motivo explica a janela', String(negado.includes('última publicação aceita')), 'true');
 espera('portão: motivo dá a saída do usuário', String(negado.includes('! git commit')), 'true');
-transcript(editaNoRepo(), revSicko(), revPainel());
-espera('portão: sicko e par fable+opus concluídos', v('git commit -m "feat: x"'), 'livre');
-transcript(editaNoRepo(), revSicko(), revPainel(undefined, ['opus']));
-const soOpus = portao('git commit -m "feat: x"');
-espera('portão: só opus nega', soOpus.veredito, 'deny');
-espera('portão: só opus, motivo cita o painel e o fable', String(/painel/.test(soOpus.motivo) && /opus sem/.test(soOpus.motivo)), 'true');
-transcript(editaNoRepo(), revSicko(), revPainel('Papel: revisao\nrevise o diff A', ['fable']), revPainel('Papel: revisao\nrevise o diff B', ['opus']));
-espera('portão: par em prompts diferentes', v('git commit -m "feat: x"'), 'deny');
-transcript(editaNoRepo(), revSicko('async'), revPainel(undefined, undefined, 'async'));
-espera('portão: revisão lançada sem conclusão', v('git commit -m "feat: x"'), 'deny');
-transcript(editaNoRepo(), revSicko('notificado'), revPainel(undefined, undefined, 'notificado'));
-espera('portão: revisão concluída por task-notification', v('git commit -m "feat: x"'), 'livre');
-transcript(editaNoRepo(), revSicko('fila'), revPainel(undefined, undefined, 'fila'));
-espera('portão: task-notification que chega pela fila', v('git commit -m "feat: x"'), 'livre');
-transcript(editaNoRepo(), revSicko('falhou'), revPainel(undefined, undefined, 'notificado'));
-espera('portão: task-notification com outro status não conclui', v('git commit -m "feat: x"'), 'deny');
-transcript(editaNoRepo(), revSicko('erro'), revPainel());
-espera('portão: Agent com erro não conta', v('git commit -m "feat: x"'), 'deny');
+for (const [nome, partes, esperado] of [
+	['teste verde depois da mudança', () => testa(), 'livre'],
+	['teste com 2>&1', () => testa({ comando: 'npm test 2>&1' }), 'livre'],
+	['teste com pipe', () => testa({ comando: 'npm test | tail -5' }), 'deny'],
+	['teste vermelho', () => falhou(), 'deny'],
+	['teste que não existe', () => testa({ saida: 'Exit code 127\nnpm: command not found', erro: true }), 'deny'],
+	['teste encerrado por sinal', () => testa({ saida: 'Exit code 143', erro: true }), 'deny'],
+	['teste negado por hook', () => testa({ saida: 'PreToolUse:Bash hook error: x', erro: true }), 'deny'],
+	['teste no fundo com saída -1', () => testa({ noFundo: true, status: 'completed', resumo: 'completed (exit code -1)' }), 'deny'],
+	['teste na raiz', () => testa({ cwd: repo }), 'livre'],
+	['teste fora da raiz', () => testa({ cwd: path.join(repo, 'sub') }), 'deny'],
+	['teste ainda sem resultado', () => testa().slice(0, 1), 'deny'],
+	['teste no fundo, sem notificação', () => testa({ noFundo: true }), 'deny'],
+	['teste no fundo que passou', () => testa(PASSOU_NO_FUNDO), 'livre'],
+	['teste no fundo que falhou', () => testa(FALHOU_NO_FUNDO), 'deny'],
+	['teste no fundo, encerrado', () => testa({ noFundo: true, status: 'killed', resumo: 'was stopped' }), 'deny'],
+]) {
+	transcript(editaNoRepo(), partes());
+	espera(`portão: ${nome}`, v('git commit -m "feat: x"'), esperado);
+}
+for (const [nome, partes, esperado] of [
+	['vermelho e verde', () => falhou(), 'livre'],
+	['nenhum vermelho', () => [], 'deny'],
+	['saída 125, a última que é vermelho', () => testa({ saida: 'Exit code 125', erro: true }), 'livre'],
+	['saída 126, a primeira que não é vermelho', () => testa({ saida: 'Exit code 126', erro: true }), 'deny'],
+	['vermelho no fundo', () => testa(FALHOU_NO_FUNDO), 'livre'],
+	['comando que não existe, que não é vermelho', () => testa({ saida: 'Exit code 127\nnpm: command not found', erro: true }), 'deny'],
+	['teste negado por hook, que não é vermelho', () => testa({ saida: 'PreToolUse:Bash hook error: x', erro: true }), 'deny'],
+	['teste recusado pelo usuário, que não é vermelho', () => testa({ saida: 'Permission for this action was denied', erro: true }), 'deny'],
+]) {
+	transcript(partes(), editaNoRepo(), testa());
+	espera(`portão: fix com ${nome}`, v('git commit -m "fix: x"'), esperado);
+}
+fs.writeFileSync(path.join(base, 'msg.txt'), '\nfix: x\n\ncorpo\n');
+transcript(editaNoRepo(), testa());
+for (const opcao of ['-F ../msg.txt', '--file ../msg.txt', '--file=../msg.txt']) espera(`portão: fix lido do arquivo de ${opcao}`, v(`git commit ${opcao}`), 'deny');
+espera('portão: commit pelo editor, com teste verde', v('git commit'), 'livre');
+transcript(uso('NotebookEdit', { notebook_path: path.join(repo, 'a.ipynb'), new_source: '1' }));
+espera('portão: commit pelo editor, com NotebookEdit sem teste', v('git commit'), 'deny');
+transcript(editaNoRepo(), testa());
+for (const [tipo, esperado] of [['fix', 'deny'], ['feat', 'livre']]) espera(`portão: ${tipo} lido do heredoc`, v(`git commit -m "$(cat <<'EOF'\n${tipo}: x\n\ncorpo\nEOF\n)"`), esperado);
+const editaRisco = () => uso('Edit', { file_path: path.join(repo, 'hooks', 'a.js'), old_string: '1', new_string: '2' });
+for (const [nome, partes, esperado] of [
+	['sem leitura', () => [], 'deny'],
+	['com leitura', () => leitura(), 'livre'],
+	['com leitura lançada sem conclusão', () => leitura('async'), 'deny'],
+	['com leitura concluída por task-notification', () => leitura('notificado'), 'livre'],
+	['com task-notification que chega pela fila', () => leitura('fila'), 'livre'],
+	['com task-notification de outro status', () => leitura('falhou'), 'deny'],
+	['com Agent em erro', () => leitura('erro'), 'deny'],
+]) {
+	transcript(editaRisco(), partes(), testa());
+	espera(`portão: risco ${nome}`, v('git commit -m "feat: x"'), esperado);
+}
+transcript(editaRisco(), leitura(), editaRisco(), testa());
+espera('portão: risco mudado depois da leitura não pede outra', v('git commit -m "feat: x"'), 'livre');
+transcript(editaRisco());
+const doRisco = portao('git commit -m "feat: x"').motivo;
+espera('portão: motivo do risco cita o caminho e a leitura única', String(doRisco.includes('(hooks)') && doRisco.includes('Papel: revisao') && doRisco.includes('uma só por janela')), 'true');
+transcript(editaNoRepo(), testa());
+fs.renameSync(CONFIG, `${CONFIG}.fora`);
+const semComando = portao('git commit -m "feat: x"');
+espera('portão: projeto sem comando declarado nega e pede o setup', String(semComando.veredito === 'deny' && semComando.motivo.includes('/alicerce:setup')), 'true');
+fs.renameSync(`${CONFIG}.fora`, CONFIG);
 git('reset', '-q', 'a.js');
 fs.writeFileSync(path.join(repo, 'a.js'), '1\n');
 fs.appendFileSync(path.join(repo, 'decisions.tsv'), '2026-03-01T10:00:00Z\tf\td\tw\te\tr\n');
@@ -453,12 +530,12 @@ fs.mkdirSync(path.join(repo, '.audit'), { recursive: true });
 fs.writeFileSync(path.join(repo, '.audit', 'tarefa-resume.md'), 'Fase atual: F2\n');
 git('add', '.audit/tarefa-resume.md');
 transcript(uso('Write', { file_path: path.join(repo, '.audit', 'tarefa-resume.md'), content: 'Fase atual: F2\n' }));
-espera('portão: commit só da nota de retomada e do log, sem revisão', v('git commit -m "chore: trilha"'), 'livre');
+espera('portão: commit só da nota de retomada e do log, sem teste', v('git commit -m "chore: trilha"'), 'livre');
 git('reset', '-q', '.audit/tarefa-resume.md');
 fs.writeFileSync(path.join(repo, '.audit', 'fechamento.jsonl'), '{}\n');
 git('add', '.audit/fechamento.jsonl');
 transcript();
-espera('portão: commit só do fechamento do turno e do log, sem revisão', v('git commit -m "chore: trilha"'), 'livre');
+espera('portão: commit só do fechamento do turno e do log, sem teste', v('git commit -m "chore: trilha"'), 'livre');
 git('reset', '-q', '.audit/fechamento.jsonl');
 subagente(uso('Edit', { file_path: path.join(repo, 'a.js'), old_string: '1', new_string: '2' }));
 transcript();
@@ -487,21 +564,21 @@ for (const c of ['git merge feat/x', 'git cherry-pick abc', 'git revert abc', 'g
 for (const c of ['git push origin main', 'gh pr create --fill', 'gh pr merge 12', 'origin pr create --status open', 'git commit -am "feat: x" && git push', 'timeout 60 git push']) espera(`portão: subagente nega ${c}`, v(c, DO_SUBAGENTE), 'deny');
 espera('portão: push de transcript em subagents/', v('git push', { transcript_path: path.join(pastaSub, 'agent-1.jsonl') }), 'deny');
 const pushDoSubagente = portao('git push', DO_SUBAGENTE).motivo;
-espera('portão: motivo do push de subagente', String(pushDoSubagente.startsWith('Portão de revisão do alicerce') && pushDoSubagente.includes('agente principal') && pushDoSubagente.includes('antes-do-commit')), 'true');
+espera('portão: motivo do push de subagente', String(pushDoSubagente.startsWith('Portão do alicerce') && pushDoSubagente.includes('agente principal') && pushDoSubagente.includes('antes-do-commit')), 'true');
 espera('portão: transcript ausente', v('git commit -m "feat: x"', { transcript_path: path.join(base, 'nao-existe.jsonl') }), 'avisa');
 espera('portão: sem transcript_path', v('git commit -m "feat: x"', { transcript_path: undefined }), 'avisa');
 espera('portão: transcript ilegível', v('git commit -m "feat: x"', { transcript_path: base }), 'avisa');
 espera('portão: entrada ilegível', v('', 'não é json'), 'avisa');
-transcript(editaNoRepo(), revSicko(), revPainel(), commitAceito(), editaNoRepo());
+transcript(editaNoRepo(), testa(), commitAceito(), editaNoRepo());
 espera('portão: mudança nova depois do commit aceito', v('git commit -m "feat: y"'), 'deny');
-transcript(editaNoRepo(), revSicko(), revPainel(), commitAceito());
+transcript(editaNoRepo(), testa(), commitAceito());
 espera('portão: push logo depois do commit aceito', v('git push origin main'), 'livre');
 function commitComErro(texto) {
 	const u = uso('Bash', { command: 'git commit -m "feat: x"' });
 	return [u, resultado(u.message.content[0].id, texto, true)];
 }
 for (const [nome, texto, esperado] of [
-	['commit negado pelo portão não abre janela nova', 'PreToolUse:Bash hook error: Portão de revisão do alicerce: falta a revisão', 'deny'],
+	['commit negado pelo portão não abre janela nova', 'PreToolUse:Bash hook error: Portão do alicerce: falta o teste', 'deny'],
 	['commit negado por outro hook não abre janela nova', 'PreToolUse:Bash hook error: O log de decisões é só de acréscimo.', 'deny'],
 	['commit que entrou e terminou em erro abre janela nova', 'Exit code 1\n[master abc] feat: x\nfatal: The current branch has no upstream branch', 'livre'],
 ]) {
@@ -518,13 +595,13 @@ espera('portão: PowerShell', v('git commit -m "feat: x"', { tool_name: 'PowerSh
 espera('portão: git add . && git commit', v('git add . && git commit -m "feat: x"'), 'deny');
 espera('portão: comando com $(...)', v('git commit -m "$(cat msg.txt)"'), 'deny');
 for (const c of ['git status', 'git log --oneline', 'git commit --dry-run -a', 'git merge --abort']) espera(`portão: ${c} não é publicação`, v(c), 'livre');
-transcript(editaNoRepo(), revSicko(), revPainel());
+transcript(editaNoRepo(), testa());
 const msgRuim = portao('git commit -m "arruma coisa"');
 espera('portão: mensagem fora do formato', msgRuim.veredito, 'deny');
-espera('portão: motivo dá o formato', String(msgRuim.motivo.includes('type(scope): subject') && !msgRuim.motivo.includes('comment-sicko')), 'true');
-espera('portão: mensagem no formato', v('git commit -m "fix(hooks): arruma coisa"'), 'livre');
-espera('portão: -F não confere a mensagem', v('git commit -F msg.txt'), 'livre');
-espera('portão: motivo da mensagem traz a marca do portão', String(msgRuim.motivo.startsWith('Portão de revisão do alicerce')), 'true');
+espera('portão: motivo dá o formato', String(msgRuim.motivo.includes('type(scope): subject') && !msgRuim.motivo.includes('npm test')), 'true');
+espera('portão: mensagem no formato', v('git commit -m "docs(hooks): arruma coisa"'), 'livre');
+espera('portão: -F com arquivo ausente não confere a mensagem', v('git commit -F msg.txt'), 'livre');
+espera('portão: motivo da mensagem traz a marca do portão', String(msgRuim.motivo.startsWith('Portão do alicerce')), 'true');
 
 // Formas de comando que os revisores acharam.
 const posix = (p) => `/${p[0].toLowerCase()}${p.slice(2).replace(/\\/g, '/')}`;
@@ -540,10 +617,10 @@ if (process.platform === 'win32') {
 espera('portão: apóstrofo escapado não esconde o commit', v("echo it\\'s; git commit -m \"feat: x\""), 'deny');
 espera('portão: continuação de linha antes do commit', v('git status \\\n&& git commit -m "feat: x"'), 'deny');
 git('reset', '-q', '--hard');
-transcript(editaNoRepo(), revSicko(), revPainel());
+transcript(editaNoRepo(), testa());
 fs.writeFileSync(path.join(repo, 'a.js'), '2\n');
-espera('portão: dois -m com revisão', v('git commit -a -m "feat: x" -m "corpo"'), 'livre');
-espera('portão: here-string do PowerShell com revisão', v("git commit -a -m @'\nfeat: x\n\nObjetivo: y\n'@", { tool_name: 'PowerShell' }), 'livre');
+espera('portão: dois -m com teste', v('git commit -a -m "feat: x" -m "corpo"'), 'livre');
+espera('portão: here-string do PowerShell com teste', v("git commit -a -m @'\nfeat: x\n\nObjetivo: y\n'@", { tool_name: 'PowerShell' }), 'livre');
 transcript(editaNoRepo());
 espera('portão: rg citando git push não é publicação', v('rg -n "git push" docs'), 'livre');
 git('reset', '-q', '--hard');
@@ -565,7 +642,14 @@ espera('portão: cd para a worktree e commit -a', v(`cd ../wt && git commit -am 
 transcript();
 espera('portão: cd para a worktree, a árvore de lá decide', v(`cd ${wt.replace(/\\/g, '/')} && git commit -am "feat: x"`), 'deny');
 espera('portão: sem cd, a árvore daqui decide', v('git commit -am "chore: trilha"'), 'livre');
+transcript(uso('Edit', { file_path: path.join(wt, 'a.js'), old_string: '1', new_string: '2' }), testa({ cwd: wt }));
+espera('portão: teste na raiz de outra worktree conta', v('git commit -m "feat: x"'), 'livre');
 git('worktree', 'remove', '--force', wt);
+const dentro = path.join(repo, 'wts', 'b');
+git('worktree', 'add', '-q', dentro, '-b', 'dentro');
+transcript(uso('Edit', { file_path: path.join(dentro, 'hooks', 'a.js'), old_string: '1', new_string: '2' }), testa());
+espera('portão: risco em worktree dentro do repositório', v('git commit -m "feat: x"'), 'deny');
+git('worktree', 'remove', '--force', dentro);
 transcript(uso('Bash', { command: 'git constructor -x' }));
 espera('portão: comando antigo que derrubava o parser', v('git commit -m "chore: trilha"'), 'livre');
 espera('portão: git constructor -x', v('git constructor -x'), 'livre');
@@ -592,150 +676,48 @@ git('add', 'b.js');
 git('commit', '-q', '-m', 'chore: b');
 fs.writeFileSync(path.join(repo, 'b.js'), '2\n');
 git('add', 'b.js');
-transcript(edita('a.js'), edita('b.js'), revSicko(), revPainel(), bash('git commit -m "test: repro" -- a.js', '[master abc] test: repro'));
-espera('portão: revisão, commit de a.js, depois commit de b.js', v('git commit -m "fix: correção"'), 'livre');
-transcript(edita('a.js'), revSicko(), revPainel(), bash('git add decisions.tsv && git commit -m "chore: trilha"', '[master abc] chore: trilha'));
-espera('portão: revisão, commit da trilha, depois commit do código', v('git commit -m "feat: x"'), 'livre');
-transcript(edita('a.js'), revSicko(), revPainel(), bash('rg -n "git push" docs', 'docs/x.md:1:git push'));
-espera('portão: rg citando git push não consome a revisão', v('git commit -m "feat: x"'), 'livre');
-transcript(revSicko(), revPainel(), edita('a.js'));
-espera('portão: revisão antes da primeira mudança não vale', v('git commit -m "feat: x"'), 'deny');
-transcript(edita('a.js'), revSicko(), revPainel(), edita('b.js'));
-espera('portão: correção depois do painel pede revisão nova', v('git commit -m "feat: x"'), 'deny');
-const semNada = portao('git commit -m "feat: x"').motivo;
-espera('portão: motivo da correção cita sicko e assento, sem fable', String(semNada.includes('alicerce:comment-sicko') && semNada.includes('basta uma chamada Agent em opus com Papel: revisao') && !semNada.includes('fable')), 'true');
-transcript(edita('a.js'), revSicko(), revPainel(), edita('b.js'), revSicko());
-const soAssento = portao('git commit -m "feat: x"').motivo;
-espera('portão: só o assento falta, motivo pede uma chamada em opus, sem fable', String(soAssento.includes('basta uma chamada Agent em opus com Papel: revisao') && !soAssento.includes('fable') && !soAssento.includes('uma chamada Agent do')), 'true');
-const texto = (t) => ({ type: 'assistant', timestamp: ts(), message: { role: 'assistant', content: [{ type: 'text', text: t }] } });
-const entrega = (message, { model, effort } = {}) => {
-	const e = uso('SubagentHandback', { message });
-	return { ...e, ...(effort && { effort }), message: { ...e.message, ...(model && { model }) } };
-};
-const relatorio = (gravidade, resumo = gravidade) => `### Achado 1: x\n- Local: a.js:1\n- Comando: node t.js\n- Saída: 1, esperado 2\n- Correção: troque 1 por 2\n- Teste: t.js\n- Gravidade: ${gravidade}\n\nGravidade: ${resumo}`;
-for (const [nome, papel, partes, esperado] of [
-	['baixa pela SubagentHandback', 'revisao', [entrega(relatorio('baixa')), texto('Entregue.')], 'livre'],
-	['nenhuma no último texto', 'revisao', [texto('sem achados\n\n**Gravidade:** nenhuma.\n\n| Fechamento | Item |')], 'livre'],
-	['alta', 'revisao', [entrega(relatorio('alta'))], 'deny'],
-	['média', 'revisao', [entrega(relatorio('média'))], 'deny'],
-	['baixa na última linha e alta no achado', 'revisao', [entrega(relatorio('alta', 'baixa'))], 'deny'],
-	['baixa sem achado no formato', 'revisao', [entrega('1 achado\nGravidade: baixa')], 'deny'],
-	['baixa com comentário', 'revisao', [entrega(relatorio('baixa', 'baixa (lacuna de teste)'))], 'deny'],
-	['alta solta e nenhuma na última linha', 'revisao', [entrega('+ Gravidade: alta\n\nGravidade: nenhuma')], 'deny'],
-	['sem a linha', 'revisao', [entrega('sem achados')], 'deny'],
-	['baixa só antes da entrega', 'revisao', [texto(relatorio('baixa')), entrega('achado grave')], 'deny'],
-	['sem transcript do assento', 'revisao', null, 'deny'],
-	['baixa com outro papel', 'verificacao', [entrega(relatorio('baixa'))], 'deny'],
-	['nenhuma, mas o agente rodou em sonnet', 'revisao', [entrega('Gravidade: nenhuma', { model: 'claude-sonnet-5-5' })], 'deny'],
-	['nenhuma, com effort abaixo do papel', 'revisao', [entrega('Gravidade: nenhuma', { model: 'claude-opus-5-5', effort: 'medium' })], 'deny'],
-	['nenhuma, com effort max', 'revisao', [entrega('Gravidade: nenhuma', { model: 'claude-opus-5-5', effort: 'max' })], 'livre'],
-	['nenhuma, com effort high e xhigh', 'revisao', [entrega('x', { model: 'claude-opus-5-5', effort: 'high' }), entrega('Gravidade: nenhuma', { model: 'claude-opus-5-5', effort: 'xhigh' })], 'livre'],
-	['nenhuma, com effort high e medium', 'revisao', [entrega('x', { model: 'claude-opus-5-5', effort: 'high' }), entrega('Gravidade: nenhuma', { model: 'claude-opus-5-5', effort: 'medium' })], 'deny'],
-	['nenhuma, em opus e high', 'revisao', [entrega('Gravidade: nenhuma', { model: 'claude-opus-5-5', effort: 'high' })], 'livre'],
-]) {
-	const antes = [edita('a.js'), revSicko(), revPainel(), edita('b.js'), revSicko()];
-	const lancado = revPainel(`Papel: ${papel}\nrevise o delta`, ['opus']);
-	transcript(...antes, lancado);
-	if (partes) {
-		subagente(partes);
-		fs.writeFileSync(path.join(pastaSub, 'agent-1.meta.json'), JSON.stringify({ agentType: 'general-purpose', toolUseId: lancado[0].message.content[0].id }));
-	}
-	espera(`portão: correção com um assento opus, gravidade ${nome}`, v('git commit -m "feat: x"'), esperado);
-	fs.rmSync(path.join(base, 'sessao'), { recursive: true, force: true });
-}
-for (const [nome, naConclusao, naRetomada, esperado] of [
-	['alta e retomado com nenhuma', relatorio('alta'), 'Gravidade: nenhuma', 'deny'],
-	['baixa e retomado sem a linha', relatorio('baixa'), 'resposta à pergunta', 'livre'],
-]) {
-	const antes = [edita('a.js'), revSicko(), revPainel(), edita('b.js'), revSicko()];
-	const primeira = entrega(naConclusao);
-	const lancado = revPainel('Papel: revisao\nrevise o delta', ['opus']);
-	transcript(...antes, lancado);
-	subagente(primeira, entrega(naRetomada));
+transcript(edita('a.js'), edita('b.js'), testa(), bash('git commit -m "test: repro" -- a.js', '[master abc] test: repro'));
+espera('portão: teste, commit de a.js, depois commit de b.js', v('git commit -m "feat: y"'), 'livre');
+transcript(edita('a.js'), testa(), bash('git add decisions.tsv && git commit -m "chore: trilha"', '[master abc] chore: trilha'));
+espera('portão: teste, commit da trilha, depois commit do código', v('git commit -m "feat: x"'), 'livre');
+transcript(edita('a.js'), testa(), bash('rg -n "git push" docs', 'docs/x.md:1:git push'));
+espera('portão: rg citando git push não consome o teste', v('git commit -m "feat: x"'), 'livre');
+transcript(testa(), edita('a.js'));
+espera('portão: teste antes da primeira mudança não vale', v('git commit -m "feat: x"'), 'deny');
+const comoSubagente = (lancado, ...partes) => {
+	subagente(...partes);
 	fs.writeFileSync(path.join(pastaSub, 'agent-1.meta.json'), JSON.stringify({ agentType: 'general-purpose', toolUseId: lancado[0].message.content[0].id }));
-	espera(`portão: assento concluído com ${nome} vale pela conclusão`, v('git commit -m "feat: x"'), esperado);
-	fs.rmSync(path.join(base, 'sessao'), { recursive: true, force: true });
-}
-{
-	const antes = [edita('a.js'), revSicko(), revPainel(), edita('b.js'), revSicko()];
-	const primeira = entrega(relatorio('alta'));
-	const lancado = revPainel('Papel: revisao\nrevise o delta', ['opus'], 'notificado');
-	const id = lancado[0].message.content[0].id;
-	subagente(primeira, entrega('Gravidade: nenhuma'));
-	transcript(...antes, lancado, usuario(aviso(id, 'completed')));
-	fs.writeFileSync(path.join(pastaSub, 'agent-1.meta.json'), JSON.stringify({ agentType: 'general-purpose', toolUseId: id }));
-	espera('portão: assento em segundo plano vale pela primeira notificação', v('git commit -m "feat: x"'), 'deny');
-	fs.rmSync(path.join(base, 'sessao'), { recursive: true, force: true });
-}
-transcript(edita('a.js'), revSicko(), revPainel(), edita('b.js'), revSicko(), revPainel());
-espera('portão: correção com sicko e painel novos', v('git commit -m "feat: x"'), 'livre');
-{
-	const primeira = [...edita('a.js'), ...revSicko(), ...revPainel(), ...bash('git commit -am "feat: a"', '[master abc] feat: a')];
-	const lancado = revSicko();
-	const edicaoDoSicko = edita('b.js');
-	const painel = revPainel();
-	const meta = (conteudo) => fs.writeFileSync(path.join(pastaSub, 'agent-1.meta.json'), conteudo);
-	subagente(edicaoDoSicko);
-	transcript(primeira, lancado, painel);
-	meta(JSON.stringify({ agentType: 'alicerce:comment-sicko', toolUseId: lancado[0].message.content[0].id }));
-	espera('portão: edição do sicko depois da publicação não invalida o sicko', v('git commit -m "feat: x"'), 'livre');
-	meta(JSON.stringify({ agentType: 'alicerce:comment-sicko', toolUseId: 'toolu_outro' }));
-	espera('portão: edição de outro subagente antes do painel não derruba o sicko', v('git commit -m "feat: x"'), 'livre');
-	meta('não é json');
-	espera('portão: .meta.json ilegível, edição antes do painel', v('git commit -m "feat: x"'), 'livre');
-	fs.rmSync(path.join(pastaSub, 'agent-1.meta.json'));
-	espera('portão: sem .meta.json, edição antes do painel', v('git commit -m "feat: x"'), 'livre');
-	fs.rmSync(path.join(base, 'sessao'), { recursive: true, force: true });
-}
-for (const [papel, esperado] of [['revisao', 'livre'], ['correcao', 'deny']]) {
-	const antes = [...edita('a.js'), ...revSicko()];
-	const painel = revPainel(`Papel: ${papel}\nrevise o diff`);
-	subagente(bash('git init -q /tmp/r && git -C /tmp/r commit --allow-empty -m "test: sonda"', '[master abc] test: sonda'));
-	fs.writeFileSync(path.join(pastaSub, 'agent-1.meta.json'), JSON.stringify({ agentType: 'general-purpose', toolUseId: painel[2].message.content[0].id }));
-	transcript(antes, painel);
-	espera(`portão: commit do assento do painel com Papel: ${papel}`, v('git commit -m "feat: x"'), esperado);
-	fs.rmSync(path.join(base, 'sessao'), { recursive: true, force: true });
-}
-const rodadaNoRepo = () => [...edita('a.js'), ...revSicko(), ...revPainel()];
-const digitado = (texto) => ({ ...usuario(texto), origin: { kind: 'human' } });
-const notificacao = (id) => ({ ...usuario(aviso(id, 'completed')), origin: { kind: 'task-notification' } });
-function pergunta(erro) {
-	const u = uso('AskUserQuestion', { questions: [{ question: 'Autoriza a rodada 3?', options: [{ label: 'Sim' }, { label: 'Pausar' }] }] });
-	return [u, resultado(u.message.content[0].id, 'Your questions have been answered: "Autoriza a rodada 3?"="Sim".', erro)];
-}
-transcript(rodadaNoRepo(), rodadaNoRepo(), rodadaNoRepo());
-const teto = portao('git commit -m "feat: x"');
-espera('portão: duas correções depois do painel, sem o usuário', teto.veredito, 'deny');
-espera('portão: motivo do teto pede a mensagem do usuário, numa frase só', String(teto.motivo === 'Portão de revisão do alicerce: depois de 2 revisões seguidas de mudança, a publicação espera uma mensagem digitada pelo usuário depois da conclusão da última revisão.'), 'true');
-for (const [nome, entrada, esperado] of [
-	['mensagem com origin human', () => digitado('pode seguir'), 'livre'],
-	['mensagem sem origin', () => usuario('pode seguir'), 'livre'],
-	['mensagem sem origin em blocos de texto', () => usuario([{ type: 'text', text: 'pode seguir' }]), 'livre'],
-	['task-notification', () => notificacao('toolu_x'), 'deny'],
-	['resposta do AskUserQuestion', () => pergunta(false), 'livre'],
-	['AskUserQuestion com erro', () => pergunta(true), 'deny'],
-	['mensagem na fila com origin human', () => ({ type: 'attachment', timestamp: ts(), attachment: { type: 'queued_command', prompt: 'pode seguir', commandMode: 'prompt', origin: { kind: 'human' } } }), 'livre'],
-	['notificação na fila', () => naFila('toolu_x'), 'deny'],
-	['resultado de ferramenta', () => resultado('toolu_x', 'ok'), 'deny'],
-	['saída de hook com isMeta', () => ({ ...usuario('Stop hook feedback: grave uma linha no log'), isMeta: true }), 'deny'],
-	['resumo da compactação', () => ({ ...usuario('This session is being continued from a previous conversation.'), isCompactSummary: true }), 'deny'],
+};
+const entrega = (message, { model, effort }) => {
+	const e = uso('SubagentHandback', { message });
+	return { ...e, ...(effort && { effort }), message: { ...e.message, model } };
+};
+for (const [nome, rodou, esperado] of [
+	['opus e high', { model: 'claude-opus-5-5', effort: 'high' }, 'livre'],
+	['opus e max', { model: 'claude-opus-5-5', effort: 'max' }, 'livre'],
+	['sonnet', { model: 'claude-sonnet-5-5' }, 'deny'],
+	['opus e medium', { model: 'claude-opus-5-5', effort: 'medium' }, 'deny'],
 ]) {
-	transcript(rodadaNoRepo(), rodadaNoRepo(), entrada(), rodadaNoRepo());
-	espera(`portão: teto, ${nome} depois do último painel`, v('git commit -m "feat: x"'), esperado);
+	const antes = editaRisco();
+	const chamou = uso('Agent', { subagent_type: 'general-purpose', prompt: 'Papel: revisao\nleia o diff', model: 'opus' });
+	comoSubagente([chamou], entrega('Gravidade: nenhuma', rodou));
+	transcript(antes, chamou, resultado(chamou.message.content[0].id, 'fim'), testa());
+	espera(`portão: a leitura conta pelo que rodou, ${nome}`, v('git commit -m "feat: x"'), esperado);
 }
-function rodadaAssincrona(antesDaConclusao) {
-	const inicio = [...edita('a.js'), ...revSicko()];
-	const lancados = revPainel(undefined, undefined, 'async');
-	const meio = antesDaConclusao.map(digitado);
-	return [...inicio, ...lancados, ...meio, ...lancados.filter((e) => e.type === 'assistant').map((e) => notificacao(e.message.content[0].id))];
+for (const [papel, esperado] of [['revisao', 'livre'], ['desenho', 'deny']]) {
+	const lancado = leitura('sincrono', `Papel: ${papel}\nx`);
+	const antes = [...edita('a.js'), ...testa()];
+	comoSubagente(lancado, bash('git init -q /tmp/r && git -C /tmp/r commit --allow-empty -m "test: sonda"', '[master abc] test: sonda'));
+	transcript(antes, lancado);
+	espera(`portão: commit de um subagente com Papel: ${papel}, depois do teste`, v('git commit -m "feat: x"'), esperado);
 }
-transcript(rodadaNoRepo(), rodadaAssincrona(['pode seguir']), rodadaNoRepo());
-espera('portão: teto, mensagem do usuário antes da conclusão do último painel', v('git commit -m "feat: x"'), 'deny');
-transcript(rodadaNoRepo(), rodadaAssincrona([]), digitado('pode seguir'), rodadaNoRepo());
-espera('portão: teto, mensagem do usuário depois da notificação do último painel', v('git commit -m "feat: x"'), 'livre');
-transcript(edita('a.js'), revSicko(), revPainel(), bash('git commit -am "feat: a" && git push', 'Exit code 128\n[master abc] feat: a\nfatal: The current branch has no upstream branch', true), edita('b.js'));
+subagente(edita('a.js'), testa());
+transcript();
+espera('portão: teste verde rodado pelo subagente conta', v('git commit -am "feat: x"'), 'livre');
+fs.rmSync(path.join(base, 'sessao'), { recursive: true, force: true });
+transcript(edita('a.js'), testa(), bash('git commit -am "feat: a" && git push', 'Exit code 128\n[master abc] feat: a\nfatal: The current branch has no upstream branch', true), edita('b.js'));
 espera('portão: commit && push com erro no push abre janela nova', v('git commit -am "feat: b"'), 'deny');
-transcript(edita('a.js'), revSicko(), revPainel(), bash('git commit -am "feat: x"', '[master abc] feat: x'), edita('b.js'));
+transcript(edita('a.js'), testa(), bash('git commit -am "feat: x"', '[master abc] feat: x'), edita('b.js'));
 espera('portão: push depois do commit aceito, com Edit sem commit', v('git push origin main'), 'livre');
 git('reset', '-q', '--hard');
 fs.appendFileSync(path.join(repo, 'decisions.tsv'), '2026-03-01T10:00:00Z\tf\td\tw\te\tr\n');
@@ -746,21 +728,21 @@ transcript();
 espera('portão: -C para pasta que não existe', v('git -C nao-existe commit -m "chore: trilha"'), 'deny');
 subagente(bash('git add b.js && git commit -m "feat: b"', '[master abc] feat: b'));
 transcript();
-espera('portão: commit de subagente pede revisão no push', v('git push origin main'), 'deny');
-espera('portão: commit de subagente pede revisão no origin pr create', v('origin pr create --status open'), 'deny');
-espera('portão: commit de subagente pede revisão no gh pr -R create', v('gh pr -R o/r create --fill'), 'deny');
-transcript(revSicko(), revPainel());
-espera('portão: commit de subagente e revisão depois, push', v('git push origin main'), 'livre');
+espera('portão: commit de subagente pede teste no push', v('git push origin main'), 'deny');
+espera('portão: commit de subagente pede teste no origin pr create', v('origin pr create --status open'), 'deny');
+espera('portão: commit de subagente pede teste no gh pr -R create', v('gh pr -R o/r create --fill'), 'deny');
+transcript(testa());
+espera('portão: commit de subagente e teste depois, push', v('git push origin main'), 'livre');
 subagente(bash('git add b.js && git commit -m "feat: b"', 'fatal: pathspec b.js did not match', true));
 transcript();
 espera('portão: commit de subagente com erro não conta', v('git push origin main'), 'livre');
 subagente(bash('timeout 60 git commit -am "feat: b"', '[master abc] feat: b'));
 transcript();
 espera('portão: commit de subagente só pelo texto bruto não conta', v('git push origin main'), 'livre');
-// Com commit de subagente na janela, o push pede revisão: o leitor que executa comando e o programa desconhecido caem no texto bruto.
+// Com commit de subagente na janela, o push pede teste: o leitor que executa comando e o programa desconhecido caem no texto bruto.
 subagente(bash('git add b.js && git commit -m "feat: b"', '[master abc] feat: b'));
 transcript();
-for (const c of [`awk 'BEGIN{system("git push")}'`, 'sed -n 1e\\ git\\ push x', 'rg --pre ./x "git push"', 'xargs -a f git push', 'ssh h git push', 'npx foo "git push"']) espera(`portão: ${c} com commit de subagente, sem revisão`, v(c), 'deny');
+for (const c of [`awk 'BEGIN{system("git push")}'`, 'sed -n 1e\\ git\\ push x', 'rg --pre ./x "git push"', 'xargs -a f git push', 'ssh h git push', 'npx foo "git push"']) espera(`portão: ${c} com commit de subagente, sem teste`, v(c), 'deny');
 espera('portão: rg -n citando git push continua livre', v('rg -n "git push" docs'), 'livre');
 const commitAntes = bash('git add b.js && git commit -m "feat: b"', '[master abc] feat: b');
 const desconhecido = bash('npx foo "git push"');
@@ -768,8 +750,8 @@ const edicaoDepois = edita('a.js');
 subagente(commitAntes);
 transcript(desconhecido, edicaoDepois);
 espera('portão: programa desconhecido citando git push não abre janela nova', v('git push origin main'), 'deny');
-transcript(desconhecido, edicaoDepois, revSicko(), revPainel());
-espera('portão: programa desconhecido citando git push, com revisão depois', v('git push origin main'), 'livre');
+transcript(desconhecido, edicaoDepois, testa());
+espera('portão: programa desconhecido citando git push, com teste depois', v('git push origin main'), 'livre');
 subagente(bash('git add b.js && git commit -m "feat: b"', '[master abc] feat: b'));
 fs.mkdirSync(path.join(pastaSub, 'agent-2.jsonl'));
 transcript();
