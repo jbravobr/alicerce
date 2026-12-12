@@ -99,8 +99,9 @@ esperado = esperado.replace(
 );
 esperado = esperado.replace(
 	'- Antes de revisão → skill **alicerce:no-comments**.',
-	'- Antes de toda publicação do agente principal (commit, merge, cherry-pick, revert, am, push ou PR) → playbook **Antes do commit**, com a skill **alicerce:no-comments** e o painel de revisão. Quando o projeto mudou desde a última publicação e falta um dos dois, um hook nega a publicação.',
+	'- Antes de toda publicação do agente principal (commit, merge, cherry-pick, revert, am, push ou PR) → playbook **Antes do commit**. Um hook nega código sem o teste do projeto verde depois da última mudança.\n- Escrever código → teste, código, resultado. A falha do teste decide a próxima ação, não uma rodada de análise.',
 );
+esperado = esperado.replace('**Fable é exceção.** Roda fora de painel só quando', '**Fable é exceção.** Roda só quando');
 esperado = esperado.replace('| Abrir um PR | `opening-a-pr` |', '| Antes do commit | `antes-do-commit` |\n| Abrir um PR | `opening-a-pr` |');
 esperado = esperado.replace(
 	'Não comece a próxima correção antes de a premissa estar escrita e testada.',
@@ -112,17 +113,17 @@ esperado = esperado.replace(
 );
 esperado = esperado.replace(
 	'Diga isso ao relatar.',
-	'Diga isso ao relatar.\n\n**Painel de revisão.** Rode o painel no passo de revisão do playbook **Antes do commit**. O painel é uma segunda opinião, então os dois assentos recebem o mesmo prompt. Espere os dois concluírem. Depois que uma mudança supera um painel concluído, a correção pede `alicerce:comment-sicko` novo e um assento só, em `opus`, com `Papel: revisao`. O `fable` volta quando esse assento relata `Gravidade: alta` ou `média`, ou foge do formato de achado. Achado baixo vira linha `open` e não abre rodada.',
+	'Diga isso ao relatar.\n\n**Leitura de risco.** Leia o diff com um subagente só quando ele toca um caminho de `risco` do `.claude/alicerce.json`: uma chamada em `opus` com `Papel: revisao`, uma vez por janela de publicação. O achado aceito fecha com um teste que falha e depois passa, não com outra leitura. Achado baixo vira linha `open`.',
 );
 esperado = esperado.replace(
 	'Uma pendência é uma linha com `result` igual a `open`. Ela fecha com uma linha nova.',
 	'Uma pendência é uma linha com `result` igual a `open`. Use `open` só para pendência real, não para escopo em andamento. A pendência fecha com uma linha nova que cita o `ts` completo dela na coluna `evidence`. Para adiar uma pendência, grave uma linha que cita o `ts` dela, diz para quando e tem `result` igual a `adiada`. O hook de parada devolve o turno uma vez com a lista das pendências desta sessão que nenhuma linha posterior cita.',
 );
-esperado = esperado.replace('e modelo explícito por papel, com `model` e `effort`.', 'e `model` explícito: `opus`, ou um assento em `fable` e outro em `opus` no painel. O `alicerce:technical-writer` roda sempre em `sonnet`, e o hook define esse valor.');
+esperado = esperado.replace('e modelo explícito por papel, com `model` e `effort`.', 'e `model` explícito: `opus`, salvo regra de papel abaixo. O `alicerce:technical-writer` roda sempre em `sonnet`, e o hook define esse valor.');
 esperado = esperado.replace(
 	/- Código, prosa e julgamento:[^\n]*\n- Edição mecânica trivial:[^\n]*\n- Painéis diversos[^\n]*/,
 	() =>
-		'**Papel e esforço.** A primeira linha de todo prompt de `Agent` é `Papel: <papel>`. O hook define o `effort` pela tabela e ignora o valor passado. Nenhum papel roda acima de `xhigh`. Verificação usa sempre `verificacao`. Dois tipos de agente ficam presos a um papel: `alicerce:comment-sicko` roda com `revisao` e `alicerce:technical-writer` roda com `prosa`. O hook nega outro papel nesses tipos. O assento de painel roda em `general-purpose` e não tem trava por tipo.\n\n' +
+		'**Papel e esforço.** A primeira linha de todo prompt de `Agent` é `Papel: <papel>`. O hook define o `effort` pela tabela e ignora o valor passado. Nenhum papel roda acima de `xhigh`. Verificação usa sempre `verificacao`. Dois tipos de agente ficam presos a um papel: `alicerce:comment-sicko` roda com `revisao` e `alicerce:technical-writer` roda com `prosa`. O hook nega outro papel nesses tipos.\n\n' +
 		'| Papel | Quando | `effort` |\n| --- | --- | --- |\n' +
 		'| `desenho` | Fase nova, código novo, concorrência, máquina de estados. | `xhigh` |\n' +
 		'| `diagnostico` | Causa raiz, mecanismo. | `xhigh` |\n' +
@@ -131,7 +132,7 @@ esperado = esperado.replace(
 		'| `localizacao` | Onde está X, quem chama Y, mapear. | `high` |\n' +
 		'| `mecanica` | Edição trivial, renomeação. | `high` |\n' +
 		'| `verificacao` | Conferir o trabalho: rodar a checagem, ler o valor real. Inclui o subagente vigia da **Execução autônoma**. | `high` |\n' +
-		'| `revisao` | Assentos do painel, `alicerce:comment-sicko` e a auditoria da trilha da **alicerce:show-me-your-work**. | `high` |',
+		'| `revisao` | A leitura de risco, `alicerce:comment-sicko` e a auditoria da trilha da **alicerce:show-me-your-work**. | `high` |',
 );
 esperado = esperado.replace(
 	/\*\*Ajuste o modelo ao trabalho\.\*\*[^\n]*/,

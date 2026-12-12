@@ -1,6 +1,6 @@
 ---
 name: no-comments
-description: "Dispara o agente comment-sicko, corrige os achados aceitos e oferece codificações para restrições declaradas em comentário. Use em /no-comments ou antes de todo commit, merge, push ou PR do agente principal."
+description: "Dispara o agente comment-sicko, corrige os achados aceitos e oferece codificações para restrições declaradas em comentário. Use em /no-comments ou quando o usuário pedir a limpeza dos comentários de um diff.
 ---
 
 # Sem comentários

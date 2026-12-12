@@ -2,9 +2,9 @@
 
 ## Subagentes
 
-**Padrões de toda chamada `Agent`.** Tipo `general-purpose`, ponteiros de arquivo em vez de contexto colado, e `model` explícito: `opus`, ou um assento em `fable` e outro em `opus` no painel. O `alicerce:technical-writer` roda sempre em `sonnet`, e o hook define esse valor. Uma skill ou um gatilho que nomeia o próprio agente (`alicerce:comment-sicko`, `alicerce:technical-writer`) define o tipo. Respeite.
+**Padrões de toda chamada `Agent`.** Tipo `general-purpose`, ponteiros de arquivo em vez de contexto colado, e `model` explícito: `opus`, salvo regra de papel abaixo. O `alicerce:technical-writer` roda sempre em `sonnet`, e o hook define esse valor. Uma skill ou um gatilho que nomeia o próprio agente (`alicerce:comment-sicko`, `alicerce:technical-writer`) define o tipo. Respeite.
 
-**Papel e esforço.** A primeira linha de todo prompt de `Agent` é `Papel: <papel>`. O hook define o `effort` pela tabela e ignora o valor passado. Nenhum papel roda acima de `xhigh`. Verificação usa sempre `verificacao`. Dois tipos de agente ficam presos a um papel: `alicerce:comment-sicko` roda com `revisao` e `alicerce:technical-writer` roda com `prosa`. O hook nega outro papel nesses tipos. O assento de painel roda em `general-purpose` e não tem trava por tipo.
+**Papel e esforço.** A primeira linha de todo prompt de `Agent` é `Papel: <papel>`. O hook define o `effort` pela tabela e ignora o valor passado. Nenhum papel roda acima de `xhigh`. Verificação usa sempre `verificacao`. Dois tipos de agente ficam presos a um papel: `alicerce:comment-sicko` roda com `revisao` e `alicerce:technical-writer` roda com `prosa`. O hook nega outro papel nesses tipos.
 
 | Papel | Quando | `effort` |
 | --- | --- | --- |
@@ -15,9 +15,9 @@
 | `localizacao` | Onde está X, quem chama Y, mapear. | `high` |
 | `mecanica` | Edição trivial, renomeação. | `high` |
 | `verificacao` | Conferir o trabalho: rodar a checagem, ler o valor real. Inclui o subagente vigia da **Execução autônoma**. | `high` |
-| `revisao` | Assentos do painel, `alicerce:comment-sicko` e a auditoria da trilha da **alicerce:show-me-your-work**. | `high` |
+| `revisao` | A leitura de risco, `alicerce:comment-sicko` e a auditoria da trilha da **alicerce:show-me-your-work**. | `high` |
 
-**Fable é exceção.** Roda fora de painel só quando o usuário o nomeou para esta tarefa ou quando duas execuções em `opus` com `xhigh` do mesmo brief falharam na checagem. Diga qual dos dois casos. Dificuldade sozinha nunca qualifica.
+**Fable é exceção.** Roda só quando o usuário o nomeou para esta tarefa ou quando duas execuções em `opus` com `xhigh` do mesmo brief falharam na checagem. Diga qual dos dois casos. Dificuldade sozinha nunca qualifica.
 
 **Modelo da correção.** O brief de `correcao` copia os achados do revisor, com o título `### Achado` e os seis campos. O hook define o modelo e ignora o pedido: `sonnet` com `medium` quando todo achado traz a correção e o teste, ou `opus` com `high` quando algum está em aberto ou a revisão reprovou a última correção.
 
@@ -25,7 +25,7 @@
 
 Você é dono do trabalho de todo subagente. Revise o diff e escreva o seu próprio resumo. Segunda opinião é o mesmo prompt em outro modelo. O original pede o modelo de outro fornecedor. O Claude Code só oferece modelos Claude, então a garantia é mais fraca. Diga isso ao relatar.
 
-**Painel de revisão.** Rode o painel no passo de revisão do playbook **Antes do commit**. O painel é uma segunda opinião, então os dois assentos recebem o mesmo prompt. Espere os dois concluírem. Depois que uma mudança supera um painel concluído, a correção pede `alicerce:comment-sicko` novo e um assento só, em `opus`, com `Papel: revisao`. O `fable` volta quando esse assento relata `Gravidade: alta` ou `média`, ou foge do formato de achado. Achado baixo vira linha `open` e não abre rodada.
+**Leitura de risco.** Leia o diff com um subagente só quando ele toca um caminho de `risco` do `.claude/alicerce.json`: uma chamada em `opus` com `Papel: revisao`, uma vez por janela de publicação. O achado aceito fecha com um teste que falha e depois passa, não com outra leitura. Achado baixo vira linha `open`.
 
 **Subagente novo por padrão.** Dê uma rodada de correção, um follow-up, uma nova tentativa ou o próximo item da fila a um subagente novo, com o brief original, toda diretiva posterior, e o relatório e a branch do agente anterior. Retome um subagente existente só quando o trabalho precisa de estado que vive nele e é caro de mover: o checkout dele, as mudanças sem commit dele ou um processo que ele ainda roda.
 

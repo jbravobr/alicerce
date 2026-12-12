@@ -2,7 +2,7 @@ const path = require('path');
 
 const HOOKS = path.resolve(__dirname, '..', 'hooks');
 const { leRelatorio, faltasDoRelatorio, ehLeve, temCorrecaoFechada } = require(path.join(HOOKS, 'achado.js'));
-const { correcaoReprovada, evento } = require(path.join(HOOKS, 'portao.js'));
+const { analisa, decide, correcaoReprovada, evento } = require(path.join(HOOKS, 'portao.js'));
 
 const CASOS = 5000;
 const SEMENTE = Number(process.env.ALICERCE_SEMENTE) || 12345;
@@ -32,6 +32,27 @@ const trocaUm = (achados, muda) => {
 };
 const T = (min) => Date.parse('2026-03-01T10:00:00Z') + min * 60e3;
 
+const PROVA = { teste: 'npm test', risco: ['hooks'] };
+const COMUM = { mudanca: 'src/a.js', risco: 'hooks/a.js' };
+const leitura = (ts, i) => evento.revisao(ts, { id: `l${i}`, agente: 'general-purpose', prompt: 'Papel: revisao\nx', model: 'opus', concluido: ts + 1 });
+const correcaoDelegada = (ts, i) => evento.revisao(ts, { id: `c${i}`, agente: 'general-purpose', prompt: 'Papel: correcao\nx', model: 'sonnet', concluido: ts + 1 });
+const PASSOS = {
+	mudanca: (ts) => evento.mudanca(ts, COMUM.mudanca, 'principal'),
+	risco: (ts) => evento.mudanca(ts, COMUM.risco, 'principal'),
+	commitDeSubagente: (ts) => evento.commitDeSubagente(ts, 'git commit -m "feat: b"', 'a1'),
+	verde: (ts) => evento.teste(ts, true),
+	vermelho: (ts) => evento.teste(ts, false),
+	publicacao: (ts) => evento.publicacao(ts, 'git commit -m "feat: x"'),
+	leitura,
+	correcaoDelegada,
+};
+const MUDAM = ['mudanca', 'risco', 'commitDeSubagente'];
+const sequencia = (nomes) => nomes.map((nome, i) => PASSOS[nome](T(i), i));
+const passos = (n, entre = Object.keys(PASSOS)) => varios(sorteia(n), () => um(entre));
+const sem = (...fora) => Object.keys(PASSOS).filter((nome) => !fora.includes(nome));
+const julga = (nomes, mensagem = 'feat: x', prova = PROVA) => decide(sequencia(nomes), analisa(`git commit -m "${mensagem}"`), { indice: ['src/a.js'], arvore: [], prova });
+const falta = (r, qual) => !r.libera && r.falta.includes(qual);
+
 const PROPRIEDADES = {
 	'todo relatório completo é aceito': () => {
 		const texto = relatorio(varios(1 + sorteia(3), cria));
@@ -55,12 +76,17 @@ const PROPRIEDADES = {
 		return [texto, !ehLeve(texto)];
 	},
 	'uma gravidade alta ou média fora dos campos nunca fica leve': () => {
-		const grave = `${um(['Gravidade:', '**Gravidade:**', 'gravidade :'])} ${um(['alta', '**alta**', 'média', 'media'])}`;
+		const grave = `${um(['Gravidade:', '**Gravidade:**', 'gravidade :'])} ${um(['alta', '**alta**', '`alta`', 'média', '`média`', 'media'])}`;
 		const linha = um([`## ${grave}`, `### Defeito 2, ${grave}`, `O segundo defeito tem ${grave}.`, `| fila | ${grave} |`, `## Resumo\nPerde dados. ${grave}`]);
 		const leves = varios(sorteia(3), () => ({ ...cria(), gravidade: 'baixa' }));
 		const corpo = escreve(leves);
 		const texto = `${um([`${linha}\n\n${corpo}`, `${corpo}\n\n${linha}`])}\n\n## Fim\nGravidade: ${leves.length ? 'baixa' : 'nenhuma'}`;
 		return [texto, !ehLeve(texto)];
+	},
+	'um relatório em NFD é lido como em NFC': () => {
+		const texto = relatorio(varios(1 + sorteia(3), cria));
+		const le = (forma) => JSON.stringify(leRelatorio(texto.normalize(forma)));
+		return [texto, le('NFD') === le('NFC')];
 	},
 	'uma revisão grave sem revisão leve depois mantém a correção reprovada': () => {
 		const eventos = varios(2 + sorteia(5), (i) => {
@@ -72,6 +98,42 @@ const PROPRIEDADES = {
 		const julgam = eventos.filter((e) => !correcoes.includes(e) && correcoes.some((c) => c.concluido <= e.ts));
 		const texto = eventos.map((e) => `${e.prompt.split('\n')[0]} ${(e.ts - T(0)) / 60e3}-${(e.concluido - T(0)) / 60e3} ${e.leve ? 'leve' : 'grave'}`).join(' | ');
 		return [texto, !julgam.length || julgam.at(-1).leve || correcaoReprovada(eventos)];
+	},
+	'uma mudança sem teste verde depois dela nunca publica': () => {
+		const nomes = [...passos(8), um(MUDAM), ...passos(6, sem('verde'))];
+		return [nomes.join(' '), falta(julga(nomes), 'verde')];
+	},
+	'um teste vermelho por último nunca publica': () => {
+		const nomes = [...passos(8), 'vermelho', ...passos(5, sem('verde'))];
+		return [nomes.join(' '), falta(julga(nomes, um(['feat: x', 'fix: x'])), 'verde')];
+	},
+	'um teste verde depois da última mudança publica fora de caminho de risco': () => {
+		const nomes = [...passos(8, sem('risco', 'correcaoDelegada')), um(['mudanca', 'commitDeSubagente']), ...passos(4, ['vermelho', 'leitura', 'publicacao']), 'verde', ...passos(4, ['leitura', 'publicacao', 'verde'])];
+		return [nomes.join(' '), julga(nomes).libera];
+	},
+	'uma mudança em caminho de risco sem leitura depois dela nunca publica': () => {
+		const nomes = [...passos(8), 'risco', ...passos(6, sem('leitura', 'publicacao')), 'verde'];
+		const desde = nomes.lastIndexOf('publicacao') + 1;
+		const lida = nomes.indexOf('leitura', nomes.indexOf('risco', desde));
+		return [nomes.join(' '), lida >= 0 || falta(julga(nomes), 'leitura')];
+	},
+	'a janela nunca pede uma segunda leitura': () => {
+		const nomes = [...passos(8), 'risco', ...passos(4, sem('publicacao')), 'leitura', ...passos(10, sem('publicacao'))];
+		return [nomes.join(' '), !falta(julga(nomes), 'leitura')];
+	},
+	'uma correção sem teste vermelho antes do verde nunca publica': () => {
+		const [delegada, mensagem] = um([[false, 'fix: x'], [false, 'fix(hooks)!: x'], [false, 'fixup! fix: x'], [true, 'feat: x']]);
+		const nomes = [...passos(6, sem('vermelho')), 'mudanca', ...(delegada ? ['correcaoDelegada'] : []), ...passos(4, sem('vermelho', 'publicacao')), 'verde', ...passos(3, ['verde', 'leitura'])];
+		return [`${mensagem}: ${nomes.join(' ')}`, falta(julga(nomes, mensagem), 'vermelho')];
+	},
+	'uma correção com vermelho, mudança e verde publica fora de caminho de risco': () => {
+		const nomes = [...passos(6, sem('risco')), um(['mudanca', 'publicacao']), 'vermelho', ...passos(4, ['publicacao', 'leitura', 'vermelho']), 'mudanca', ...passos(4, ['mudanca', 'correcaoDelegada', 'vermelho', 'verde']), 'verde'];
+		return [nomes.join(' '), julga(nomes, 'fix: x').libera];
+	},
+	'um projeto sem comando de teste válido nunca publica código': () => {
+		const problema = um(['ausente', 'ilegivel', 'comando', 'risco']);
+		const nomes = [...passos(8), 'verde'];
+		return [`${problema}: ${nomes.join(' ')}`, !julga(nomes, 'feat: x', { problema }).libera];
 	},
 };
 

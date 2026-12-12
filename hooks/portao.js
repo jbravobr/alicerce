@@ -5,6 +5,7 @@ const { execFileSync } = require('child_process');
 const { raizDoProjeto } = require('./logs');
 const { lePapel, temEsforcoDoPapel } = require('./papeis');
 const { ehLeve, relatorioDe } = require('./achado');
+const { CONFIG, leProva, emRisco, ehOTeste } = require('./prova');
 const { EH_LOG, LEITURA, le, programa, chamaScriptDoLog, subcomandoGit } = require('./comando');
 
 const SEQUENCIA = ['--abort', '--quit', '--continue'];
@@ -140,10 +141,10 @@ const GRAVA = ['commit', 'cherry-pick', 'revert', 'am'];
 const ENVIA = ['merge', 'push', 'pr'];
 const REMOTO = ['push', 'pr'];
 const FORMATO = /^(?:(?:fixup|squash|amend)! |Merge |Revert ")|^(feat|fix|docs|style|refactor|perf|test|build|ci|chore|revert)(\([^()]+\))?!?: \S/;
+const CORRECAO = /^(?:(?:fixup|squash|amend)! )*fix(?:\([^()]+\))?!?: /;
 const PLAYBOOK = path.join(__dirname, '..', 'playbooks', 'antes-do-commit.md');
 const SICKO = 'alicerce:comment-sicko';
-const REVISOES_SEM_O_USUARIO = 2;
-const MARCA = 'Portão de revisão do alicerce';
+const MARCA = 'Portão do alicerce';
 
 const PASTA_DE_LOG = /(?:^|[\\/])\.audit[\\/]?$/i;
 const NOTA_DE_RETOMADA = /(?:^|[\\/])\.audit[\\/][^\\/]+-resume\.md$/i;
@@ -155,7 +156,7 @@ const evento = {
 	publicacao: (ts, comando) => ({ tipo: 'publicacao', ts, comando }),
 	commitDeSubagente: (ts, comando, origem) => ({ tipo: 'commit-de-subagente', ts, comando, origem }),
 	revisao: (ts, { id, agente, prompt, model, effort, concluido, leve = false }) => ({ tipo: 'revisao', ts, id, agente, prompt, model, effort, concluido, leve }),
-	mensagemDoUsuario: (ts) => ({ tipo: 'mensagem-do-usuario', ts }),
+	teste: (ts, passou) => ({ tipo: 'teste', ts, passou }),
 };
 const mudaOProjeto = (e) => e.tipo === 'mudanca' || e.tipo === 'commit-de-subagente';
 const temPapelDeRevisao = (prompt) => lePapel(prompt).papel === 'revisao';
@@ -164,8 +165,9 @@ const ehRevisor = (e) => e.agente !== SICKO && temPapelDeRevisao(e.prompt) && te
 // A ação de um comando. verbos: as publicações que o parser confirmou (commit,
 // merge, cherry-pick, revert, am, push e pr). brutos: as que só o texto bruto de
 // um executor indica. todos: commit com -a. nomeiaCodigo: o comando põe código no
-// commit. mensagens: o assunto do primeiro -m de cada commit. pasta: onde o commit roda.
-const nenhuma = () => ({ verbos: new Set(), brutos: new Set(), todos: false, nomeiaCodigo: false, mensagens: [], pasta: undefined });
+// commit. mensagens: o assunto do primeiro -m de cada commit, ou do heredoc dele.
+// arquivosDeMensagem: o arquivo de cada -F. pasta: onde o commit roda.
+const nenhuma = () => ({ verbos: new Set(), brutos: new Set(), todos: false, nomeiaCodigo: false, mensagens: [], arquivosDeMensagem: [], pasta: undefined });
 const tem = (acao, verbos) => verbos.some((v) => acao.verbos.has(v) || acao.brutos.has(v));
 const publica = (acao) => acao.verbos.size + acao.brutos.size > 0;
 
@@ -175,6 +177,7 @@ function junta(acao, s) {
 	acao.todos ||= s.todos;
 	acao.nomeiaCodigo ||= s.nomeiaCodigo;
 	acao.mensagens.push(...s.mensagens);
+	acao.arquivosDeMensagem.push(...s.arquivosDeMensagem);
 	acao.pasta ??= s.pasta;
 	return acao;
 }
@@ -183,6 +186,18 @@ function junta(acao, s) {
 const assunto = (mensagem) => (mensagem.split('\n').find((l) => l.trim()) || '').trimEnd();
 // Mensagem montada na hora, por variável ou substituição: o portão não sabe o texto.
 const dinamica = (mensagem) => /\$[\w{(]|`/.test(mensagem);
+const CAT_DE_HEREDOC = /^\$\(\s*cat\s+<<-?\s*(['"]?)(\w+)\1\r?\n([\s\S]*?)\r?\n\s*\2\s*\)$/;
+
+function mensagemDe(opcoes, corpos) {
+	const direta = opcoes.find((o) => o.nome === '-m' || o.nome === '--message')?.valor;
+	if (direta !== undefined) {
+		const texto = CAT_DE_HEREDOC.exec(direta.trim())?.[3] ?? direta;
+		return { mensagens: dinamica(assunto(texto)) ? [] : [assunto(texto)] };
+	}
+	const arquivo = opcoes.find((o) => o.nome === '-F' || o.nome === '--file')?.valor;
+	if (arquivo === '-') return { mensagens: corpos.slice(-1).map(assunto) };
+	return { arquivosDeMensagem: arquivo && !dinamica(arquivo) ? [arquivo] : [] };
+}
 
 // O caminho como o Node o resolve nesta máquina: ~ vira a pasta do usuário e, no
 // Windows, /c/x vira C:\x.
@@ -366,13 +381,12 @@ function doSegmento(seg, profundidade, dir) {
 	if (opcoes.some((o) => regras.isentas.includes(o.nome))) return acao;
 	acao.verbos.add(git.sub);
 	if (git.sub !== 'commit') return acao;
-	const mensagem = opcoes.find((o) => o.nome === '-m' || o.nome === '--message')?.valor;
 	return {
 		...acao,
 		pasta: combina(dir, git.pasta),
 		todos: opcoes.some((o) => o.nome === '-a' || o.nome === '--all'),
 		nomeiaCodigo: caminhos.some(naoLog),
-		mensagens: mensagem === undefined || dinamica(mensagem) ? [] : [assunto(mensagem)],
+		...mensagemDe(opcoes, seg.corpos),
 	};
 }
 
@@ -441,7 +455,7 @@ function resultadosDe(entradas) {
 	for (const e of entradas) {
 		const conteudo = e.type === 'user' ? e.message?.content : undefined;
 		if (!Array.isArray(conteudo)) continue;
-		for (const b of conteudo) if (b?.type === 'tool_result') resultados.set(b.tool_use_id, { erro: b.is_error === true, texto: textoDe(b.content), ts: Date.parse(e.timestamp) });
+		for (const b of conteudo) if (b?.type === 'tool_result') resultados.set(b.tool_use_id, { erro: b.is_error === true, texto: textoDe(b.content), noFundo: Boolean(e.toolUseResult?.backgroundTaskId) || /^Command running in background/.test(textoDe(b.content)), ts: Date.parse(e.timestamp) });
 	}
 	return resultados;
 }
@@ -450,23 +464,41 @@ function resultadosDe(entradas) {
 // usuário ou, com o modelo ocupado, como comando na fila.
 function notificadosDe(entradas) {
 	const notificados = new Map();
-	for (const e of entradas) {
-		const avisos = e.attachment?.type === 'queued_command' ? textoDe(e.attachment.prompt) : e.type === 'user' ? textoDe(e.message?.content) : '';
-		for (const aviso of avisos.split('<task-notification>').slice(1)) {
-			const id = /<tool-use-id>([^<]*)<\/tool-use-id>/.exec(aviso);
-			if (id && !notificados.has(id[1]) && /<status>completed<\/status>/.test(aviso)) notificados.set(id[1], Date.parse(e.timestamp));
-		}
-	}
+	for (const { id, texto, ts } of avisosDe(entradas)) if (id && !notificados.has(id) && /<status>completed<\/status>/.test(texto)) notificados.set(id, ts);
 	return notificados;
+}
+
+function avisosDe(entradas) {
+	return entradas.flatMap((e) => {
+		const texto = e.attachment?.type === 'queued_command' ? textoDe(e.attachment.prompt) : e.type === 'user' ? textoDe(e.message?.content) : '';
+		return texto.split('<task-notification>').slice(1).map((aviso) => ({ id: /<tool-use-id>([^<]*)<\/tool-use-id>/.exec(aviso)?.[1], texto: aviso, ts: Date.parse(e.timestamp) }));
+	});
+}
+
+const SAIDA_DO_AVISO = /exit code (-?\d+)[^<]*<\/summary>/;
+
+function saidasNoFundo(entradas) {
+	const saidas = new Map();
+	for (const aviso of avisosDe(entradas)) {
+		const saida = SAIDA_DO_AVISO.exec(aviso.texto);
+		if (aviso.id && saida && !saidas.has(aviso.id)) saidas.set(aviso.id, Number(saida[1]));
+	}
+	return saidas;
+}
+
+// Os códigos de 126 em diante são comando que não rodou ou processo morto, não teste vermelho.
+const daSaida = (codigo) => (codigo === 0 ? true : codigo > 0 && codigo < 126 ? false : null);
+
+function passouNoTeste(r, saidaNoFundo) {
+	if (!r) return null;
+	if (r.noFundo) return saidaNoFundo === undefined ? null : daSaida(saidaNoFundo);
+	if (!r.erro) return true;
+	const saida = /^(?:Error: )?Exit code (\d+)/.exec(r.texto.trimStart());
+	return saida ? daSaida(Number(saida[1])) : null;
 }
 
 // O comando não rodou: o portão ou outro hook PreToolUse o negou.
 const NAO_RODOU = new RegExp(`^PreToolUse:\\S+ hook error:|${MARCA}`);
-const respondeu = (e, chamadas) => Array.isArray(e.message?.content) && e.message.content.some((b) => b?.type === 'tool_result' && !b.is_error && chamadas.get(b.tool_use_id)?.name === 'AskUserQuestion');
-const digitada = (e, chamadas) =>
-	(e.attachment?.type === 'queued_command' && e.attachment.origin?.kind === 'human') ||
-	(e.type === 'user' && ((e.origin ? e.origin.kind === 'human' : !e.isMeta && !e.isCompactSummary && textoDe(e.message?.content).trim() !== '') || respondeu(e, chamadas)));
-
 function comoRodou(entradas) {
 	const respostas = entradas.filter((e) => e.type === 'assistant' && /claude-[a-z]+/.test(e.message?.model));
 	const valores = (le) => [...new Set(respostas.map(le).filter(Boolean))].join('+');
@@ -476,7 +508,7 @@ function comoRodou(entradas) {
 // O arquivo repete chamadas, uma cópia sem timestamp: conta cada id uma vez.
 // raizes: as worktrees do repositório; a primeira resolve caminho relativo.
 // Publicação e commit de subagente entram só quando o parser confirma.
-function linhaDoTempo(principal, subagentes, raizes) {
+function linhaDoTempo(principal, subagentes, raizes, teste) {
 	const notificados = notificadosDe(principal);
 	const entradasDe = new Map(subagentes.map((s) => [s.origem, s.entradas]));
 	const ateAConclusao = (id, concluido) => (entradasDe.get(id) || []).filter((e) => Date.parse(e.timestamp) <= concluido);
@@ -487,16 +519,22 @@ function linhaDoTempo(principal, subagentes, raizes) {
 	};
 	const noProjeto = (arquivo) => {
 		const absoluto = path.resolve(raizes[0], caminhoLocal(arquivo));
-		return naoLog(absoluto) && raizes.some((raiz) => dentroDe(raiz, absoluto));
+		if (!naoLog(absoluto)) return undefined;
+		return raizes.filter((raiz) => dentroDe(raiz, absoluto)).map((raiz) => path.relative(raiz, absoluto)).sort((a, b) => a.length - b.length)[0];
 	};
-	const eventoDe = (b, ts, origem, r) => {
+	const naRaiz = (cwd) => !cwd || raizes.some((raiz) => path.relative(raiz, path.resolve(cwd)) === '');
+	const eventoDe = (b, ts, origem, r, e, noFundo) => {
 		const input = b.input || {};
 		if (['Edit', 'Write', 'NotebookEdit'].includes(b.name)) {
-			const arquivo = String(input.file_path || input.notebook_path || '');
-			return !r?.erro && noProjeto(arquivo) ? evento.mudanca(ts, arquivo, origem) : null;
+			const arquivo = noProjeto(String(input.file_path || input.notebook_path || ''));
+			return !r?.erro && arquivo ? evento.mudanca(ts, arquivo, origem) : null;
 		}
 		if (b.name === 'Bash' || b.name === 'PowerShell') {
 			const comando = String(input.command || '');
+			if (ehOTeste(comando, teste)) {
+				const passou = naRaiz(e.cwd) ? passouNoTeste(r, noFundo.get(b.id)) : null;
+				return passou === null ? null : evento.teste(ts, passou);
+			}
 			if (!analisa(comando, dialetoDa(b.name)).verbos.size) return null;
 			if (origem !== 'principal') return r?.erro || revisor(origem) ? null : evento.commitDeSubagente(ts, comando, origem);
 			return r && (!r.erro || !NAO_RODOU.test(r.texto)) ? evento.publicacao(ts, comando) : null;
@@ -513,15 +551,15 @@ function linhaDoTempo(principal, subagentes, raizes) {
 	const vistos = new Set();
 	const percorre = (entradas, origem) => {
 		const resultados = resultadosDe(entradas);
+		const noFundo = saidasNoFundo(entradas);
 		for (const e of entradas) {
 			const ts = Date.parse(e.timestamp);
 			if (!Number.isFinite(ts)) continue;
-			if (origem === 'principal' && digitada(e, chamadas)) eventos.push(evento.mensagemDoUsuario(ts));
 			if (!Array.isArray(e.message?.content)) continue;
 			for (const b of e.message.content) {
 				if (b?.type !== 'tool_use' || vistos.has(b.id)) continue;
 				vistos.add(b.id);
-				const novo = eventoDe(b, ts, origem, resultados.get(b.id));
+				const novo = eventoDe(b, ts, origem, resultados.get(b.id), e, noFundo);
 				if (novo) eventos.push(novo);
 			}
 		}
@@ -529,40 +567,6 @@ function linhaDoTempo(principal, subagentes, raizes) {
 	percorre(principal, 'principal');
 	for (const { origem, entradas } of subagentes) percorre(entradas, origem);
 	return eventos;
-}
-
-function faltaNoPainel(concluidas, fase) {
-	const em = (modelo) => concluidas.filter((e) => ehRevisor(e) && e.model.toLowerCase() === modelo);
-	const fable = new Set(em('fable').map((e) => e.prompt));
-	const opus = em('opus');
-	if (opus.some((e) => fable.has(e.prompt))) return null;
-	if (fase !== 'assento') return opus.length ? 'painel-sem-fable' : 'painel';
-	if (!opus.length) return 'assento';
-	return opus.every((e) => e.leve) ? null : 'assento-grave';
-}
-
-function faltaNaRevisao(revisoes, fase) {
-	const concluidas = revisoes.filter((e) => e.concluido);
-	const sicko = concluidas.some((e) => e.agente === SICKO) ? null : 'sicko';
-	return [sicko, faltaNoPainel(concluidas, fase)].filter(Boolean);
-}
-
-const emOrdem = (a, b) => a.ts - b.ts || mudaOProjeto(a) - mudaOProjeto(b);
-
-const JANELA_NOVA = { fase: 'sem-mudanca', revisoes: [], superados: 0, superado: -Infinity };
-
-function passo(r, e) {
-	if (e.tipo === 'revisao' && e.concluido) return { ...r, revisoes: [...r.revisoes, e] };
-	if (!mudaOProjeto(e)) return r;
-	const falta = faltaNoPainel(r.revisoes.filter((v) => v.concluido <= e.ts), r.fase);
-	const graveNaRodada = faltaNoPainel(r.revisoes, r.fase) === 'assento-grave';
-	const superou = falta === null || falta === 'assento-grave' || graveNaRodada;
-	return {
-		fase: r.fase === 'sem-mudanca' || graveNaRodada ? 'par' : superou ? 'assento' : r.fase,
-		revisoes: r.revisoes.filter((v) => v.agente === SICKO && (!superou || v.id === e.origem)),
-		superados: r.superados + (superou ? 1 : 0),
-		superado: superou ? r.revisoes.reduce((m, v) => (ehRevisor(v) ? Math.max(m, v.concluido) : m), -Infinity) : r.superado,
-	};
 }
 
 function correcaoReprovada(eventos) {
@@ -574,12 +578,34 @@ function correcaoReprovada(eventos) {
 	return revisoes.some((r) => !r.leve && !quitada(r));
 }
 
-// A decisão, pura. fatos: { indice, arvore, subagentesIlegiveis }. indice e arvore
-// são os arquivos de git diff --cached e de git diff, ou null quando o git falhou.
+const ultimo = (eventos, vale) => eventos.reduce((m, e) => (vale(e) ? Math.max(m, e.ts) : m), -Infinity);
+const ehLeitura = (e) => e.tipo === 'revisao' && e.concluido && ehRevisor(e) && ['opus', 'fable'].includes(e.model.toLowerCase());
+const delegouCorrecao = (e) => e.tipo === 'revisao' && e.concluido && lePapel(e.prompt).papel === 'correcao';
+
+function faltaNaLeitura(janela, arquivos, risco) {
+	const mudanca = janela.filter((e) => e.tipo === 'mudanca' && emRisco(e.arquivo, risco)).reduce((m, e) => Math.min(m, e.ts), Infinity);
+	if (mudanca === Infinity && !arquivos.some((a) => a === null || emRisco(a, risco))) return false;
+	const desde = mudanca === Infinity ? -Infinity : mudanca;
+	return risco.length > 0 && !janela.some((e) => ehLeitura(e) && e.ts > desde);
+}
+
+// Vale o último resultado. Um vermelho conta desde a última mudança já publicada:
+// ele descreve o estado que a janela corrige.
+function faltaNaProva(eventos, { inicio, ultimaMudanca, corrige }) {
+	const testes = eventos.filter((e) => e.tipo === 'teste');
+	const ultimoVermelho = ultimo(testes, (e) => !e.passou);
+	const verde = ultimo(testes, (e) => e.passou) > Math.max(ultimaMudanca, ultimoVermelho);
+	const publicada = ultimo(eventos, (e) => mudaOProjeto(e) && e.ts <= inicio);
+	return [...(verde ? [] : ['verde']), ...(corrige && ultimoVermelho <= publicada ? ['vermelho'] : [])];
+}
+
+// A decisão, pura. fatos: { indice, arvore, subagentesIlegiveis, prova }. indice e
+// arvore são os arquivos de git diff --cached e de git diff, ou null quando o git
+// falhou. prova é o que leProva devolve.
 function decide(eventos, acao, fatos) {
 	// Sem espalhar a lista em Math.max: um transcript longo estoura a pilha.
-	const ultimaMudanca = eventos.reduce((m, e) => (mudaOProjeto(e) ? Math.max(m, e.ts) : m), -Infinity);
-	const inicio = eventos.reduce((m, e) => (e.tipo === 'publicacao' && e.ts < ultimaMudanca ? Math.max(m, e.ts) : m), -Infinity);
+	const ultimaMudanca = ultimo(eventos, mudaOProjeto);
+	const inicio = ultimo(eventos, (e) => e.tipo === 'publicacao' && e.ts < ultimaMudanca);
 	const janela = eventos.filter((e) => e.ts > inicio);
 	const incerto = fatos.subagentesIlegiveis > 0;
 	const mudou = incerto || janela.some(mudaOProjeto);
@@ -587,29 +613,30 @@ function decide(eventos, acao, fatos) {
 	const temCodigo = (arquivos) => arquivos === null || arquivos.some(naoLog);
 	const levaCodigo = acao.nomeiaCodigo || (tem(acao, ['commit']) && (temCodigo(fatos.indice) || (acao.todos && temCodigo(fatos.arvore))));
 	const precisa = levaCodigo || (tem(acao, GRAVA) && mudou) || (tem(acao, ENVIA) && subagenteCommitou);
-	const r = [...janela].sort(emOrdem).reduce(passo, JANELA_NOVA);
-	const usuario = eventos.reduce((m, e) => (e.tipo === 'mensagem-do-usuario' ? Math.max(m, e.ts) : m), -Infinity);
-	const teto = r.superados >= REVISOES_SEM_O_USUARIO && usuario <= r.superado;
-	const falta = !precisa ? [] : teto ? ['rodadas'] : faltaNaRevisao(r.revisoes, r.fase);
+	const { problema, teste, risco } = fatos.prova;
+	const corrige = acao.mensagens.some((m) => CORRECAO.test(m)) || janela.some(delegouCorrecao);
+	const arquivos = tem(acao, ['commit']) ? [...(fatos.indice ?? [null]), ...(acao.todos ? (fatos.arvore ?? [null]) : [])] : [];
+	const falta = [];
+	if (precisa && !teste) falta.push(problema);
+	else if (precisa) falta.push(...faltaNaProva(eventos, { inicio, ultimaMudanca, corrige }), ...(faltaNaLeitura(janela, arquivos, risco) ? ['leitura'] : []));
 	if (acao.mensagens.some((m) => !FORMATO.test(m))) falta.push('mensagem');
 	return falta.length ? { libera: false, falta } : { libera: true };
 }
 
-const FALTA = {
-	sicko: `uma chamada Agent do ${SICKO}, concluída`,
-	painel: 'o painel: duas chamadas Agent com Papel: revisao e o mesmo prompt, uma com model fable e outra com model opus, as duas concluídas. O portão lê o model e o effort que rodaram, não os pedidos',
-	'painel-sem-fable': 'o par do painel: há chamada Agent em opus sem outra em fable com o mesmo prompt, as duas concluídas',
-	assento: 'a revisão da correção: basta uma chamada Agent em opus com Papel: revisao, concluída',
-	'assento-grave': 'o fable na revisão da correção: o relatório de um assento em opus traz Gravidade: alta ou média, ou está fora do formato de achado. Corrija o achado e rode o par na revisão seguinte, ou rode agora uma chamada Agent em fable com o mesmo prompt desse assento',
+const SETUP = `Peça ao usuário que rode /alicerce:setup. O arquivo ${CONFIG.replace(/\\/g, '/')} na raiz do projeto tem o formato {"teste": "<comando>", "risco": ["<caminho>"]}`;
+const PROVA = {
+	ausente: () => `o projeto não declara o comando de teste. ${SETUP}`,
+	ilegivel: () => `o ${CONFIG} não é um JSON válido. ${SETUP}`,
+	comando: () => `o "teste" do ${CONFIG} está vazio ou usa |, ; ou &, que escondem o código de saída. ${SETUP}`,
+	risco: () => `o "risco" do ${CONFIG} não é uma lista de caminhos. ${SETUP}`,
+	verde: ({ teste }) => `falta o teste verde depois da última mudança. Rode \`${teste}\` na raiz do projeto, sozinho no comando: com pipe, cd ou outro comando junto ele não conta`,
+	vermelho: ({ teste }) => `falta o teste vermelho da correção. Um commit fix: ou um subagente com Papel: correcao pede uma execução de \`${teste}\` que falha pelo defeito e, depois da correção, uma que passa. Se a correção já está no código, desfaça-a, rode o teste, refaça-a e rode de novo. Se a mudança não corrige comportamento, use outro type`,
+	leitura: ({ risco }) => `a mudança toca um caminho de risco (${risco.join(', ')}), e falta a leitura: uma chamada Agent em opus com Papel: revisao, lançada depois da mudança e concluída. É uma só por janela: o achado aceito fecha com teste vermelho e depois verde, sem leitura nova`,
 };
 
-function motivo(falta) {
-	const partes = [];
-	const revisao = falta.filter((f) => Object.hasOwn(FALTA, f)).map((f) => FALTA[f]);
-	if (revisao.length) {
-		partes.push(`o projeto mudou desde a última publicação aceita, e falta ${revisao.join('; e ')}. A janela começa na última publicação aceita desta sessão (commit, merge, cherry-pick, revert, am, push ou PR) que teve mudança depois dela. Só contam revisões já concluídas. A revisão conta só quando foi lançada depois da última mudança, e uma mudança depois de uma revisão completa pede sicko e revisão novos. Achado de gravidade baixa vira linha open no log, sem correção nem rodada nova. Push, merge e PR pedem a revisão só quando um subagente commitou na janela. Siga o playbook antes-do-commit, em ${PLAYBOOK}. O usuário pode publicar ele mesmo, fora do portão, com \`! git commit ...\`.`);
-	}
-	if (falta.includes('rodadas')) partes.push(`depois de ${REVISOES_SEM_O_USUARIO} revisões seguidas de mudança, a publicação espera uma mensagem digitada pelo usuário depois da conclusão da última revisão.`);
+function motivo(falta, prova) {
+	const partes = falta.filter((f) => Object.hasOwn(PROVA, f)).map((f) => `${PROVA[f](prova)}.`);
+	if (partes.length) partes.push(`A janela começa na última publicação aceita desta sessão que teve mudança depois dela. Siga o playbook antes-do-commit, em ${PLAYBOOK}. O usuário pode publicar ele mesmo, fora do portão, com \`! git commit ...\`.`);
 	if (falta.includes('mensagem')) {
 		partes.push('A mensagem do commit precisa começar com type(scope): subject, com type entre feat, fix, docs, style, refactor, perf, test, build, ci, chore e revert; o scope e o ! são opcionais. Exemplo: fix(hooks): confere o -C do git. Também valem fixup!, squash!, amend!, Merge e Revert ".');
 	}
@@ -639,6 +666,14 @@ function arquivosDoGit(pasta, args) {
 		return execFileSync('git', ['-C', pasta, ...args, '--name-only', '-z'], { encoding: 'utf8', timeout: 5000, stdio: ['ignore', 'pipe', 'ignore'] }).split('\0').filter(Boolean);
 	} catch {
 		return null;
+	}
+}
+
+function assuntoDoArquivo(arquivo) {
+	try {
+		return [assunto(fs.readFileSync(arquivo, 'utf8'))];
+	} catch {
+		return [];
 	}
 }
 
@@ -700,9 +735,9 @@ function principal() {
 	try {
 		entrada = JSON.parse(fs.readFileSync(0, 'utf8'));
 	} catch (erro) {
-		sai({ systemMessage: `alicerce portão: entrada ilegível, publicação liberada sem conferir a revisão (${erro.message})` });
+		sai({ systemMessage: `alicerce portão: entrada ilegível, publicação liberada sem conferir a prova (${erro.message})` });
 	}
-	if (!entrada || typeof entrada !== 'object' || Array.isArray(entrada)) sai({ systemMessage: 'alicerce portão: a entrada não é um objeto, publicação liberada sem conferir a revisão' });
+	if (!entrada || typeof entrada !== 'object' || Array.isArray(entrada)) sai({ systemMessage: 'alicerce portão: a entrada não é um objeto, publicação liberada sem conferir a prova' });
 	try {
 		const transcript = entrada.transcript_path;
 		const acao = analisa(String(entrada.tool_input?.command || ''), dialetoDa(entrada.tool_name));
@@ -715,23 +750,26 @@ function principal() {
 		try {
 			entradas = linhasJson(transcript);
 		} catch (erro) {
-			sai({ systemMessage: `alicerce portão: transcript ausente ou ilegível, publicação liberada sem conferir a revisão (${erro.message})` });
+			sai({ systemMessage: `alicerce portão: transcript ausente ou ilegível, publicação liberada sem conferir a prova (${erro.message})` });
 		}
 		const subagentes = leSubagentes(transcript);
 		const aviso = subagentes.ilegiveis.length ? `alicerce portão: não deu para ler ${subagentes.ilegiveis.length} transcript(s) de subagente (${subagentes.ilegiveis.join('; ')}); a publicação conta como se eles tivessem mudado o projeto.` : undefined;
 		const cwd = entrada.cwd || process.cwd();
-		const eventos = linhaDoTempo(entradas, subagentes.transcripts, raizesDoRepositorio(cwd));
+		const raizes = raizesDoRepositorio(cwd);
+		const prova = leProva(raizes);
+		const eventos = linhaDoTempo(entradas, subagentes.transcripts, raizes, prova.teste);
 		const pasta = path.resolve(cwd, acao.pasta || '.');
-		const fatos = { indice: [], arvore: [], subagentesIlegiveis: subagentes.ilegiveis.length };
+		const fatos = { indice: [], arvore: [], subagentesIlegiveis: subagentes.ilegiveis.length, prova };
+		acao.mensagens.push(...acao.arquivosDeMensagem.flatMap((f) => assuntoDoArquivo(path.resolve(pasta, caminhoLocal(f)))));
 		if (tem(acao, ['commit'])) {
 			fatos.indice = arquivosDoGit(pasta, ['diff', '--cached']);
 			if (acao.todos) fatos.arvore = arquivosDoGit(pasta, ['diff']);
 		}
 		const r = decide(eventos, acao, fatos);
 		if (r.libera) sai(aviso && { systemMessage: aviso });
-		sai(nega(motivo(r.falta), aviso));
+		sai(nega(motivo(r.falta, prova), aviso));
 	} catch (erro) {
-		sai({ systemMessage: `alicerce portão: a revisão desta publicação não foi conferida (${erro.message})` });
+		sai({ systemMessage: `alicerce portão: a prova desta publicação não foi conferida (${erro.message})` });
 	}
 }
 

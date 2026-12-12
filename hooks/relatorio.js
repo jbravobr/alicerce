@@ -31,7 +31,7 @@ try {
 	if (!faltas.length) sai();
 	const recusas = [...respostasDasEntregas(entradas).filter((r) => r.erro).map((r) => r.texto), ...doUsuario.slice(1)].filter((t) => t.includes(MARCA));
 	if (recusas.length >= RECUSAS) {
-		sai({ systemMessage: `alicerce: o revisor ${evento.agent_id} entregou o relatório fora do formato depois de ${RECUSAS} recusas (${faltas.join('; ')}). O portão não o aceita como assento de correção.` });
+		sai({ systemMessage: `alicerce: o revisor ${evento.agent_id} entregou o relatório fora do formato depois de ${RECUSAS} recusas (${faltas.join('; ')}). O relatório conta como reprovação, e a próxima correção roda em opus.` });
 	}
 	const razao = `${MARCA}: ${faltas.join('; ')}. Entregue o relatório inteiro de novo, no formato da seção Relatório de revisão das suas regras. Não invente: a correção que você não conferiu é "Correção: em aberto", e o achado sem teste é "Teste: nenhum".`;
 	sai(naEntrega ? { hookSpecificOutput: { hookEventName: 'PreToolUse', permissionDecision: 'deny', permissionDecisionReason: razao } } : { decision: 'block', reason: razao });

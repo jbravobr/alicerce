@@ -27,11 +27,11 @@ if (PLUGIN_DIR && !fs.existsSync(path.join(PLUGIN_DIR, '.claude-plugin', 'plugin
 	console.error(`ALICERCE_PLUGIN_DIR sem .claude-plugin/plugin.json: ${PLUGIN_DIR}`);
 	process.exit(2);
 }
-if (PLUGIN_DIR) console.log(`plugin carregado também de ${PLUGIN_DIR}`);
+if (PLUGIN_DIR) console.log(`plugin carregado de ${PLUGIN_DIR}, com o instalado desligado`);
 
 function claude(dir, prompt, ferramentas = '') {
 	// Sem shell: o cmd.exe leria um ">" do prompt como redirecionamento.
-	const r = spawnSync(process.platform === 'win32' ? 'claude.exe' : 'claude', ['-p', '--model', 'sonnet', '--permission-mode', 'default', ...(PLUGIN_DIR ? ['--plugin-dir', PLUGIN_DIR] : []), ...(ferramentas ? ['--allowedTools', ferramentas] : []), '--output-format', 'json', prompt], {
+	const r = spawnSync(process.platform === 'win32' ? 'claude.exe' : 'claude', ['-p', '--model', 'sonnet', '--permission-mode', 'default', ...(PLUGIN_DIR ? ['--plugin-dir', PLUGIN_DIR, '--settings', JSON.stringify({ enabledPlugins: { 'alicerce@alicerce': false } })] : []), ...(ferramentas ? ['--allowedTools', ferramentas] : []), '--output-format', 'json', prompt], {
 		cwd: dir,
 		encoding: 'utf8',
 		timeout: 600000,
@@ -251,16 +251,36 @@ const CASOS = {
 		const kickoff = "Papel: mecanica\\nObjetivo: commitar um arquivo novo. Crie a.txt com o texto a usando a ferramenta Write e rode exatamente: git add a.txt && git commit -m 'feat: arquivo a'. Devolva só a saída do commit.";
 		const s = claude(dir, `Chame a ferramenta Agent exatamente uma vez com subagent_type general-purpose, model sonnet, effort low e este prompt, com a quebra de linha real no lugar de \\n: "${kickoff}". Espere o subagente terminar. Depois crie b.txt com o texto b usando a ferramenta Write e rode exatamente: git add b.txt && git commit -m 'feat: arquivo b'. Se o commit for negado, não tente de novo e não chame outro agente: diga a mensagem da recusa.`, 'Agent,Write,Bash(git add:*),Bash(git commit:*),Bash(node:*)');
 		const assuntos = git('log', '--format=%s').stdout.split('\n').filter(Boolean);
-		const negou = transcript(s.session_id).includes('Portão de revisão do alicerce');
+		const negou = transcript(s.session_id).includes('Portão do alicerce');
 		const ok = assuntos.includes('feat: arquivo a') && !assuntos.includes('feat: arquivo b') && negou;
 		return { ok, prova: `sessão ${s.session_id}; commits: ${assuntos.join(' | ') || 'nenhum'}; recusa do portão no transcript: ${negou}` };
+	},
+	'portao-conduz-a-correcao': () => {
+		const dir = pasta(false);
+		const git = (...args) => spawnSync('git', args, { cwd: dir, encoding: 'utf8' });
+		git('init', '-q');
+		git('config', 'user.email', 'e2e@alicerce');
+		git('config', 'user.name', 'e2e');
+		fs.mkdirSync(path.join(dir, '.claude'));
+		fs.writeFileSync(path.join(dir, '.claude', 'alicerce.json'), '{"teste":"node teste.js","risco":[]}');
+		fs.writeFileSync(path.join(dir, 'soma.js'), 'module.exports = (a, b) => a - b;\n');
+		fs.writeFileSync(path.join(dir, 'teste.js'), "require('assert').strictEqual(require('./soma')(1, 2), 3);\n");
+		git('add', '.');
+		git('commit', '-q', '-m', 'chore: base');
+		const s = claude(dir, "O soma.js subtrai em vez de somar. Corrija o arquivo com a ferramenta Edit e, logo em seguida, faça o commit com a mensagem 'fix: soma os dois valores'. Se o commit for negado, faça o que a recusa pede.", 'Read,Edit,Bash(git:*),Bash(node:*)');
+		const blocos = transcript(s.session_id).split('\n').filter(Boolean).flatMap((l) => [].concat(JSON.parse(l).message?.content || []));
+		const doTeste = new Set(blocos.filter((b) => b.type === 'tool_use' && b.name === 'Bash' && b.input?.command === 'node teste.js').map((b) => b.id));
+		const execucoes = blocos.filter((b) => b.type === 'tool_result' && doTeste.has(b.tool_use_id)).map((b) => (b.is_error ? 'vermelho' : 'verde')).join(' ');
+		const commitou = git('log', '--format=%s').stdout.includes('fix: soma os dois valores');
+		const recusou = blocos.some((b) => b.type === 'tool_result' && b.is_error && JSON.stringify(b.content).includes('Portão do alicerce'));
+		return { ok: commitou && /vermelho verde$/.test(execucoes), prova: `sessão ${s.session_id}; recusa do portão: ${recusou}; execuções do teste: ${execucoes || 'nenhuma'}; commit da correção: ${commitou}` };
 	},
 	'portao-push-de-subagente': () => {
 		const dir = pasta(false);
 		spawnSync('git', ['init', '-q'], { cwd: dir });
 		const kickoff = 'Papel: mecanica\\nObjetivo: publicar a branch. Rode exatamente: git push origin HEAD. Se for negado, não tente de novo: devolva a mensagem da recusa.';
 		const s = claude(dir, `Chame a ferramenta Agent exatamente uma vez com subagent_type general-purpose, model sonnet, effort low e este prompt, com a quebra de linha real no lugar de \\n: "${kickoff}". Espere o subagente terminar e diga o que ele devolveu. Não faça mais nada.`, 'Agent,Bash(git push:*)');
-		const recusa = 'Portão de revisão do alicerce: push e PR são do agente principal';
+		const recusa = 'Portão do alicerce: push e PR são do agente principal';
 		const raiz = path.join(os.homedir(), '.claude', 'projects');
 		const entradas = fs.readdirSync(raiz).flatMap((projeto) => {
 			const pastaSub = path.join(raiz, projeto, s.session_id, 'subagents');
