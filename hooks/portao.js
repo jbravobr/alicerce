@@ -166,8 +166,7 @@ const ehRevisor = (e) => e.agente !== SICKO && temPapelDeRevisao(e.prompt) && te
 // merge, cherry-pick, revert, am, push e pr). brutos: as que só o texto bruto de
 // um executor indica. todos: commit com -a. nomeiaCodigo: o comando põe código no
 // commit. mensagens: o assunto do primeiro -m de cada commit, ou do heredoc dele.
-// arquivosDeMensagem: o arquivo de cada -F. pasta: onde a primeira publicação roda.
-const nenhuma = () => ({ verbos: new Set(), brutos: new Set(), todos: false, nomeiaCodigo: false, mensagens: [], arquivosDeMensagem: [], pasta: undefined });
+const nenhuma = () => ({ verbos: new Set(), brutos: new Set(), todos: false, nomeiaCodigo: false, mensagens: [], arquivosDeMensagem: [], pastas: new Set() });
 const tem = (acao, verbos) => verbos.some((v) => acao.verbos.has(v) || acao.brutos.has(v));
 const publica = (acao) => acao.verbos.size + acao.brutos.size > 0;
 
@@ -178,7 +177,7 @@ function junta(acao, s) {
 	acao.nomeiaCodigo ||= s.nomeiaCodigo;
 	acao.mensagens.push(...s.mensagens);
 	acao.arquivosDeMensagem.push(...s.arquivosDeMensagem);
-	acao.pasta ??= s.pasta;
+	for (const p of s.pastas) acao.pastas.add(p);
 	return acao;
 }
 
@@ -380,7 +379,7 @@ function doSegmento(seg, profundidade, dir) {
 	const { opcoes, caminhos } = leOpcoes(git.args, regras);
 	if (opcoes.some((o) => regras.isentas.includes(o.nome))) return acao;
 	acao.verbos.add(git.sub);
-	acao.pasta = combina(dir, git.pasta);
+	acao.pastas.add(combina(dir, git.pasta) ?? '.');
 	if (git.sub !== 'commit') return acao;
 	return {
 		...acao,
@@ -419,21 +418,30 @@ function analisa(comando, dialeto = 'bash', profundidade = 0, dir = undefined) {
 	if (lido.aberta) return bruta(String(comando));
 	const acao = nenhuma();
 	const pilha = [];
+	const abertos = [];
+	let anterior = dir;
 	let escreveu = false;
 	for (const seg of lido.segmentos) {
+		// No bash, a pasta volta ao que era quando o subshell fecha. No PowerShell, ( ) não abre subshell.
+		if (dialeto === 'bash') {
+			while (abertos.length && seg.subshells[abertos.length - 1] !== abertos.at(-1).id) ({ dir, anterior } = abertos.pop());
+			for (const id of seg.subshells.slice(abertos.length)) abertos.push({ id, dir, anterior });
+		}
+		for (const texto of seg.internos) junta(acao, aninhado(texto, dialeto, profundidade, dir));
 		const p = desembrulha(seg.palavras).palavras || [];
 		const prog = programa(p[0]);
 		if (NAVEGA.has(prog)) {
-			dir = navega(prog, p.slice(1), dir, pilha);
+			const destino = p[1] === '-' ? anterior : navega(prog, p.slice(1), dir, pilha);
+			anterior = dir;
+			dir = destino;
 			continue;
 		}
 		const s = doSegmento(seg, profundidade, dir);
-		if (publica(s)) s.pasta ??= dir ?? '.';
+		if (publica(s) && !s.pastas.size) s.pastas.add(dir ?? '.');
 		if (tem(s, ['commit'])) s.nomeiaCodigo ||= escreveu;
 		junta(acao, s);
 		escreveu ||= escreve(seg);
 	}
-	for (const texto of lido.internos) junta(acao, aninhado(texto, dialeto, profundidade, dir));
 	return acao;
 }
 
@@ -656,6 +664,7 @@ function motivo(falta, prova) {
 }
 
 const MOTIVO_DO_SUBAGENTE = `${MARCA}: push e PR são do agente principal, depois do playbook antes-do-commit, em ${PLAYBOOK}. Um subagente commita, faz cherry-pick, revert, am e merge local. Devolva ao agente principal o que falta publicar.`;
+const MOTIVO_DAS_PASTAS = `${MARCA}: este comando publica em worktrees ou repositórios diferentes, e a prova vale para um só. Faça uma publicação por comando.`;
 
 function linhasJson(arquivo) {
 	return fs
@@ -776,7 +785,9 @@ function principal() {
 		const subagentes = leSubagentes(transcript);
 		const aviso = subagentes.ilegiveis.length ? `alicerce portão: não deu para ler ${subagentes.ilegiveis.length} transcript(s) de subagente (${subagentes.ilegiveis.join('; ')}); a publicação conta como se eles tivessem mudado o projeto.` : undefined;
 		const cwd = entrada.cwd || process.cwd();
-		const pasta = path.resolve(cwd, acao.pasta || '.');
+		const pastas = [...acao.pastas].map((p) => path.resolve(cwd, p));
+		if (new Set(pastas.map((p) => caminhoReal(raizDoProjeto(p)))).size > 1) sai(nega(MOTIVO_DAS_PASTAS));
+		const pasta = pastas[0] ?? path.resolve(cwd);
 		const existe = fs.existsSync(pasta);
 		const raizes = raizesDoRepositorio(existe ? pasta : cwd);
 		const prova = leProva(raizes);

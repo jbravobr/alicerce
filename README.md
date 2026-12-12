@@ -92,7 +92,7 @@ Um playbook é um arquivo com os passos de um tipo de tarefa. O agente lê o pla
 | Antes do commit | `playbooks/antes-do-commit.md` | O teste do projeto passa depois da última mudança. Uma correção mostra antes o teste que falha. Um caminho de risco pede uma leitura por janela. O `portao.js` confere. |
 | Abrir um PR | `playbooks/opening-a-pr.md` | Título `type(scope): subject`, corpo com menos de 40 linhas e PR pronto para revisão. |
 | Retomada de sessão | `playbooks/session-pickup.md` | O agente lê a trilha anterior e não refaz trabalho concluído. |
-| Pausar com segurança | `playbooks/pause-safely.md` | Vale quando você pede uma pausa, pergunta se pode digitar `/clear` ou fala em sessão nova. Um commit `chore(wip):` e uma nota de retomada em `.audit/<slug>-resume.md`. |
+| Pausar com segurança | `playbooks/pause-safely.md` | Vale quando você pede uma pausa, pergunta se pode digitar `/clear` ou fala em sessão nova. Um commit `chore(wip):`, quando o teste passa, e uma nota de retomada em `.audit/<slug>-resume.md`. |
 | Execução autônoma | `playbooks/autonomous-run.md` | Uma condição de saída verificável, definida antes da primeira iteração. |
 
 ### Skills e agentes
@@ -102,7 +102,7 @@ Skills e agentes levam o prefixo `alicerce:`.
 | Nome | Tipo | O que faz |
 | --- | --- | --- |
 | `/alicerce:technical-writing` | Skill | O padrão de escrita para documentação, PR e commit: Diátaxis, estilo Google para desenvolvedores, regras STE e Global English. |
-| `/alicerce:no-comments` | Skill | Dispara o `alicerce:comment-sicko` sobre um diff e corrige os achados aceitos. Roda quando você pede. |
+| `/alicerce:no-comments` | Skill | Dispara o `alicerce:comment-sicko` sobre um diff e corrige os achados aceitos. Roda uma vez por PR, antes de abrir, e quando você pede. Nenhum hook exige essa passada. |
 | `/alicerce:show-me-your-work` | Skill | No fim de trabalho longo ou desassistido, audita o log contra o transcript e manda outro modelo revisar a trilha. |
 | `/alicerce:travar` | Skill | Acha os erros que os agentes repetem no repositório, pelo `decisions.tsv`, pelos commits e pelas suas correções. Trava cada erro na camada mais alta que funciona: arquitetura, tipos, hook ou lint, teste e, por último, texto. Prova cada trava contra um erro real do passado. Mantém a tabela que liga cada regra ao que a impõe em `.claude/rules/travas.md`, que o Claude Code carrega em toda sessão do projeto. Nos modos padrão e `acceptEdits`, cada edição dessa tabela pede a sua aprovação. Roda só quando você chama. |
 | `/alicerce:raio-de-impacto` | Skill | Acha o que uma mudança pode quebrar fora do diff e prova, rodando código real, o fato de que a segurança dela depende. Numa mudança grande, roda uma leitura em `opus`. |
@@ -250,7 +250,7 @@ Antes de mudar um arquivo, o `install.js` guarda a versão anterior com o sufixo
 	node tests/run.js
 	```
 
-	O comando imprime a contagem de cada uma das nove suítes e sai com 1 se um caso falha. Na versão 4.0.0, a última linha é `total: 1205 ok, 0 falha(s)`.
+	O comando imprime a contagem de cada uma das nove suítes e sai com 1 se um caso falha. Na versão 4.0.1, a última linha é `total: 1218 ok, 0 falha(s)`.
 
 As suítes chamam os hooks e os scripts com entradas fixas. A `propriedade.test.js` gera as entradas a partir de uma semente fixa, que a variável `ALICERCE_SEMENTE` troca. Nenhuma suíte abre sessão nem chama modelo.
 
@@ -280,7 +280,7 @@ Para provar a versão de uma branch antes de ela chegar à `master`, defina `ALI
 - O `portao.js` conta como leitura qualquer chamada `Agent` em `opus` ou `fable` com `Papel: revisao` que não é o sicko. A auditoria de trilha da `/alicerce:show-me-your-work` e a leitura da `/alicerce:raio-de-impacto` usam esse papel e contam.
 - Gravar os achados de gravidade baixa como linhas `open`, em vez de corrigir, é instrução do playbook **Antes do commit** e das regras. Nenhum hook confere.
 - Uma leitura ou um teste em segundo plano conta para o `portao.js` só depois da notificação de conclusão. Uma publicação feita antes dessa notificação é negada.
-- Um comando com publicações em pastas diferentes é conferido pela pasta da primeira. Faça uma publicação por comando.
+- O `portao.js` nega o comando que publica em duas worktrees, mas não vê a segunda quando a pasta dela vem de variável ou de laço, ou quando o `git` roda atrás de `timeout` ou `env -C`. Faça uma publicação por comando.
 - Duas frentes de trabalho na mesma sessão usam a mesma prova. Uma mudança da frente B depois do teste da frente A pede o teste de novo antes da publicação de A, porque o `portao.js` não separa as frentes.
 - O `portao.js` confere a mensagem de todo `git commit` que ele consegue ler: `-m`, heredoc e arquivo do `-F`. Num repositório com convenção própria de mensagem, faça o commit você mesmo, com `!`.
 - O `portao.js` não confere a mensagem montada por variável, como `-m "$MSG"`, nem a escrita no editor.

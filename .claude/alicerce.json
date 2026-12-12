@@ -1,4 +1,4 @@
 {
 	"teste": "node tests/run.js",
-	"risco": []
+	"risco": ["hooks"]
 }

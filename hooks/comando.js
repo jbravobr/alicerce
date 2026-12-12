@@ -14,8 +14,9 @@ const LIMITE_DE_ANINHAMENTO = 50;
 
 // Um segmento é um comando simples. palavras: o comando e os argumentos, sem as
 // aspas. alvos: o destino de > e de <>. entradas: a origem de <. corpos: o texto
-// de um heredoc ou de <<<, que é dado do comando e não comando.
-const novoSegmento = () => ({ palavras: [], alvos: [], entradas: [], corpos: [] });
+// de um heredoc ou de <<<, que é dado do comando e não comando. internos: o texto
+// das substituições que o segmento contém. subshells: a posição de cada ( aberto.
+const novoSegmento = () => ({ palavras: [], alvos: [], entradas: [], corpos: [], internos: [] });
 
 // Os escapes de $'...' no bash.
 const ESCAPES_ANSI_C = { a: '\x07', b: '\b', e: '\x1b', E: '\x1b', f: '\f', n: '\n', r: '\r', t: '\t', v: '\v', '\\': '\\', "'": "'", '"': '"', '?': '?' };
@@ -52,6 +53,7 @@ function leTrecho(texto, inicio, emSubstituicao, nivel, dialeto) {
 	let tira = false;
 	let aspa = null;
 	let parenteses = 0;
+	let subshells = [];
 	const acrescenta = (trecho) => {
 		palavra += trecho;
 		temPalavra = true;
@@ -67,14 +69,15 @@ function leTrecho(texto, inicio, emSubstituicao, nivel, dialeto) {
 	const fechaSegmento = () => {
 		fechaPalavra();
 		destino = 'palavras';
-		if (Object.values(atual).some((lista) => lista.length)) r.segmentos.push(atual);
+		if (Object.values(atual).some((lista) => lista.length)) r.segmentos.push({ ...atual, subshells });
 		atual = novoSegmento();
 	};
 	const substituicao = (i) => {
 		if (nivel >= LIMITE_DE_ANINHAMENTO) return -1;
 		const dentro = leTrecho(texto, i + 2, true, nivel + 1, dialeto);
 		if (dentro.aberta) return -1;
-		r.internos.push(texto.slice(i + 2, dentro.fim));
+		atual.internos.push(texto.slice(i + 2, dentro.fim));
+		r.internos.push(atual.internos.at(-1));
 		acrescenta(texto.slice(i, dentro.fim + 1));
 		return dentro.fim;
 	};
@@ -87,7 +90,8 @@ function leTrecho(texto, inicio, emSubstituicao, nivel, dialeto) {
 			acrescenta('`');
 			return i;
 		}
-		r.internos.push(texto.slice(i + 1, fim));
+		atual.internos.push(texto.slice(i + 1, fim));
+		r.internos.push(atual.internos.at(-1));
 		acrescenta(texto.slice(i, fim + 1));
 		return fim;
 	};
@@ -185,6 +189,7 @@ function leTrecho(texto, inicio, emSubstituicao, nivel, dialeto) {
 		else if (c === '(') {
 			parenteses++;
 			fechaSegmento();
+			subshells = [...subshells, i];
 		} else if (c === ')') {
 			fechaSegmento();
 			if (emSubstituicao && parenteses === 0) {
@@ -192,6 +197,7 @@ function leTrecho(texto, inicio, emSubstituicao, nivel, dialeto) {
 				return r;
 			}
 			parenteses = Math.max(0, parenteses - 1);
+			subshells = subshells.slice(0, -1);
 		} else if ((c === '{' || c === '}') && comecoDePalavra && (depois === undefined || /[\s;)|&]/.test(depois))) fechaSegmento();
 		else if (c === '>') {
 			// Em 2>&1, 2>/dev/null e *>$null, o que vem antes é o descritor, não uma palavra do comando.

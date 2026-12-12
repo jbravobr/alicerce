@@ -29,7 +29,7 @@ A janela começa na última publicação aceita do agente principal que tem muda
    - Feche cada achado aceito de gravidade `alta` ou `média` pelo passo 3: um teste que falha, a correção e o teste verde. Não rode outra leitura.
    - Um achado `baixa` vira uma linha `open`.
    - Para delegar a correção, use o papel `correcao` e copie os achados no prompt, sem mudar os campos. O hook escolhe o modelo.
-5. Publique. Num commit, a primeira linha da mensagem segue `type(scope): subject`, e o corpo abre com o objetivo. Para PR, siga também **Abrir um PR**.
+5. Publique, com uma publicação por comando: o hook nega o comando que publica em worktrees diferentes. Num commit, a primeira linha da mensagem segue `type(scope): subject`, e o corpo abre com o objetivo. Para PR, siga também **Abrir um PR**.
 
 Um subagente faz `commit`, `cherry-pick`, `revert`, `am` e `merge` local sem esta prova. O hook nega push e PR de subagente, e a próxima publicação do agente principal prova o trabalho dele.
 
