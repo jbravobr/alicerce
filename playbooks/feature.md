@@ -3,7 +3,7 @@
 **O desenho é seu. Planeje, revise, verifique.** Delegue só quando a divisão compensa o custo de um subagente.
 
 1. Rastreie o subsistema afetado.
-2. Escreva o plano a partir do requisito, antes do código. Este é o passo que pede raciocínio. Liste as propriedades que o código precisa manter, uma por linha, com entrada e saída. Ao lado de cada uma, nomeie o teste que a prova: unitário para um caso fixo, propriedade para uma regra que vale para toda entrada, E2E quando ela cruza com o sistema real. Uma propriedade sem teste é uma pergunta em aberto do plano.
+2. Escreva o plano a partir do requisito, antes do código. Este é o passo que pede raciocínio. Liste as propriedades que o código precisa manter, uma por linha, com entrada e saída. Ao lado de cada uma, nomeie o teste que a prova: unitário para um caso fixo, propriedade para uma regra que vale para toda entrada, E2E quando ela cruza com o sistema real. Uma propriedade sem teste é uma pergunta em aberto do plano. Quando a mudança toca um caminho de `risco` do `.claude/alicerce.json`, a lista de propriedades é obrigatória e vai no brief da leitura de risco de **Antes do commit**.
 3. Escreva o checkpoint de vazão como quatro itens de todo. Uma dimensão que de fato não se aplica (arquivo único, sem fan-out) mantém o item com `n/a: <motivo>` em vez de sumir:
    - **Primeiros passos bloqueantes.** Gates rodam antes do fan-out.
    - **Frentes independentes.** Arquivos, serviços ou camadas disjuntos paralelizam. Escritas compartilhadas serializam.

@@ -1,6 +1,6 @@
 ---
 name: setup
-description: Configura o alicerce depois de instalar o plugin. Tira uma instalação antiga por script, soma a regra de leitura dos playbooks, declara o comando de teste do projeto e confere o resultado. Use em /alicerce:setup.
+description: Configura o alicerce depois de instalar o plugin. Tira uma instalação antiga por script, soma a regra de leitura dos playbooks, declara o comando de teste do projeto ou monta a base de testes e lint num projeto vazio, e confere o resultado. Use em /alicerce:setup.
 disable-model-invocation: true
 ---
 
@@ -28,13 +28,22 @@ Um plugin não declara permissões. Sem a regra de leitura, o agente não lê os
 
 4. Declare a prova do projeto. O hook do portão nega commit de código em projeto sem este arquivo.
 
-	1. Ache o comando que roda todos os testes do projeto: no `package.json`, no `Makefile`, no CI ou no README. Se o projeto não tem teste, diga isso e proponha o primeiro teste com o usuário, em vez de declarar um comando que sempre passa.
+	Se o projeto não tem código, não procure comando: não há o que achar. Monte a base de qualidade antes da primeira feature:
+
+	1. Pergunte ao usuário, numa pergunta só, a linguagem e o gerenciador de pacotes. Se ele já disse na conversa, não pergunte.
+	2. Crie o mínimo. Configure o executor de testes da linguagem e escreva um teste que passa. Configure o lint. Adicione a biblioteca de testes de propriedade e escreva uma propriedade de exemplo. As bibliotecas são `fast-check` em JS e TS, `Hypothesis` em Python, `FsCheck` em .NET, `rapid` ou `testing/quick` em Go e `jqwik` em Java. Junte o lint e os testes num único comando com `&&`, ou num script. Por exemplo, `npm test` roda `npm run lint && npm run test:unit`.
+	3. Rode esse comando sozinho, na raiz do projeto, e confira que ele sai com 0.
+	4. Grave o `.claude/alicerce.json` como no passo 4 da lista abaixo, com esse comando. O `risco` pode ficar vazio ou listar caminhos que ainda não existem. Um caminho declarado passa a valer quando a pasta é criada.
+
+	Não instale ferramenta de mutação nesse ramo. A mutação fica no passo 5 do playbook `feature`.
+
+	1. Num projeto com código, ache o comando que prova o projeto inteiro, com lint e testes: no `package.json`, no `Makefile`, no CI ou no README. Se o projeto não tem teste, diga isso e proponha o primeiro teste com o usuário, em vez de declarar um comando que sempre passa. Se o projeto tem lint, como `eslint`, `ruff`, `golangci-lint` ou `dotnet format --verify-no-changes`, e o comando de teste não o roda, proponha encadear os dois com `&&`, como `npm run lint && npm test`, ou um script que roda os dois. Se o projeto não tem lint, diga isso ao usuário e siga.
 	2. Rode o comando sozinho, na raiz do projeto, e confira que ele sai com 0. Um comando com `|`, `;` ou `&` não vale, porque esconde o código de saída. O `&&` vale. Para outro caso, ponha os passos num script e declare o script.
 	3. Pergunte ao usuário se o comando está certo e quais caminhos são de risco. Proponha os que você achou, como autenticação, pagamento, migração de banco e hook. Uma mudança nesses caminhos pede uma leitura em `opus` por janela de publicação. A lista pode ficar vazia.
 	4. Grave o `.claude/alicerce.json` na raiz do projeto e diga ao usuário que o arquivo entra no git:
 
 		```json
-		{ "teste": "npm test", "risco": ["src/pagamento"] }
+		{ "teste": "npm run lint && npm test", "risco": ["src/pagamento"] }
 		```
 
 Se o passo 1 avisar que um arquivo está diferente do plugin, mostre o aviso e pergunte ao usuário o que fazer com ele. Diga que as mudanças valem a partir da próxima sessão.

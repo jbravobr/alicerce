@@ -360,6 +360,8 @@ for (const [comando, esperado] of [
 	['echo npm test', false],
 ]) espera(`ehOTeste(${JSON.stringify(comando)})`, ehOTeste(comando, 'npm test'), esperado);
 espera('ehOTeste sem comando declarado', ehOTeste('', undefined), false);
+espera('ehOTeste com lint e teste encadeados', ehOTeste('npm run lint && npm test', 'npm run lint && npm test'), true);
+espera('ehOTeste sem o lint declarado', ehOTeste('npm test', 'npm run lint && npm test'), false);
 
 const base = fs.mkdtempSync(path.join(os.tmpdir(), 'alicerce-portao-'));
 const repo = path.join(base, 'repo');
@@ -383,6 +385,7 @@ for (const [nome, conteudo, esperado] of [
 	['teste com pipe', { teste: 'npm test | tail' }, 'comando'],
 	['teste com ||', { teste: 'npm test || true' }, 'comando'],
 	['teste com ;', { teste: 'npm test; true' }, 'comando'],
+	['teste com quebra de linha', { teste: 'npm test\ntrue' }, 'comando'],
 	['teste em segundo plano', { teste: 'npm test &' }, 'comando'],
 	['risco que não é lista', { teste: 'npm test', risco: 'hooks' }, 'risco'],
 	['risco com item vazio', { teste: 'npm test', risco: [''] }, 'risco'],
