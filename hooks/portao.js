@@ -136,8 +136,6 @@ const GIT_SEM_ESCRITA = new Set(['status', 'diff', 'log', 'show', 'blame', 'ls-f
 // Redirecionamento que não grava arquivo do projeto.
 const SEM_EFEITO = /^(\d+|&\d+|-|\/dev\/null|nul|\$null)$/i;
 const VERBOS_DO_GIT = /(?<![\w-])(commit|merge|cherry-pick|revert|am|push)(?![\w-])/g;
-// gh ... pr ... create|merge e origin ... pr ... create, nessa ordem. A primeira ocorrência
-// de cada termo basta, e a busca fica linear no tamanho do texto.
 function emOrdem(texto, termos) {
 	let de = 0;
 	for (const termo of termos) {
@@ -369,16 +367,9 @@ function pedePr(prog, args) {
 	return acao;
 }
 
-// O valor de --allowedTools ou --disallowedTools do claude: regras como `Bash(git:*)`,
-// separadas por vírgula ou espaço, sem aspas, barra invertida, $ nem crase no parêntese.
-// Ele cita git sem rodar git.
 const OPCAO_DE_PERMISSAO = /^--(?:allowed|disallowed)(?:Tools|-tools)$/;
-// O nome é de ferramenta: maiúscula no começo (Bash, Read) ou mcp__. Prosa não vira lista.
 const REGRA = String.raw`(?:[A-Z]\w*|mcp__[\w-]+)(?:\([^()"'\`$\\]*\))?`;
 const LISTA_DE_REGRAS = new RegExp(`^${REGRA}(?:[\\s,]+${REGRA})*$`);
-// A palavra j é uma opção que o claude lê como opção: nenhum -- antes, nem palavra que o
-// shell expande e pode virar --, e a palavra anterior não é uma opção que pede valor.
-// Opção desconhecida sem = conta como que pede valor. As booleanas vêm do `claude --help`.
 const BOOLEANAS_DO_CLAUDE = new Set([
 	'-p', '--print', '--verbose', '--dangerously-skip-permissions', '-c', '--continue', '--bare', '--strict-mcp-config',
 	'--no-session-persistence', '--include-partial-messages', '--include-hook-events', '--fork-session', '--safe-mode',
@@ -395,9 +386,6 @@ const ehListaDePermissao = (p, i) => {
 	return i > 0 && OPCAO_DE_PERMISSAO.test(p[i - 1]) && LISTA_DE_REGRAS.test(p[i]) && ehOpcaoDoClaude(p, i - 1);
 };
 
-// Programa desconhecido: falha fechada, o texto bruto de todas as palavras e corpos decide.
-// O shell monta comando de jeitos que uma leitura por palavra não vê: caminho, chaves,
-// substituição, heredoc. Só a lista de permissões do claude sai do texto.
 function desconhecido(p, corpos) {
 	const claude = programa(p[0]) === 'claude';
 	return bruta([...p.filter((_, i) => !(claude && ehListaDePermissao(p, i))), ...corpos].join(' '));
