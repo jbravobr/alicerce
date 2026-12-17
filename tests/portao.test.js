@@ -211,6 +211,45 @@ for (const [comando, esperado, dialeto] of [
 	['ssh h git push', 'publica'],
 	['parallel git push ::: a b', 'publica'],
 	['npx foo "git push"', 'publica'],
+	['xargs git -C x push', 'publica'],
+	['xargs gh pr create', 'publica'],
+	['git.cmd push', 'publica'],
+	['parallel git ::: push', 'publica'],
+	['xargs git --config-env a=B push', 'publica'],
+	['Start-Process git -ArgumentList "-C x push"', 'publica', 'powershell'],
+	['Start-Process gh -ArgumentList "pr create"', 'publica', 'powershell'],
+	['parallel gh pr {} ::: create', 'publica'],
+	['claude -p --allowedTools "Bash(git:*)" "Faça o commit quando terminar."', 'nada'],
+	['foo --tool=gitlab "push the button"', 'nada'],
+	['claude -p --allowedTools="Bash(npm:*),Bash(git:*),Read" "Faça o commit."', 'nada'],
+	['claude -p --allowedTools "Bash(git:*)" <<< "faça o commit"', 'nada'],
+	['claude -p --disallowedTools "Bash(git push:*)" "rode os testes"', 'nada'],
+	['claude -p --model sonnet --allowedTools "Bash(git:*)" "Faça o commit."', 'nada'],
+	['claude -p -- "--allowedTools=Bash(git push)"', 'publica'],
+	['claude -p --append-system-prompt --allowedTools "Bash(git push)"', 'publica'],
+	['claude -p --system-prompt "--allowedTools=Bash(git push)" y', 'publica'],
+	['claude -p --model --allowedTools "Bash(git push)"', 'publica'],
+	['claude -p {--,} --allowedTools "rode git push"', 'publica'],
+	['X=--append-system-prompt; claude -p $X --allowedTools "rode git push"', 'publica'],
+	['claude -p --allowedTools "rode git push origin master"', 'publica'],
+	['claude -p --bare --allowedTools "Bash(git:*)" "Faça o commit."', 'nada'],
+	['claude -p --allowedTools "Bash(git:*) Read mcp__srv__tool" "Faça o commit."', 'nada'],
+	["perl -e \"system('git push')\"", 'publica'],
+	["ruby -e \"system('git', 'push')\"", 'publica'],
+	["perl -e 'system(\"gh pr create\")'", 'publica'],
+	["claude -p --allowedTools \"Bash(x'\\$(git push)')\" y", 'publica'],
+	['foo "Bash(git:*)" "faça o commit"', 'publica commit todos'],
+	['claude -p "Bash(git:*)" "faça o commit"', 'publica commit todos'],
+	['xargs git <<< push', 'publica'],
+	['xargs gh pr <<< create', 'publica'],
+	['xargs {git,} push', 'publica'],
+	['nohup {git,} push', 'publica'],
+	['foo "x(git" "push)"', 'publica'],
+	['$(which git) push', 'publica'],
+	['$(which gh) pr create', 'publica'],
+	['`which git` push', 'publica'],
+	['foo --cmd=git push', 'publica'],
+	['Start-Process -FilePath:git -ArgumentList push', 'publica', 'powershell'],
 	// Escapes do bash: \ fora de aspas e em aspas duplas, $'...' e continuação de linha.
 	['git commit -m feat\\:\\ x', 'publica commit msg=feat: x'],
 	["echo it\\'s; git commit -m \"feat: x\"", 'publica commit msg=feat: x'],
@@ -333,6 +372,11 @@ for (const [mensagem, ok] of [
 	['Revert x', false],
 ]) espera(`mensagem ${JSON.stringify(mensagem)}`, String(decide([], { ...COMMIT, mensagens: [mensagem] }, SEM_FATOS).libera), String(ok));
 
+{
+	const t0 = Date.now();
+	const a = analisa(`foo ${'gh '.repeat(5000)}x`);
+	espera('analisa: 5 mil palavras gh levam menos de 1 s', Date.now() - t0 < 1000 && a.brutos.size === 0, true);
+}
 espera('decide: 300 mil eventos não estouram a pilha', tenta(() => veredito(decide(new Array(300000).fill(mudanca(1)), COMMIT, SEM_FATOS))), 'nega: verde');
 
 const { leProva, emRisco, ehOTeste } = require(path.join(__dirname, '..', 'hooks', 'prova.js'));
@@ -360,6 +404,8 @@ for (const [comando, esperado] of [
 	['echo npm test', false],
 ]) espera(`ehOTeste(${JSON.stringify(comando)})`, ehOTeste(comando, 'npm test'), esperado);
 espera('ehOTeste sem comando declarado', ehOTeste('', undefined), false);
+espera('ehOTeste com lint e teste encadeados', ehOTeste('npm run lint && npm test', 'npm run lint && npm test'), true);
+espera('ehOTeste sem o lint declarado', ehOTeste('npm test', 'npm run lint && npm test'), false);
 
 const base = fs.mkdtempSync(path.join(os.tmpdir(), 'alicerce-portao-'));
 const repo = path.join(base, 'repo');
@@ -383,6 +429,7 @@ for (const [nome, conteudo, esperado] of [
 	['teste com pipe', { teste: 'npm test | tail' }, 'comando'],
 	['teste com ||', { teste: 'npm test || true' }, 'comando'],
 	['teste com ;', { teste: 'npm test; true' }, 'comando'],
+	['teste com quebra de linha', { teste: 'npm test\ntrue' }, 'comando'],
 	['teste em segundo plano', { teste: 'npm test &' }, 'comando'],
 	['risco que não é lista', { teste: 'npm test', risco: 'hooks' }, 'risco'],
 	['risco com item vazio', { teste: 'npm test', risco: [''] }, 'risco'],

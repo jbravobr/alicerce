@@ -86,10 +86,10 @@ Um playbook é um arquivo com os passos de um tipo de tarefa. O agente lê o pla
 | Tarefa | Arquivo | O que o distingue |
 | --- | --- | --- |
 | Correção de bug | `playbooks/bug-fix.md` | O agente reproduz o bug e faz busca binária da causa. |
-| Feature | `playbooks/feature.md` | O plano lista as propriedades do requisito e o teste que prova cada uma, antes do código. Um checkpoint de vazão vem antes de dividir o trabalho. Só uma frente grande e independente vai para subagente. |
+| Feature | `playbooks/feature.md` | O plano lista as propriedades do requisito e o teste que prova cada uma, antes do código. Num caminho de `risco`, a lista é obrigatória e vai no brief da leitura de risco. Um checkpoint de vazão vem antes de dividir o trabalho. Só uma frente grande e independente vai para subagente. |
 | Refatoração | `playbooks/refactoring.md` | Um teste de caracterização fixa o comportamento antes de a estrutura mudar. |
 | Protótipo | `playbooks/prototype.md` | Código descartável num diretório isolado. A saída é uma decisão de desenho. |
-| Antes do commit | `playbooks/antes-do-commit.md` | O teste do projeto passa depois da última mudança. Uma correção mostra antes o teste que falha. Um caminho de risco pede uma leitura por janela. O `portao.js` confere. |
+| Antes do commit | `playbooks/antes-do-commit.md` | O teste do projeto passa depois da última mudança. Uma correção mostra antes o teste que falha. Um caminho de risco pede uma leitura por janela, que confere se cada propriedade do plano tem um teste. O `portao.js` confere. |
 | Abrir um PR | `playbooks/opening-a-pr.md` | Título `type(scope): subject`, corpo com menos de 40 linhas e PR pronto para revisão. |
 | Retomada de sessão | `playbooks/session-pickup.md` | O agente lê a trilha anterior e não refaz trabalho concluído. |
 | Pausar com segurança | `playbooks/pause-safely.md` | Vale quando você pede uma pausa, pergunta se pode digitar `/clear` ou fala em sessão nova. Um commit `chore(wip):`, quando o teste passa, e uma nota de retomada em `.audit/<slug>-resume.md`. |
@@ -106,7 +106,7 @@ Skills e agentes levam o prefixo `alicerce:`.
 | `/alicerce:show-me-your-work` | Skill | No fim de trabalho longo ou desassistido, audita o log contra o transcript e manda outro modelo revisar a trilha. |
 | `/alicerce:travar` | Skill | Acha os erros que os agentes repetem no repositório, pelo `decisions.tsv`, pelos commits e pelas suas correções. Trava cada erro na camada mais alta que funciona: arquitetura, tipos, hook ou lint, teste e, por último, texto. Prova cada trava contra um erro real do passado. Mantém a tabela que liga cada regra ao que a impõe em `.claude/rules/travas.md`, que o Claude Code carrega em toda sessão do projeto. Nos modos padrão e `acceptEdits`, cada edição dessa tabela pede a sua aprovação. Roda só quando você chama. |
 | `/alicerce:raio-de-impacto` | Skill | Acha o que uma mudança pode quebrar fora do diff e prova, rodando código real, o fato de que a segurança dela depende. Numa mudança grande, roda uma leitura em `opus`. |
-| `/alicerce:setup` | Skill | Configura o plugin depois de instalar e declara o comando de teste e os caminhos de risco do projeto no `.claude/alicerce.json`. Roda só quando você chama. |
+| `/alicerce:setup` | Skill | Configura o plugin depois de instalar e declara o comando que prova o projeto, com lint e testes, e os caminhos de risco dele no `.claude/alicerce.json`. Num projeto vazio, monta antes a base de testes e lint. Roda só quando você chama. |
 | `/alicerce:retomar [caminho da nota]` | Skill | Retoma o trabalho pela nota de retomada, depois de um `/clear`. Escolhe a nota nesta ordem: o caminho passado, a nota do `<slug>` da branch e a nota que o `session-start.js` informou. Lê a nota, as últimas 20 linhas do `decisions.tsv` e dos `.audit/*.tsv` da raiz, o `git status` e o `git log`, e segue o playbook `session-pickup`. Não abre log por um caminho tirado da nota. Responde com o objetivo, a fase, o próximo passo e as divergências entre a nota e o repositório. Sempre pergunta antes de continuar o trabalho. Roda só quando você chama. |
 | `alicerce:technical-writer` | Agente | O dono da documentação. Carrega a skill `technical-writing` e tem `Bash` e `PowerShell` para rodar o que documenta. Roda sempre em `sonnet`, e o `guard.js` troca o `model` da chamada. |
 | `alicerce:comment-sicko` | Agente | Apaga comentários e marca com `MUST KILL` o código que precisa mudar para dispensar o comentário. Não escreve código de aplicação. |
@@ -195,10 +195,10 @@ O alicerce foi instalado e medido em Windows 11, com Claude Code 2.1.332 e Node 
 
 	Com `CLAUDE_CONFIG_DIR` definido, o `/alicerce:setup` grava a regra no `settings.json` dessa pasta.
 
-	Depois, o `/alicerce:setup` pergunta qual é o comando de teste do projeto aberto e quais caminhos são de risco, e grava o `.claude/alicerce.json`. Rode-o em cada projeto e ponha o arquivo no git. Sem ele, o agente não faz commit de código:
+	Depois, o `/alicerce:setup` pergunta qual é o comando que prova o projeto aberto, com lint e testes, e quais caminhos são de risco, e grava o `.claude/alicerce.json`. Num projeto vazio, ele pergunta a linguagem e o gerenciador de pacotes e monta a base de testes e lint antes de gravar, e depois faz o commit dela. Rode-o em cada projeto e ponha o arquivo no git. Sem ele, o agente não faz commit de código:
 
 	```json
-	{ "teste": "npm test", "risco": ["src/pagamento"] }
+	{ "teste": "npm run lint && npm test", "risco": ["src/pagamento"] }
 	```
 
 5. Abra uma sessão nova. A regra de leitura vale a partir dela.
@@ -250,7 +250,7 @@ Antes de mudar um arquivo, o `install.js` guarda a versão anterior com o sufixo
 	node tests/run.js
 	```
 
-	O comando imprime a contagem de cada uma das nove suítes e sai com 1 se um caso falha. Na versão 4.0.1, a última linha é `total: 1218 ok, 0 falha(s)`.
+	O comando imprime a contagem de cada uma das nove suítes e sai com 1 se um caso falha. Na versão 4.0.1, a última linha é `total: 1267 ok, 0 falha(s)`.
 
 As suítes chamam os hooks e os scripts com entradas fixas. A `propriedade.test.js` gera as entradas a partir de uma semente fixa, que a variável `ALICERCE_SEMENTE` troca. Nenhuma suíte abre sessão nem chama modelo.
 

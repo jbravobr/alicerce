@@ -136,7 +136,17 @@ const GIT_SEM_ESCRITA = new Set(['status', 'diff', 'log', 'show', 'blame', 'ls-f
 // Redirecionamento que não grava arquivo do projeto.
 const SEM_EFEITO = /^(\d+|&\d+|-|\/dev\/null|nul|\$null)$/i;
 const VERBOS_DO_GIT = /(?<![\w-])(commit|merge|cherry-pick|revert|am|push)(?![\w-])/g;
-const PR_BRUTO = /\bgh\b[\s\S]*?\bpr\b[\s\S]*?\b(?:create|merge)\b|\borigin\b[\s\S]*?\bpr\b[\s\S]*?\bcreate\b/;
+function emOrdem(texto, termos) {
+	let de = 0;
+	for (const termo of termos) {
+		const m = termo.exec(texto.slice(de));
+		if (!m) return false;
+		de += m.index + m[0].length;
+	}
+	return true;
+}
+const PR_EM_ORDEM = [[/\bgh\b/, /\bpr\b/, /\b(?:create|merge)\b/], [/\borigin\b/, /\bpr\b/, /\bcreate\b/]];
+const pedePrNoTexto = (texto) => PR_EM_ORDEM.some((termos) => emOrdem(texto, termos));
 const GRAVA = ['commit', 'cherry-pick', 'revert', 'am'];
 const ENVIA = ['merge', 'push', 'pr'];
 const REMOTO = ['push', 'pr'];
@@ -342,7 +352,7 @@ function bruta(texto) {
 	const acao = nenhuma();
 	const git = texto.search(/\bgit\b/);
 	if (git >= 0) for (const [, verbo] of texto.slice(git).matchAll(VERBOS_DO_GIT)) acao.brutos.add(verbo);
-	if (PR_BRUTO.test(texto)) acao.brutos.add('pr');
+	if (pedePrNoTexto(texto)) acao.brutos.add('pr');
 	acao.todos = acao.brutos.has('commit');
 	return acao;
 }
@@ -357,6 +367,31 @@ function pedePr(prog, args) {
 	return acao;
 }
 
+const OPCAO_DE_PERMISSAO = /^--(?:allowed|disallowed)(?:Tools|-tools)$/;
+const REGRA = String.raw`(?:[A-Z]\w*|mcp__[\w-]+)(?:\([^()"'\`$\\]*\))?`;
+const LISTA_DE_REGRAS = new RegExp(`^${REGRA}(?:[\\s,]+${REGRA})*$`);
+// As opções sem valor do `claude --help`. Uma opção fora da lista conta como que pede valor: a lista de permissões fica no texto, que decide.
+const BOOLEANAS_DO_CLAUDE = new Set([
+	'-p', '--print', '--verbose', '--dangerously-skip-permissions', '-c', '--continue', '--bare', '--strict-mcp-config',
+	'--no-session-persistence', '--include-partial-messages', '--include-hook-events', '--fork-session', '--safe-mode',
+	'--restricted', '--disable-slash-commands', '--replay-user-messages', '--forward-subagent-text',
+	'--allow-dangerously-skip-permissions', '--exclude-dynamic-system-prompt-sections', '--brief', '--ide', '--chrome',
+	'--no-chrome', '--allow-account-switch', '--ax-screen-reader',
+]);
+const EXPANDE = /[$`*?[%]|^[~@]|\{[^}]*(?:,|\.\.)[^}]*\}/;
+const podeSerFimDasOpcoes = (w) => w === '--' || (EXPANDE.test(w) && !LISTA_DE_REGRAS.test(w.replace(/^--[\w-]+=/, '')));
+const ehOpcaoDoClaude = (p, j) => !p.slice(1, j).some(podeSerFimDasOpcoes) && (j === 1 || !p[j - 1].startsWith('-') || p[j - 1].includes('=') || BOOLEANAS_DO_CLAUDE.has(p[j - 1]));
+const ehListaDePermissao = (p, i) => {
+	const colada = /^(--[\w-]+)=([^]*)$/.exec(p[i]);
+	if (colada) return OPCAO_DE_PERMISSAO.test(colada[1]) && LISTA_DE_REGRAS.test(colada[2]) && ehOpcaoDoClaude(p, i);
+	return i > 0 && OPCAO_DE_PERMISSAO.test(p[i - 1]) && LISTA_DE_REGRAS.test(p[i]) && ehOpcaoDoClaude(p, i - 1);
+};
+
+function desconhecido(p, corpos) {
+	const claude = programa(p[0]) === 'claude';
+	return bruta([...p.filter((_, i) => !(claude && ehListaDePermissao(p, i))), ...corpos].join(' '));
+}
+
 function doSegmento(seg, profundidade, dir) {
 	const alvo = desembrulha(seg.palavras);
 	if (alvo.texto !== undefined) return aninhado(alvo.texto, alvo.dialeto, profundidade, dir);
@@ -367,8 +402,7 @@ function doSegmento(seg, profundidade, dir) {
 	// Shell sem -c lê o comando da entrada: o heredoc e o <<< são comando.
 	if (Object.hasOwn(SHELLS, prog)) return seg.corpos.reduce((acao, corpo) => junta(acao, aninhado(corpo, SHELLS[prog].dialeto, profundidade, dir)), bruta(p.join(' ')));
 	if (Object.hasOwn(CLIS_DE_PR, prog)) return pedePr(prog, p.slice(1));
-	// Programa desconhecido: falha fechada, o texto bruto decide.
-	if (prog !== 'git') return bruta([...p, ...seg.corpos].join(' '));
+	if (prog !== 'git') return desconhecido(p, seg.corpos);
 	const git = subcomandoGit(p);
 	const acao = nenhuma();
 	if (!git) return acao;

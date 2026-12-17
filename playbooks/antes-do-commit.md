@@ -5,10 +5,10 @@
 O projeto declara a prova em `.claude/alicerce.json`:
 
 ```json
-{ "teste": "npm test", "risco": ["src/pagamento", "migrations"] }
+{ "teste": "npm run lint && npm test", "risco": ["src/pagamento", "migrations"] }
 ```
 
-- `teste` é o comando que prova o projeto. Ele sai com 0 só quando tudo passa.
+- `teste` é o comando que prova o projeto, com lint e testes. Ele sai com 0 só quando tudo passa.
 - `risco` lista os caminhos em que um erro custa caro. Sem essa lista, nenhuma mudança pede leitura.
 
 Sem o arquivo, o hook nega a publicação de código. Peça ao usuário que rode `/alicerce:setup`.
@@ -23,7 +23,8 @@ A janela começa na última publicação aceita do agente principal que tem muda
 1. Rode o comando de `teste` na raiz da worktree em que você publica, depois da última mudança. Rode-o sozinho: com `cd`, pipe ou outro comando junto, o hook não o conta. Um teste em segundo plano conta quando a notificação traz o código de saída.
 2. Se o teste falhou, trate a falha: corrija o código e volte ao passo 1. Não publique, não chame revisor e não analise por leitura o que o teste já mostrou.
 3. Numa correção, o hook exige também uma execução vermelha antes da verde. Correção é um commit `fix:` ou o trabalho de um subagente com `Papel: correcao`. Escreva o teste, veja-o falhar pelo defeito, corrija e veja-o passar. Se a correção já está no código, desfaça-a, rode o teste, refaça-a e rode de novo.
-4. Se a mudança toca um caminho de `risco`, rode uma leitura: uma chamada `Agent` em `opus` com `Papel: revisao`, o objetivo, o intervalo de commits e os arquivos. É uma só por janela.
+4. Se a mudança toca um caminho de `risco`, rode uma leitura: uma chamada `Agent` em `opus` com `Papel: revisao`, o objetivo, o intervalo de commits, os arquivos e a lista de propriedades do plano. É uma só por janela.
+   - O revisor confere que cada propriedade da lista tem um teste que a prova, e que nenhuma regra que vale para toda entrada tem só exemplos fixos como teste. Cada falha é um achado `média` e fecha como os outros achados aceitos: um teste que falha e depois passa.
    - Um achado só vale com o comando que o prova e a saída dele. Nenhum achado é um resultado válido.
    - Grave no log uma linha por achado, com `result` igual a `aceito` ou `recusado` e o motivo em `why`.
    - Feche cada achado aceito de gravidade `alta` ou `média` pelo passo 3: um teste que falha, a correção e o teste verde. Não rode outra leitura.

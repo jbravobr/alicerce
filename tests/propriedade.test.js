@@ -53,7 +53,41 @@ const sem = (...fora) => Object.keys(PASSOS).filter((nome) => !fora.includes(nom
 const julga = (nomes, mensagem = 'feat: x', prova = PROVA) => decide(sequencia(nomes), analisa(`git commit -m "${mensagem}"`), { indice: ['src/a.js'], arvore: [], prova });
 const falta = (r, qual) => !r.libera && r.falta.includes(qual);
 
+const VERBOS = ['commit -m x', 'push', 'push origin main', 'merge x', 'cherry-pick a', 'revert a', 'am p'];
+const GITS = ['git', 'git.exe', 'git.cmd', '/usr/bin/git', 'C:/Git/cmd/git.exe'];
+const LANCADORES = ['xargs', 'xargs -I {}', 'parallel', 'npx foo', 'nohup', 'timeout 5', 'ssh h', 'meu-script --'];
+const OPCOES_GIT = ['', '-C x ', '--no-pager ', '-c a=b ', '--config-env a=B '];
+const PALAVRAS_SOLTAS = ['--allowedTools "Bash(git:*)"', '--allowedTools="Bash(git:*)"', '--disallowedTools "Bash(git push:*),Read"', '--tool=gitlab', '"github"', '"o push do botão"', '"faça o commit"', '"merge as listas"', '-p', '"revert"'];
+const publicou = (c) => { const a = analisa(c, 'bash'); return a.verbos.size + a.brutos.size > 0; };
+const PR_BRUTO_ANTIGO = /\bgh\b[\s\S]*?\bpr\b[\s\S]*?\b(?:create|merge)\b|\borigin\b[\s\S]*?\bpr\b[\s\S]*?\bcreate\b/;
+const textoDePr = () => `'${varios(1 + sorteia(8), () => um(['gh', 'pr', 'create', 'merge', 'origin', 'x', 'ghpr', 'pre', 'é']) + um([' ', '', '-', '_', '\n', 'é', '.'])).join('')}`;
+
 const PROPRIEDADES = {
+	'todo git solto atrás de um lançador publica': () => {
+		const c = `${um(LANCADORES)} ${um(GITS)} ${um(OPCOES_GIT)}${um(VERBOS)}`;
+		return [c, publicou(c)];
+	},
+	'um verbo na entrada de um git solto publica': () => {
+		const v = um(VERBOS);
+		const c = `${um(['xargs', 'xargs -n1', 'xargs -r', 'parallel'])} ${um(GITS)} ${um([`<<< "${v}"`, `<<EOF\n${v}\nEOF`])}`;
+		return [c, publicou(c)];
+	},
+	'um git que o shell expande de chaves publica': () => {
+		const c = `${um(LANCADORES)} ${um(['{git,}', '{,git}', '{git,x}', '/usr/bin/{git,}', '{git.exe,}'])} ${um(OPCOES_GIT)}${um(VERBOS)}`;
+		return [c, publicou(c)];
+	},
+	'a busca de pr acha o que o regex antigo achava': () => {
+		const t = textoDePr();
+		return [t, analisa(t).brutos.has('pr') === PR_BRUTO_ANTIGO.test(t)];
+	},
+	'a lista que o claude lê como prompt fica no texto': () => {
+		const c = `claude -p ${um(['--', '--append-system-prompt', '--system-prompt', '--model', '--settings', '{--,}', '$X'])} ${um(['--allowedTools "Bash(git push)"', '"--allowedTools=Bash(git push)"', '--allowedTools "rode git push"'])}`;
+		return [c, publicou(c)];
+	},
+	'palavras soltas sem um git que abre comando não publicam': () => {
+		const c = ['claude', ...varios(1 + sorteia(5), () => um(PALAVRAS_SOLTAS))].join(' ');
+		return [c, !publicou(c)];
+	},
 	'todo relatório completo é aceito': () => {
 		const texto = relatorio(varios(1 + sorteia(3), cria));
 		return [texto, faltasDoRelatorio(leRelatorio(texto)).length === 0];
