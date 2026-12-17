@@ -186,6 +186,26 @@ const agentes = new Set(fs.readdirSync(path.join(RAIZ, 'agents')).map((f) => f.r
 const mandadas = [...new Set([...['playbooks', 'regras'].flatMap((d) => fs.readdirSync(path.join(RAIZ, d)).map((f) => fs.readFileSync(path.join(RAIZ, d, f), 'utf8'))).join('\n').matchAll(/(?:\*\*|`)alicerce:([\w-]+)(?:\*\*|`)/g)].map((m) => m[1]))].filter((s) => !agentes.has(s)).sort();
 espera(`skills que playbook ou regra manda rodar estão ao alcance do modelo (${mandadas.join(', ')})`, mandadas.filter((s) => alcance(s) !== 'modelo').join(', ') || 'todas', 'todas');
 espera('agentes na raiz do plugin', String(['technical-writer', 'comment-sicko'].every((a) => fs.existsSync(path.join(RAIZ, 'agents', `${a}.md`)))), 'true');
+// Aspa aberta sem fechar no frontmatter faz o YAML falhar, e a skill ou o agente carrega sem metadados.
+const comFrontmatter = [
+	...fs.readdirSync(path.join(RAIZ, 'skills')).map((s) => path.join(RAIZ, 'skills', s, 'SKILL.md')),
+	...fs.readdirSync(path.join(RAIZ, 'agents')).map((a) => path.join(RAIZ, 'agents', a)),
+].filter((f) => fs.existsSync(f));
+const aspaAberta = comFrontmatter.filter((f) => (semCr(fs.readFileSync(f, 'utf8')).split(/^---$/m)[1] || '').split('\n').some((l) => /^[\w-]+: (["']).*$/.test(l) && !/^[\w-]+: (["']).*\1$/.test(l)));
+espera('frontmatter sem aspa aberta', aspaAberta.map((f) => path.relative(RAIZ, f)).join(', ') || 'nenhum', 'nenhum');
+// O diretório de plugins grava o ícone na primeira submissão: PNG quadrado de 512 a 2048 px.
+const icone = (() => {
+	try {
+		const b = fs.readFileSync(path.join(RAIZ, '.claude-plugin', 'icon.png'));
+		if (b.toString('latin1', 1, 4) !== 'PNG') return 'não é PNG';
+		const w = b.readUInt32BE(16), h = b.readUInt32BE(20);
+		return w === h && w >= 512 && w <= 2048 ? 'ok' : `${w}x${h}`;
+	} catch {
+		return 'ausente';
+	}
+})();
+espera('ícone do plugin: PNG quadrado de 512 a 2048 px', icone, 'ok');
+espera('marketplace.json: descrição',String(Boolean(mkt?.description || mkt?.metadata?.description)), 'true');
 
 console.log(falhas === 0 ? '\nTODOS OK' : `\n${falhas} FALHA(S)`);
 process.exit(falhas === 0 ? 0 : 1);
