@@ -843,4 +843,4 @@ function principal() {
 
 if (require.main === module) principal();
 
-module.exports = { analisa, linhaDoTempo, decide, correcaoReprovada, reprovouACorrecao, evento, publica, tem };
+module.exports = { analisa, desembrulha, linhaDoTempo, decide, correcaoReprovada, reprovouACorrecao, evento, publica, tem };
