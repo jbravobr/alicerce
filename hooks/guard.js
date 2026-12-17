@@ -40,14 +40,15 @@ const PEDE_PROVA = 'O .claude/alicerce.json declara a prova que o portão exige.
 const MODELO_SEM_SEGREDO = /\.(example|sample|template|dist)$/i;
 const EH_SEGREDO = (caminho) => /^\.env(\.[\w.-]+)?$/i.test(caminho.split(/[\\/]/).pop()) && !MODELO_SEM_SEGREDO.test(caminho);
 const PEDE_SEGREDO = 'O arquivo guarda segredos. O que entra no contexto não sai mais. Confirme antes de seguir.';
-const LE_CONTEUDO = new Set(['cat', 'bat', 'head', 'tail', 'less', 'more', 'grep', 'egrep', 'fgrep', 'rg', 'cut', 'diff', 'sort', 'uniq', 'awk', 'sed', 'strings', 'xxd', 'od', 'base64', 'column', 'nl', 'get-content', 'gc', 'type', 'select-string', 'sls', 'import-csv', 'source', '.']);
+const LE_CONTEUDO = new Set(['cat', 'bat', 'head', 'tail', 'less', 'more', 'grep', 'egrep', 'fgrep', 'rg', 'cut', 'diff', 'sort', 'uniq', 'awk', 'sed', 'strings', 'xxd', 'od', 'base64', 'column', 'nl', 'get-content', 'gc', 'type', 'select-string', 'sls', 'import-csv', 'source', '.', 'jq']);
 
 const ALTERA_TODOS = new Set(['tee', 'mv', 'move', 'move-item', 'mi', 'rm', 'truncate', 'touch', 'set-content', 'sc', 'add-content', 'ac', 'out-file', 'remove-item', 'ri', 'del', 'erase', 'clear-content', 'clc', 'new-item', 'ni']);
 const ESCREVE_NO_ULTIMO = new Set(['cp', 'copy', 'copy-item', 'cpi']);
 // Sem -e nem -f, o primeiro argumento solto é o padrão ou o script, não um arquivo.
-const PADRAO_PRIMEIRO = new Set(['grep', 'egrep', 'fgrep', 'rg', 'sed', 'awk']);
+const PADRAO_PRIMEIRO = new Set(['grep', 'egrep', 'fgrep', 'rg', 'sed', 'awk', 'jq']);
 function lidos(prog, args) {
-	if (!PADRAO_PRIMEIRO.has(prog) || args.some((a) => /^(-[ef]|--regexp|--file|--expression)/.test(a))) return args;
+	const sinal = prog === 'jq' ? /^(-f|--from-file)/ : /^(-[ef]|--regexp|--file|--expression)/;
+	if (!PADRAO_PRIMEIRO.has(prog) || args.some((a) => sinal.test(a))) return args;
 	const padrao = args.findIndex((a) => !a.startsWith('-'));
 	return args.filter((_, i) => i !== padrao);
 }
@@ -64,7 +65,35 @@ const DESCARTA = {
 	stash: (a) => a[0] === 'drop' || a[0] === 'clear',
 	switch: (a) => curta(a, 'f') || longa(a, '--force', '--discard-changes'),
 };
+// Semântica de glob do rg: `*` e `?` também casam o ponto inicial do nome.
+function globParaRegex(glob) {
+	let r = '';
+	for (let i = 0; i < glob.length; i++) {
+		const c = glob[i];
+		if (glob.startsWith('**/', i)) { r += '(?:.*/)?'; i += 2; }
+		else if (glob.startsWith('**', i)) { r += '.*'; i += 1; }
+		else if (c === '*') r += '[^/]*';
+		else if (c === '?') r += '[^/]';
+		else if (c === '{') r += '(?:';
+		else if (c === '}') r += ')';
+		else if (c === ',') r += '|';
+		else if (c === '[' || c === ']') r += c;
+		else r += c.replace(/[.+^$()|\\]/g, '\\$&');
+	}
+	return new RegExp(`(?:^|/)${r}$`, 'i');
+}
+const SUFIXOS_DE_SEGREDO = ['', '.local', '.production', '.development', '.staging', '.test', '.prod', '.dev'];
+const NOMES_DE_SEGREDO = SUFIXOS_DE_SEGREDO.flatMap((s) => [`.env${s}`, `a/.env${s}`]);
+const globLeSegredo = (glob) => {
+	try {
+		const r = globParaRegex(glob.replace(/\\/g, '/'));
+		return EH_SEGREDO(glob) || NOMES_DE_SEGREDO.some((n) => r.test(n));
+	} catch {
+		return true;
+	}
+};
 const LIMITE_DE_SHELLS = 4;
+const NAO_LIDO = 'O hook não consegue ler este comando para saber se ele descarta trabalho, lê segredo ou muda a prova. Confirme antes de seguir.';
 
 function escritos(prog, args) {
 	if (ALTERA_TODOS.has(prog)) return args;
@@ -74,7 +103,7 @@ function escritos(prog, args) {
 }
 
 function pedeConfirmacao(comando, dialeto, cwd, profundidade = 0) {
-	if (profundidade > LIMITE_DE_SHELLS) return null;
+	if (profundidade > LIMITE_DE_SHELLS) return NAO_LIDO;
 	const lido = le(comando, dialeto);
 	for (const s of lido.segmentos) {
 		for (const texto of s.internos) {
@@ -84,6 +113,7 @@ function pedeConfirmacao(comando, dialeto, cwd, profundidade = 0) {
 		if (s.alvos.some((a) => PROVA_NO_SHELL.test(a))) return PEDE_PROVA;
 		if (s.entradas.some(EH_SEGREDO)) return PEDE_SEGREDO;
 		const alvo = desembrulha(s.palavras);
+		if (alvo.bruto !== undefined) return NAO_LIDO;
 		if (alvo.texto !== undefined) {
 			const motivo = pedeConfirmacao(alvo.texto, alvo.dialeto, cwd, profundidade + 1);
 			if (motivo) return motivo;
@@ -196,12 +226,13 @@ const ferramenta = evento.tool_name;
 const entrada = evento.tool_input || {};
 
 if (ferramenta === 'Edit' || ferramenta === 'Write') {
-	const caminho = String(entrada.file_path || '').replace(/\\/g, '/');
+	const caminho = path.posix.normalize(String(entrada.file_path || '').replace(/\\/g, '/'));
 	if (EH_LOG.test(caminho)) decide('deny', SO_ACRESCIMO);
 	if (EH_PROVA.test(caminho)) decide('ask', PEDE_PROVA);
 }
 
 if (['Read', 'Grep', 'Edit', 'Write'].includes(ferramenta) && EH_SEGREDO(String(entrada.file_path || entrada.path || ''))) decide('ask', PEDE_SEGREDO);
+if (ferramenta === 'Grep' && entrada.glob && globLeSegredo(String(entrada.glob))) decide('ask', PEDE_SEGREDO);
 
 if (ferramenta === 'Bash' || ferramenta === 'PowerShell') {
 	const comando = String(entrada.command || '');
