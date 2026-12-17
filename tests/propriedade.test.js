@@ -80,6 +80,10 @@ const PROPRIEDADES = {
 		const t = textoDePr();
 		return [t, analisa(t).brutos.has('pr') === PR_BRUTO_ANTIGO.test(t)];
 	},
+	'a lista que o claude lê como prompt fica no texto': () => {
+		const c = `claude -p ${um(['--', '--append-system-prompt', '--system-prompt', '--model', '--settings', '{--,}', '$X'])} ${um(['--allowedTools "Bash(git push)"', '"--allowedTools=Bash(git push)"', '--allowedTools "rode git push"'])}`;
+		return [c, publicou(c)];
+	},
 	'palavras soltas sem um git que abre comando não publicam': () => {
 		const c = ['claude', ...varios(1 + sorteia(5), () => um(PALAVRAS_SOLTAS))].join(' ');
 		return [c, !publicou(c)];

@@ -373,11 +373,26 @@ function pedePr(prog, args) {
 // separadas por vírgula ou espaço, sem aspas, barra invertida, $ nem crase no parêntese.
 // Ele cita git sem rodar git.
 const OPCAO_DE_PERMISSAO = /^--(?:allowed|disallowed)(?:Tools|-tools)$/;
-const REGRA = String.raw`\w+(?:\([^()"'\`$\\]*\))?`;
+// O nome é de ferramenta: maiúscula no começo (Bash, Read) ou mcp__. Prosa não vira lista.
+const REGRA = String.raw`(?:[A-Z]\w*|mcp__[\w-]+)(?:\([^()"'\`$\\]*\))?`;
 const LISTA_DE_REGRAS = new RegExp(`^${REGRA}(?:[\\s,]+${REGRA})*$`);
+// A palavra j é uma opção que o claude lê como opção: nenhum -- antes, nem palavra que o
+// shell expande e pode virar --, e a palavra anterior não é uma opção que pede valor.
+// Opção desconhecida sem = conta como que pede valor. As booleanas vêm do `claude --help`.
+const BOOLEANAS_DO_CLAUDE = new Set([
+	'-p', '--print', '--verbose', '--dangerously-skip-permissions', '-c', '--continue', '--bare', '--strict-mcp-config',
+	'--no-session-persistence', '--include-partial-messages', '--include-hook-events', '--fork-session', '--safe-mode',
+	'--restricted', '--disable-slash-commands', '--replay-user-messages', '--forward-subagent-text',
+	'--allow-dangerously-skip-permissions', '--exclude-dynamic-system-prompt-sections', '--brief', '--ide', '--chrome',
+	'--no-chrome', '--allow-account-switch', '--ax-screen-reader',
+]);
+const EXPANDE = /[$`*?[%]|^[~@]|\{[^}]*(?:,|\.\.)[^}]*\}/;
+const podeSerFimDasOpcoes = (w) => w === '--' || (EXPANDE.test(w) && !LISTA_DE_REGRAS.test(w.replace(/^--[\w-]+=/, '')));
+const ehOpcaoDoClaude = (p, j) => !p.slice(1, j).some(podeSerFimDasOpcoes) && (j === 1 || !p[j - 1].startsWith('-') || p[j - 1].includes('=') || BOOLEANAS_DO_CLAUDE.has(p[j - 1]));
 const ehListaDePermissao = (p, i) => {
 	const colada = /^(--[\w-]+)=([^]*)$/.exec(p[i]);
-	return colada ? OPCAO_DE_PERMISSAO.test(colada[1]) && LISTA_DE_REGRAS.test(colada[2]) : i > 0 && OPCAO_DE_PERMISSAO.test(p[i - 1]) && LISTA_DE_REGRAS.test(p[i]);
+	if (colada) return OPCAO_DE_PERMISSAO.test(colada[1]) && LISTA_DE_REGRAS.test(colada[2]) && ehOpcaoDoClaude(p, i);
+	return i > 0 && OPCAO_DE_PERMISSAO.test(p[i - 1]) && LISTA_DE_REGRAS.test(p[i]) && ehOpcaoDoClaude(p, i - 1);
 };
 
 // Programa desconhecido: falha fechada, o texto bruto de todas as palavras e corpos decide.

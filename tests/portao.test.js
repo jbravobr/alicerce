@@ -225,6 +225,17 @@ for (const [comando, esperado, dialeto] of [
 	['claude -p --allowedTools="Bash(npm:*),Bash(git:*),Read" "Faça o commit."', 'nada'],
 	['claude -p --allowedTools "Bash(git:*)" <<< "faça o commit"', 'nada'],
 	['claude -p --disallowedTools "Bash(git push:*)" "rode os testes"', 'nada'],
+	['claude -p --model sonnet --allowedTools "Bash(git:*)" "Faça o commit."', 'nada'],
+	// Depois de -- ou de uma opção que pede valor, a lista é prompt do claude, e o texto decide.
+	['claude -p -- "--allowedTools=Bash(git push)"', 'publica'],
+	['claude -p --append-system-prompt --allowedTools "Bash(git push)"', 'publica'],
+	['claude -p --system-prompt "--allowedTools=Bash(git push)" y', 'publica'],
+	['claude -p --model --allowedTools "Bash(git push)"', 'publica'],
+	['claude -p {--,} --allowedTools "rode git push"', 'publica'],
+	['X=--append-system-prompt; claude -p $X --allowedTools "rode git push"', 'publica'],
+	['claude -p --allowedTools "rode git push origin master"', 'publica'],
+	['claude -p --bare --allowedTools "Bash(git:*)" "Faça o commit."', 'nada'],
+	['claude -p --allowedTools "Bash(git:*) Read mcp__srv__tool" "Faça o commit."', 'nada'],
 	// Fora do valor de --allowedTools do claude, uma palavra com parêntese pode ser código.
 	["perl -e \"system('git push')\"", 'publica'],
 	["ruby -e \"system('git', 'push')\"", 'publica'],
