@@ -83,11 +83,12 @@ function globParaRegex(glob) {
 	return new RegExp(`(?:^|/)${r}$`, 'i');
 }
 const SUFIXOS_DE_SEGREDO = ['', '.local', '.production', '.development', '.staging', '.test', '.prod', '.dev'];
+const NOME_ENV_COM_SUFIXO = (glob) => /^\.env\./i.test(glob.split('/').pop()) && !MODELO_SEM_SEGREDO.test(glob);
 const NOMES_DE_SEGREDO = SUFIXOS_DE_SEGREDO.flatMap((s) => [`.env${s}`, `a/.env${s}`]);
 const globLeSegredo = (glob) => {
 	try {
 		const r = globParaRegex(glob.replace(/\\/g, '/'));
-		return EH_SEGREDO(glob) || NOMES_DE_SEGREDO.some((n) => r.test(n));
+		return EH_SEGREDO(glob) || NOME_ENV_COM_SUFIXO(glob.replace(/\\/g, '/')) || NOMES_DE_SEGREDO.some((n) => r.test(n));
 	} catch {
 		return true;
 	}
