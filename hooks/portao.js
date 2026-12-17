@@ -357,6 +357,17 @@ function pedePr(prog, args) {
 	return acao;
 }
 
+// Programa desconhecido: falha fechada. Cada palavra e cada corpo pode ser um comando
+// inteiro, e um git ou gh solto começa um comando que vai até o fim. O git de uma
+// palavra e o verbo de outra não formam comando: `claude "Bash(git:*)" "o commit"`.
+function desconhecido(p, corpos) {
+	const textos = [...p, ...corpos];
+	p.forEach((palavra, i) => {
+		if (/^(?:git|gh|origin)\b/.test(programa(palavra))) textos.push(p.slice(i).join(' '));
+	});
+	return textos.reduce((a, texto) => junta(a, bruta(texto)), nenhuma());
+}
+
 function doSegmento(seg, profundidade, dir) {
 	const alvo = desembrulha(seg.palavras);
 	if (alvo.texto !== undefined) return aninhado(alvo.texto, alvo.dialeto, profundidade, dir);
@@ -367,8 +378,7 @@ function doSegmento(seg, profundidade, dir) {
 	// Shell sem -c lê o comando da entrada: o heredoc e o <<< são comando.
 	if (Object.hasOwn(SHELLS, prog)) return seg.corpos.reduce((acao, corpo) => junta(acao, aninhado(corpo, SHELLS[prog].dialeto, profundidade, dir)), bruta(p.join(' ')));
 	if (Object.hasOwn(CLIS_DE_PR, prog)) return pedePr(prog, p.slice(1));
-	// Programa desconhecido: falha fechada, o texto bruto decide.
-	if (prog !== 'git') return bruta([...p, ...seg.corpos].join(' '));
+	if (prog !== 'git') return desconhecido(p, seg.corpos);
 	const git = subcomandoGit(p);
 	const acao = nenhuma();
 	if (!git) return acao;

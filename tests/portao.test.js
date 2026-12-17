@@ -211,6 +211,17 @@ for (const [comando, esperado, dialeto] of [
 	['ssh h git push', 'publica'],
 	['parallel git push ::: a b', 'publica'],
 	['npx foo "git push"', 'publica'],
+	['xargs git -C x push', 'publica'],
+	['xargs gh pr create', 'publica'],
+	['git.cmd push', 'publica'],
+	['parallel git ::: push', 'publica'],
+	['xargs git --config-env a=B push', 'publica'],
+	['Start-Process git -ArgumentList "-C x push"', 'publica', 'powershell'],
+	['Start-Process gh -ArgumentList "pr create"', 'publica', 'powershell'],
+	['parallel gh pr {} ::: create', 'publica'],
+	// O git de um argumento e o verbo de outro não formam comando.
+	['claude -p --allowedTools "Bash(git:*)" "Faça o commit quando terminar."', 'nada'],
+	['foo --tool=git "push the button"', 'nada'],
 	// Escapes do bash: \ fora de aspas e em aspas duplas, $'...' e continuação de linha.
 	['git commit -m feat\\:\\ x', 'publica commit msg=feat: x'],
 	["echo it\\'s; git commit -m \"feat: x\"", 'publica commit msg=feat: x'],

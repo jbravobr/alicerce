@@ -53,7 +53,22 @@ const sem = (...fora) => Object.keys(PASSOS).filter((nome) => !fora.includes(nom
 const julga = (nomes, mensagem = 'feat: x', prova = PROVA) => decide(sequencia(nomes), analisa(`git commit -m "${mensagem}"`), { indice: ['src/a.js'], arvore: [], prova });
 const falta = (r, qual) => !r.libera && r.falta.includes(qual);
 
+const VERBOS = ['commit -m x', 'push', 'push origin main', 'merge x', 'cherry-pick a', 'revert a', 'am p'];
+const GITS = ['git', 'git.exe', 'git.cmd', '/usr/bin/git', 'C:/Git/cmd/git.exe'];
+const LANCADORES = ['xargs', 'xargs -I {}', 'parallel', 'npx foo', 'nohup', 'timeout 5', 'ssh h', 'meu-script --'];
+const OPCOES_GIT = ['', '-C x ', '--no-pager ', '-c a=b ', '--config-env a=B '];
+const PALAVRAS_SOLTAS = ['"Bash(git:*)"', '--tool=git', '"github"', '"o push do botão"', '"faça o commit"', '"merge as listas"', '-p', '"revert"'];
+const publicou = (c) => { const a = analisa(c, 'bash'); return a.verbos.size + a.brutos.size > 0; };
+
 const PROPRIEDADES = {
+	'todo git solto atrás de um lançador publica': () => {
+		const c = `${um(LANCADORES)} ${um(GITS)} ${um(OPCOES_GIT)}${um(VERBOS)}`;
+		return [c, publicou(c)];
+	},
+	'palavras soltas sem um git que abre comando não publicam': () => {
+		const c = ['claude', ...varios(1 + sorteia(5), () => um(PALAVRAS_SOLTAS))].join(' ');
+		return [c, !publicou(c)];
+	},
 	'todo relatório completo é aceito': () => {
 		const texto = relatorio(varios(1 + sorteia(3), cria));
 		return [texto, faltasDoRelatorio(leRelatorio(texto)).length === 0];

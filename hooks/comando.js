@@ -259,7 +259,7 @@ function chamaScriptDoLog(p) {
 	return programa(p[0]) === 'node' && Boolean(p[1]) && SCRIPTS_DO_LOG.includes(path.resolve(p[1]).toLowerCase());
 }
 
-const GIT_GLOBAL_COM_VALOR = new Set(['-C', '-c', '--git-dir', '--work-tree', '--namespace', '--super-prefix', '--attr-source']);
+const GIT_GLOBAL_COM_VALOR = new Set(['-C', '-c', '--config-env', '--git-dir', '--work-tree', '--namespace', '--super-prefix', '--attr-source']);
 
 // `pasta` é o -C, com vários -C somados como o git soma.
 function subcomandoGit(palavras) {
