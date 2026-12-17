@@ -250,7 +250,7 @@ Antes de mudar um arquivo, o `install.js` guarda a versão anterior com o sufixo
 	node tests/run.js
 	```
 
-	O comando imprime a contagem de cada uma das nove suítes e sai com 1 se um caso falha. Na versão 4.0.1, a última linha é `total: 1249 ok, 0 falha(s)`.
+	O comando imprime a contagem de cada uma das nove suítes e sai com 1 se um caso falha. Na versão 4.0.1, a última linha é `total: 1256 ok, 0 falha(s)`.
 
 As suítes chamam os hooks e os scripts com entradas fixas. A `propriedade.test.js` gera as entradas a partir de uma semente fixa, que a variável `ALICERCE_SEMENTE` troca. Nenhuma suíte abre sessão nem chama modelo.
 

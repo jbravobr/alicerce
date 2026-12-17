@@ -369,15 +369,23 @@ function pedePr(prog, args) {
 	return acao;
 }
 
-// Uma lista de regras de permissão, como `Bash(git:*)` ou `--allowedTools=Bash(npm:*),Read`,
-// com ao menos um parêntese. Ela cita git sem rodar git.
-const REGRAS_DE_PERMISSAO = /^(?:-[\w-]*=)?(?=[^]*\()\w+(?:\([^()]*\))?(?:\s*,\s*\w+(?:\([^()]*\))?)*$/;
+// O valor de --allowedTools ou --disallowedTools do claude: regras como `Bash(git:*)`,
+// separadas por vírgula ou espaço, sem aspas, barra invertida, $ nem crase no parêntese.
+// Ele cita git sem rodar git.
+const OPCAO_DE_PERMISSAO = /^--(?:allowed|disallowed)(?:Tools|-tools)$/;
+const REGRA = String.raw`\w+(?:\([^()"'\`$\\]*\))?`;
+const LISTA_DE_REGRAS = new RegExp(`^${REGRA}(?:[\\s,]+${REGRA})*$`);
+const ehListaDePermissao = (p, i) => {
+	const colada = /^(--[\w-]+)=([^]*)$/.exec(p[i]);
+	return colada ? OPCAO_DE_PERMISSAO.test(colada[1]) && LISTA_DE_REGRAS.test(colada[2]) : i > 0 && OPCAO_DE_PERMISSAO.test(p[i - 1]) && LISTA_DE_REGRAS.test(p[i]);
+};
 
 // Programa desconhecido: falha fechada, o texto bruto de todas as palavras e corpos decide.
 // O shell monta comando de jeitos que uma leitura por palavra não vê: caminho, chaves,
-// substituição, heredoc. Só a lista de regras de permissão sai do texto.
+// substituição, heredoc. Só a lista de permissões do claude sai do texto.
 function desconhecido(p, corpos) {
-	return bruta([...p.filter((palavra) => !REGRAS_DE_PERMISSAO.test(palavra)), ...corpos].join(' '));
+	const claude = programa(p[0]) === 'claude';
+	return bruta([...p.filter((_, i) => !(claude && ehListaDePermissao(p, i))), ...corpos].join(' '));
 }
 
 function doSegmento(seg, profundidade, dir) {

@@ -57,7 +57,7 @@ const VERBOS = ['commit -m x', 'push', 'push origin main', 'merge x', 'cherry-pi
 const GITS = ['git', 'git.exe', 'git.cmd', '/usr/bin/git', 'C:/Git/cmd/git.exe'];
 const LANCADORES = ['xargs', 'xargs -I {}', 'parallel', 'npx foo', 'nohup', 'timeout 5', 'ssh h', 'meu-script --'];
 const OPCOES_GIT = ['', '-C x ', '--no-pager ', '-c a=b ', '--config-env a=B '];
-const PALAVRAS_SOLTAS = ['"Bash(git:*)"', '--allowedTools=Bash(git:*)', '--tool=gitlab', '"github"', '"o push do botão"', '"faça o commit"', '"merge as listas"', '-p', '"revert"'];
+const PALAVRAS_SOLTAS = ['--allowedTools "Bash(git:*)"', '--allowedTools="Bash(git:*)"', '--disallowedTools "Bash(git push:*),Read"', '--tool=gitlab', '"github"', '"o push do botão"', '"faça o commit"', '"merge as listas"', '-p', '"revert"'];
 const publicou = (c) => { const a = analisa(c, 'bash'); return a.verbos.size + a.brutos.size > 0; };
 const PR_BRUTO_ANTIGO = /\bgh\b[\s\S]*?\bpr\b[\s\S]*?\b(?:create|merge)\b|\borigin\b[\s\S]*?\bpr\b[\s\S]*?\bcreate\b/;
 const textoDePr = () => `'${varios(1 + sorteia(8), () => um(['gh', 'pr', 'create', 'merge', 'origin', 'x', 'ghpr', 'pre', 'é']) + um([' ', '', '-', '_', '\n', 'é', '.'])).join('')}`;

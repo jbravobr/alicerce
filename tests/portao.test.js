@@ -219,11 +219,19 @@ for (const [comando, esperado, dialeto] of [
 	['Start-Process git -ArgumentList "-C x push"', 'publica', 'powershell'],
 	['Start-Process gh -ArgumentList "pr create"', 'publica', 'powershell'],
 	['parallel gh pr {} ::: create', 'publica'],
-	// Uma lista de regras de permissão cita git sem rodar git. O resto do texto decide.
+	// O valor de --allowedTools e --disallowedTools do claude cita git sem rodar git. O resto do texto decide.
 	['claude -p --allowedTools "Bash(git:*)" "Faça o commit quando terminar."', 'nada'],
 	['foo --tool=gitlab "push the button"', 'nada'],
-	['claude -p --allowedTools=Bash(npm:*),Bash(git:*),Read "Faça o commit."', 'nada'],
-	['claude -p "Bash(git:*)" <<< "faça o commit"', 'nada'],
+	['claude -p --allowedTools="Bash(npm:*),Bash(git:*),Read" "Faça o commit."', 'nada'],
+	['claude -p --allowedTools "Bash(git:*)" <<< "faça o commit"', 'nada'],
+	['claude -p --disallowedTools "Bash(git push:*)" "rode os testes"', 'nada'],
+	// Fora do valor de --allowedTools do claude, uma palavra com parêntese pode ser código.
+	["perl -e \"system('git push')\"", 'publica'],
+	["ruby -e \"system('git', 'push')\"", 'publica'],
+	["perl -e 'system(\"gh pr create\")'", 'publica'],
+	["claude -p --allowedTools \"Bash(x'\\$(git push)')\" y", 'publica'],
+	['foo "Bash(git:*)" "faça o commit"', 'publica commit todos'],
+	['claude -p "Bash(git:*)" "faça o commit"', 'publica commit todos'],
 	['xargs git <<< push', 'publica'],
 	['xargs gh pr <<< create', 'publica'],
 	['xargs {git,} push', 'publica'],
