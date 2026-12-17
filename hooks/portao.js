@@ -370,6 +370,7 @@ function pedePr(prog, args) {
 const OPCAO_DE_PERMISSAO = /^--(?:allowed|disallowed)(?:Tools|-tools)$/;
 const REGRA = String.raw`(?:[A-Z]\w*|mcp__[\w-]+)(?:\([^()"'\`$\\]*\))?`;
 const LISTA_DE_REGRAS = new RegExp(`^${REGRA}(?:[\\s,]+${REGRA})*$`);
+// As opções sem valor do `claude --help`. Uma opção fora da lista conta como que pede valor: a lista de permissões fica no texto, que decide.
 const BOOLEANAS_DO_CLAUDE = new Set([
 	'-p', '--print', '--verbose', '--dangerously-skip-permissions', '-c', '--continue', '--bare', '--strict-mcp-config',
 	'--no-session-persistence', '--include-partial-messages', '--include-hook-events', '--fork-session', '--safe-mode',
