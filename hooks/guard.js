@@ -1,15 +1,16 @@
-// Hook PreToolUse. Três travas:
+// Hook PreToolUse. Duas travas:
 // 1. O log de decisões é só de acréscimo: nega Edit e Write nele, e nega todo
 //    comando de shell que cita o log e não é uma leitura conhecida nem a
 //    chamada literal do script do log. Na dúvida, nega.
-// 2. Pede confirmação antes de um force-push.
+// 2. Pede confirmação antes do que não se desfaz.
 // Falha de leitura da entrada libera a chamada: a trava nunca derruba a sessão.
 
 const fs = require('fs');
+const path = require('path');
 const { raizDoProjeto, logsDe, guardaCopias, aviso: avisoDosLogs } = require('./logs');
 const { MODELO_DO_TIPO, decidePapel, rotaDaCorrecao } = require('./papeis');
-const { reprovouACorrecao } = require('./portao');
-const { SUBSTITUICAO_DE_COMANDO_OU_PROCESSO, NOME_LOG, EH_LOG, LEITURA, SCRIPT_DO_LOG: SCRIPT, le, subcomandoGit, chamaScriptDoLog } = require('./comando');
+const { reprovouACorrecao, desembrulha } = require('./portao');
+const { SUBSTITUICAO_DE_COMANDO_OU_PROCESSO, NOME_LOG, EH_LOG, LEITURA, SCRIPT_DO_LOG: SCRIPT, le, programa, subcomandoGit, chamaScriptDoLog } = require('./comando');
 
 // Aviso ao usuário que acompanha a saída do hook, que é sempre um objeto só.
 let aviso = null;
@@ -31,6 +32,104 @@ const SO_ACRESCIMO = `O log de decisões é só de acréscimo. Grave com: node $
 
 // Cita o log quando o nome não está colado a outra letra, dígito, ponto ou hífen.
 const CITA_LOG = new RegExp(String.raw`(?<![\w.-])` + NOME_LOG + String.raw`(?![\w.-])`, 'i');
+
+const PROVA_NO_SHELL = /(?:^|[\\/])alicerce\.json$/i;
+const EH_PROVA = /(?:^|[\\/])\.claude[\\/]alicerce\.json$/i;
+const PEDE_PROVA = 'O .claude/alicerce.json declara a prova que o portão exige. Mudar o comando de teste muda o que conta como verde. Confirme antes de seguir.';
+
+const MODELO_SEM_SEGREDO = /\.(example|sample|template|dist)$/i;
+const EH_SEGREDO = (caminho) => /^\.env(\.[\w.-]+)?$/i.test(caminho.split(/[\\/]/).pop()) && !MODELO_SEM_SEGREDO.test(caminho);
+const PEDE_SEGREDO = 'O arquivo guarda segredos. O que entra no contexto não sai mais. Confirme antes de seguir.';
+const LE_CONTEUDO = new Set(['cat', 'bat', 'head', 'tail', 'less', 'more', 'grep', 'egrep', 'fgrep', 'rg', 'cut', 'diff', 'sort', 'uniq', 'awk', 'sed', 'strings', 'xxd', 'od', 'base64', 'column', 'nl', 'get-content', 'gc', 'type', 'select-string', 'sls', 'import-csv', 'source', '.', 'jq']);
+
+const ALTERA_TODOS = new Set(['tee', 'mv', 'move', 'move-item', 'mi', 'rm', 'truncate', 'touch', 'set-content', 'sc', 'add-content', 'ac', 'out-file', 'remove-item', 'ri', 'del', 'erase', 'clear-content', 'clc', 'new-item', 'ni']);
+const ESCREVE_NO_ULTIMO = new Set(['cp', 'copy', 'copy-item', 'cpi']);
+// Sem -e nem -f, o primeiro argumento solto é o padrão ou o script, não um arquivo.
+const PADRAO_PRIMEIRO = new Set(['grep', 'egrep', 'fgrep', 'rg', 'sed', 'awk', 'jq']);
+function lidos(prog, args) {
+	const sinal = prog === 'jq' ? /^(-f|--from-file)/ : /^(-[ef]|--regexp|--file|--expression)/;
+	if (!PADRAO_PRIMEIRO.has(prog) || args.some((a) => sinal.test(a))) return args;
+	const padrao = args.findIndex((a) => !a.startsWith('-'));
+	return args.filter((_, i) => i !== padrao);
+}
+
+const curta = (args, letra) => args.some((a) => new RegExp(`^-[^-]*${letra}`).test(a));
+const longa = (args, ...nomes) => args.some((a) => nomes.includes(a.split('=')[0]));
+const criaBranch = (a) => curta(a, '[bB]') || longa(a, '--orphan');
+const restauraArquivo = (a, existe) => !criaBranch(a) && a.some((x) => !x.startsWith('-') && existe(x));
+const DESCARTA = {
+	reset: (a) => longa(a, '--hard'),
+	clean: (a) => !curta(a, 'n') && !longa(a, '--dry-run'),
+	checkout: (a, existe) => a.includes('--') || a.includes('.') || curta(a, 'f') || longa(a, '--force') || restauraArquivo(a, existe),
+	restore: (a) => !(curta(a, 'S') || longa(a, '--staged')) || curta(a, 'W') || longa(a, '--worktree'),
+	stash: (a) => a[0] === 'drop' || a[0] === 'clear',
+	switch: (a) => curta(a, 'f') || longa(a, '--force', '--discard-changes'),
+};
+// Semântica de glob do rg: `*` e `?` também casam o ponto inicial do nome.
+function globParaRegex(glob) {
+	let r = '';
+	for (let i = 0; i < glob.length; i++) {
+		const c = glob[i];
+		if (glob.startsWith('**/', i)) { r += '(?:.*/)?'; i += 2; }
+		else if (glob.startsWith('**', i)) { r += '.*'; i += 1; }
+		else if (c === '*') r += '[^/]*';
+		else if (c === '?') r += '[^/]';
+		else if (c === '{') r += '(?:';
+		else if (c === '}') r += ')';
+		else if (c === ',') r += '|';
+		else if (c === '[' || c === ']') r += c;
+		else r += c.replace(/[.+^$()|\\]/g, '\\$&');
+	}
+	return new RegExp(`(?:^|/)${r}$`, 'i');
+}
+const SUFIXOS_DE_SEGREDO = ['', '.local', '.production', '.development', '.staging', '.test', '.prod', '.dev'];
+const NOME_ENV_COM_SUFIXO = (glob) => /^\.env\./i.test(glob.split('/').pop()) && !MODELO_SEM_SEGREDO.test(glob);
+const NOMES_DE_SEGREDO = SUFIXOS_DE_SEGREDO.flatMap((s) => [`.env${s}`, `a/.env${s}`]);
+const globLeSegredo = (glob) => {
+	try {
+		const r = globParaRegex(glob.replace(/\\/g, '/'));
+		return EH_SEGREDO(glob) || NOME_ENV_COM_SUFIXO(glob.replace(/\\/g, '/')) || NOMES_DE_SEGREDO.some((n) => r.test(n));
+	} catch {
+		return true;
+	}
+};
+const LIMITE_DE_SHELLS = 4;
+const NAO_LIDO = 'O hook não consegue ler este comando para saber se ele descarta trabalho, lê segredo ou muda a prova. Confirme antes de seguir.';
+
+function escritos(prog, args) {
+	if (ALTERA_TODOS.has(prog)) return args;
+	if (ESCREVE_NO_ULTIMO.has(prog)) return args.slice(-1);
+	if (prog === 'sed' && (curta(args, 'i') || longa(args, '--in-place'))) return args;
+	return [];
+}
+
+function pedeConfirmacao(comando, dialeto, cwd, profundidade = 0) {
+	if (profundidade > LIMITE_DE_SHELLS) return NAO_LIDO;
+	const lido = le(comando, dialeto);
+	for (const s of lido.segmentos) {
+		for (const texto of s.internos) {
+			const motivo = pedeConfirmacao(texto, dialeto, cwd, profundidade + 1);
+			if (motivo) return motivo;
+		}
+		if (s.alvos.some((a) => PROVA_NO_SHELL.test(a))) return PEDE_PROVA;
+		if (s.entradas.some(EH_SEGREDO)) return PEDE_SEGREDO;
+		const alvo = desembrulha(s.palavras);
+		if (alvo.bruto !== undefined) return NAO_LIDO;
+		if (alvo.texto !== undefined) {
+			const motivo = pedeConfirmacao(alvo.texto, alvo.dialeto, cwd, profundidade + 1);
+			if (motivo) return motivo;
+			continue;
+		}
+		const p = alvo.palavras || [];
+		const prog = programa(p[0]);
+		if (LE_CONTEUDO.has(prog) && lidos(prog, p.slice(1)).some(EH_SEGREDO)) return PEDE_SEGREDO;
+		if (escritos(prog, p.slice(1)).some((a) => PROVA_NO_SHELL.test(a))) return PEDE_PROVA;
+		const git = prog === 'git' && subcomandoGit(p);
+		const existe = (x) => fs.existsSync(path.resolve(cwd, git.pasta || '', x));
+		if (git && Object.hasOwn(DESCARTA, git.sub) && DESCARTA[git.sub](git.args, existe)) return `git ${git.sub} descarta trabalho que o git não guarda. Confirme antes de seguir.`;
+	}
+	return null;
+}
 
 // ${x} pode montar o nome do log fora da vista do parser.
 const EXPANDE_VARIAVEL = /\$\{/;
@@ -128,13 +227,18 @@ const ferramenta = evento.tool_name;
 const entrada = evento.tool_input || {};
 
 if (ferramenta === 'Edit' || ferramenta === 'Write') {
-	const caminho = String(entrada.file_path || '').replace(/\\/g, '/');
+	const caminho = path.posix.normalize(String(entrada.file_path || '').replace(/\\/g, '/'));
 	if (EH_LOG.test(caminho)) decide('deny', SO_ACRESCIMO);
+	if (EH_PROVA.test(caminho)) decide('ask', PEDE_PROVA);
 }
+
+if (['Read', 'Grep', 'Edit', 'Write'].includes(ferramenta) && EH_SEGREDO(String(entrada.file_path || entrada.path || ''))) decide('ask', PEDE_SEGREDO);
+if (ferramenta === 'Grep' && entrada.glob && globLeSegredo(String(entrada.glob))) decide('ask', PEDE_SEGREDO);
 
 if (ferramenta === 'Bash' || ferramenta === 'PowerShell') {
 	const comando = String(entrada.command || '');
-	if (escreveNoLog(comando, ferramenta === 'PowerShell' ? 'powershell' : 'bash')) decide('deny', SO_ACRESCIMO);
+	const dialeto = ferramenta === 'PowerShell' ? 'powershell' : 'bash';
+	if (escreveNoLog(comando, dialeto)) decide('deny', SO_ACRESCIMO);
 	// O hook integrity.js compara o log com esta cópia depois do comando.
 	try {
 		aviso = avisoDosLogs(guardaCopias(raizDoProjeto(evento.cwd || process.cwd())));
@@ -145,6 +249,8 @@ if (ferramenta === 'Bash' || ferramenta === 'PowerShell') {
 	if (forcePush.test(comando)) {
 		decide('ask', 'Force-push não se desfaz em branch compartilhada. Confirme antes de seguir.');
 	}
+	const motivo = pedeConfirmacao(comando, dialeto, evento.cwd || process.cwd());
+	if (motivo) decide('ask', motivo);
 }
 
 if (ferramenta === 'Agent') checaAgente(entrada, evento.cwd || process.cwd(), evento.transcript_path);
