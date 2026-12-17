@@ -136,7 +136,19 @@ const GIT_SEM_ESCRITA = new Set(['status', 'diff', 'log', 'show', 'blame', 'ls-f
 // Redirecionamento que não grava arquivo do projeto.
 const SEM_EFEITO = /^(\d+|&\d+|-|\/dev\/null|nul|\$null)$/i;
 const VERBOS_DO_GIT = /(?<![\w-])(commit|merge|cherry-pick|revert|am|push)(?![\w-])/g;
-const PR_BRUTO = /\bgh\b[\s\S]*?\bpr\b[\s\S]*?\b(?:create|merge)\b|\borigin\b[\s\S]*?\bpr\b[\s\S]*?\bcreate\b/;
+// gh ... pr ... create|merge e origin ... pr ... create, nessa ordem. A primeira ocorrência
+// de cada termo basta, e a busca fica linear no tamanho do texto.
+function emOrdem(texto, termos) {
+	let de = 0;
+	for (const termo of termos) {
+		const m = termo.exec(texto.slice(de));
+		if (!m) return false;
+		de += m.index + m[0].length;
+	}
+	return true;
+}
+const PR_EM_ORDEM = [[/\bgh\b/, /\bpr\b/, /\b(?:create|merge)\b/], [/\borigin\b/, /\bpr\b/, /\bcreate\b/]];
+const pedePrNoTexto = (texto) => PR_EM_ORDEM.some((termos) => emOrdem(texto, termos));
 const GRAVA = ['commit', 'cherry-pick', 'revert', 'am'];
 const ENVIA = ['merge', 'push', 'pr'];
 const REMOTO = ['push', 'pr'];
@@ -342,7 +354,7 @@ function bruta(texto) {
 	const acao = nenhuma();
 	const git = texto.search(/\bgit\b/);
 	if (git >= 0) for (const [, verbo] of texto.slice(git).matchAll(VERBOS_DO_GIT)) acao.brutos.add(verbo);
-	if (PR_BRUTO.test(texto)) acao.brutos.add('pr');
+	if (pedePrNoTexto(texto)) acao.brutos.add('pr');
 	acao.todos = acao.brutos.has('commit');
 	return acao;
 }
@@ -357,15 +369,15 @@ function pedePr(prog, args) {
 	return acao;
 }
 
-// Programa desconhecido: falha fechada. Cada palavra e cada corpo pode ser um comando
-// inteiro, e um git ou gh solto começa um comando que vai até o fim. O git de uma
-// palavra e o verbo de outra não formam comando: `claude "Bash(git:*)" "o commit"`.
+// Uma lista de regras de permissão, como `Bash(git:*)` ou `--allowedTools=Bash(npm:*),Read`,
+// com ao menos um parêntese. Ela cita git sem rodar git.
+const REGRAS_DE_PERMISSAO = /^(?:-[\w-]*=)?(?=[^]*\()\w+(?:\([^()]*\))?(?:\s*,\s*\w+(?:\([^()]*\))?)*$/;
+
+// Programa desconhecido: falha fechada, o texto bruto de todas as palavras e corpos decide.
+// O shell monta comando de jeitos que uma leitura por palavra não vê: caminho, chaves,
+// substituição, heredoc. Só a lista de regras de permissão sai do texto.
 function desconhecido(p, corpos) {
-	const textos = [...p, ...corpos];
-	p.forEach((palavra, i) => {
-		if (/^(?:git|gh|origin)\b/.test(programa(palavra))) textos.push(p.slice(i).join(' '));
-	});
-	return textos.reduce((a, texto) => junta(a, bruta(texto)), nenhuma());
+	return bruta([...p.filter((palavra) => !REGRAS_DE_PERMISSAO.test(palavra)), ...corpos].join(' '));
 }
 
 function doSegmento(seg, profundidade, dir) {

@@ -57,13 +57,28 @@ const VERBOS = ['commit -m x', 'push', 'push origin main', 'merge x', 'cherry-pi
 const GITS = ['git', 'git.exe', 'git.cmd', '/usr/bin/git', 'C:/Git/cmd/git.exe'];
 const LANCADORES = ['xargs', 'xargs -I {}', 'parallel', 'npx foo', 'nohup', 'timeout 5', 'ssh h', 'meu-script --'];
 const OPCOES_GIT = ['', '-C x ', '--no-pager ', '-c a=b ', '--config-env a=B '];
-const PALAVRAS_SOLTAS = ['"Bash(git:*)"', '--tool=git', '"github"', '"o push do botão"', '"faça o commit"', '"merge as listas"', '-p', '"revert"'];
+const PALAVRAS_SOLTAS = ['"Bash(git:*)"', '--allowedTools=Bash(git:*)', '--tool=gitlab', '"github"', '"o push do botão"', '"faça o commit"', '"merge as listas"', '-p', '"revert"'];
 const publicou = (c) => { const a = analisa(c, 'bash'); return a.verbos.size + a.brutos.size > 0; };
+const PR_BRUTO_ANTIGO = /\bgh\b[\s\S]*?\bpr\b[\s\S]*?\b(?:create|merge)\b|\borigin\b[\s\S]*?\bpr\b[\s\S]*?\bcreate\b/;
+const textoDePr = () => `'${varios(1 + sorteia(8), () => um(['gh', 'pr', 'create', 'merge', 'origin', 'x', 'ghpr', 'pre', 'é']) + um([' ', '', '-', '_', '\n', 'é', '.'])).join('')}`;
 
 const PROPRIEDADES = {
 	'todo git solto atrás de um lançador publica': () => {
 		const c = `${um(LANCADORES)} ${um(GITS)} ${um(OPCOES_GIT)}${um(VERBOS)}`;
 		return [c, publicou(c)];
+	},
+	'um verbo na entrada de um git solto publica': () => {
+		const v = um(VERBOS);
+		const c = `${um(['xargs', 'xargs -n1', 'xargs -r', 'parallel'])} ${um(GITS)} ${um([`<<< "${v}"`, `<<EOF\n${v}\nEOF`])}`;
+		return [c, publicou(c)];
+	},
+	'um git que o shell expande de chaves publica': () => {
+		const c = `${um(LANCADORES)} ${um(['{git,}', '{,git}', '{git,x}', '/usr/bin/{git,}', '{git.exe,}'])} ${um(OPCOES_GIT)}${um(VERBOS)}`;
+		return [c, publicou(c)];
+	},
+	'a busca de pr acha o que o regex antigo achava': () => {
+		const t = textoDePr();
+		return [t, analisa(t).brutos.has('pr') === PR_BRUTO_ANTIGO.test(t)];
 	},
 	'palavras soltas sem um git que abre comando não publicam': () => {
 		const c = ['claude', ...varios(1 + sorteia(5), () => um(PALAVRAS_SOLTAS))].join(' ');

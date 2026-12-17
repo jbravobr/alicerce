@@ -219,9 +219,22 @@ for (const [comando, esperado, dialeto] of [
 	['Start-Process git -ArgumentList "-C x push"', 'publica', 'powershell'],
 	['Start-Process gh -ArgumentList "pr create"', 'publica', 'powershell'],
 	['parallel gh pr {} ::: create', 'publica'],
-	// O git de um argumento e o verbo de outro não formam comando.
+	// Uma lista de regras de permissão cita git sem rodar git. O resto do texto decide.
 	['claude -p --allowedTools "Bash(git:*)" "Faça o commit quando terminar."', 'nada'],
-	['foo --tool=git "push the button"', 'nada'],
+	['foo --tool=gitlab "push the button"', 'nada'],
+	['claude -p --allowedTools=Bash(npm:*),Bash(git:*),Read "Faça o commit."', 'nada'],
+	['claude -p "Bash(git:*)" <<< "faça o commit"', 'nada'],
+	['xargs git <<< push', 'publica'],
+	['xargs gh pr <<< create', 'publica'],
+	['xargs {git,} push', 'publica'],
+	['nohup {git,} push', 'publica'],
+	['foo "x(git" "push)"', 'publica'],
+	// Sem saber o programa, o texto inteiro decide: substituição e valor colado na opção.
+	['$(which git) push', 'publica'],
+	['$(which gh) pr create', 'publica'],
+	['`which git` push', 'publica'],
+	['foo --cmd=git push', 'publica'],
+	['Start-Process -FilePath:git -ArgumentList push', 'publica', 'powershell'],
 	// Escapes do bash: \ fora de aspas e em aspas duplas, $'...' e continuação de linha.
 	['git commit -m feat\\:\\ x', 'publica commit msg=feat: x'],
 	["echo it\\'s; git commit -m \"feat: x\"", 'publica commit msg=feat: x'],
@@ -344,6 +357,11 @@ for (const [mensagem, ok] of [
 	['Revert x', false],
 ]) espera(`mensagem ${JSON.stringify(mensagem)}`, String(decide([], { ...COMMIT, mensagens: [mensagem] }, SEM_FATOS).libera), String(ok));
 
+{
+	const t0 = Date.now();
+	const a = analisa(`foo ${'gh '.repeat(5000)}x`);
+	espera('analisa: 5 mil palavras gh levam menos de 1 s', Date.now() - t0 < 1000 && a.brutos.size === 0, true);
+}
 espera('decide: 300 mil eventos não estouram a pilha', tenta(() => veredito(decide(new Array(300000).fill(mudanca(1)), COMMIT, SEM_FATOS))), 'nega: verde');
 
 const { leProva, emRisco, ehOTeste } = require(path.join(__dirname, '..', 'hooks', 'prova.js'));
