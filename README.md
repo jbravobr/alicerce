@@ -195,7 +195,7 @@ O alicerce foi instalado e medido em Windows 11, com Claude Code 2.1.332 e Node 
 
 	Com `CLAUDE_CONFIG_DIR` definido, o `/alicerce:setup` grava a regra no `settings.json` dessa pasta.
 
-	Depois, o `/alicerce:setup` pergunta qual é o comando que prova o projeto aberto, com lint e testes, e quais caminhos são de risco, e grava o `.claude/alicerce.json`. Num projeto vazio, ele pergunta a linguagem e o gerenciador de pacotes e monta a base de testes e lint antes de gravar. Rode-o em cada projeto e ponha o arquivo no git. Sem ele, o agente não faz commit de código:
+	Depois, o `/alicerce:setup` pergunta qual é o comando que prova o projeto aberto, com lint e testes, e quais caminhos são de risco, e grava o `.claude/alicerce.json`. Num projeto vazio, ele pergunta a linguagem e o gerenciador de pacotes e monta a base de testes e lint antes de gravar, e depois faz o commit dela. Rode-o em cada projeto e ponha o arquivo no git. Sem ele, o agente não faz commit de código:
 
 	```json
 	{ "teste": "npm run lint && npm test", "risco": ["src/pagamento"] }

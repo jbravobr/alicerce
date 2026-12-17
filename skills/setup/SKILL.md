@@ -34,6 +34,7 @@ Um plugin não declara permissões. Sem a regra de leitura, o agente não lê os
 	2. Crie o mínimo. Configure o executor de testes da linguagem e escreva um teste que passa. Configure o lint. Adicione a biblioteca de testes de propriedade e escreva uma propriedade de exemplo. As bibliotecas são `fast-check` em JS e TS, `Hypothesis` em Python, `FsCheck` em .NET, `rapid` ou `testing/quick` em Go e `jqwik` em Java. Junte o lint e os testes num único comando com `&&`, ou num script. Por exemplo, `npm test` roda `npm run lint && npm run test:unit`.
 	3. Rode esse comando sozinho, na raiz do projeto, e confira que ele sai com 0.
 	4. Grave o `.claude/alicerce.json` como no passo 4 da lista abaixo, com esse comando. O `risco` pode ficar vazio ou listar caminhos que ainda não existem. Um caminho declarado passa a valer quando a pasta é criada.
+	5. Faça o commit da base. Assim o primeiro commit de feature roda num clone. Confira que o `.gitignore` exclui a pasta de dependências, como `node_modules`. Se não exclui, acrescente-a. Rode o comando de teste outra vez, sozinho, na raiz do projeto. O portão só aceita o commit com um teste verde depois da última mudança, e o `.claude/alicerce.json` conta como mudança. Adicione as configurações, o `.gitignore`, o teste de exemplo, o lockfile e o `.claude/alicerce.json`. Faça o commit com a mensagem `chore: base de testes e lint`.
 
 	Não instale ferramenta de mutação nesse ramo. A mutação fica no passo 5 do playbook `feature`.
 
