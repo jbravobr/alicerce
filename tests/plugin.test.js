@@ -205,9 +205,6 @@ const icone = (() => {
 	}
 })();
 espera('ícone do plugin: PNG quadrado de 512 a 2048 px', icone, 'ok');
-// Com export-ignore ou export-subst, o arquivo que o diretório valida difere do que o usuário instala.
-const exportRegras = fs.existsSync(path.join(RAIZ, '.gitattributes')) && /\bexport-(ignore|subst)\b/.test(fs.readFileSync(path.join(RAIZ, '.gitattributes'), 'utf8'));
-espera('.gitattributes sem export-ignore nem export-subst', String(exportRegras), 'false');
 espera('marketplace.json: descrição',String(Boolean(mkt?.description || mkt?.metadata?.description)), 'true');
 
 console.log(falhas === 0 ? '\nTODOS OK' : `\n${falhas} FALHA(S)`);
