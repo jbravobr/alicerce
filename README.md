@@ -1,325 +1,421 @@
 # alicerce
 
-Plugin do Claude Code com regras de engenharia, playbooks e guardrails para agentes de código.
+alicerce is a Claude Code plugin that holds your coding agent to engineering rules, in every session and every subagent. For the rules that matter most, it adds hooks, which Claude Code runs whether or not the model remembers the rule. The agent records each decision in a log that only grows, and it cannot commit code until your project's tests pass after its last edit.
 
-Um agente de código lê as suas instruções e decide, a cada passo, se vai segui-las. Uma regra que protege algo caro, como o histórico de decisões ou uma branch compartilhada, não pode depender dessa decisão. O alicerce põe cada regra no mecanismo que dá a garantia que ela pede. Os princípios chegam por hook no início de toda sessão e de todo subagente. Os procedimentos ficam em playbooks e skills, lidos quando a tarefa pede. As proteções que não podem falhar são hooks em Node que o Claude Code executa sempre, e cada uma tem teste.
+Here is that last rule at work. The agent edits a file and runs this command before it runs the tests:
 
-## Uso rápido
+```text
+git commit -m "feat(app): add greeting"
+```
 
-A tabela traz o que você digita para cada tarefa comum. Os comandos sem o prefixo `alicerce:` são do próprio Claude Code.
+The hook denies the command and returns this reason, shortened:
 
-| Quero | Digite |
+```text
+Portão do alicerce: falta o teste verde depois da última mudança. Rode `npm test` na raiz da worktree em que você publica, sozinho no comando: com pipe, cd ou outro comando junto ele não conta.
+```
+
+The reason says that the green test run after the last change is missing. It tells the agent to run `npm test` alone, from the worktree root. The agent runs the test, and if the test passes, the same commit goes through. The reason is in Brazilian Portuguese, like all of the plugin's text. See [Requirements](#requirements).
+
+## How it works
+
+An agent reads its instructions and decides at each step whether to follow them. A rule that protects something expensive, such as the decision history or a shared branch, cannot depend on that decision. So alicerce puts each rule in the mechanism that gives the guarantee the rule needs:
+
+- **Principles** reach the agent through a hook at the start of every session and every subagent.
+- **Procedures** live in playbooks and skills. The agent reads them when the task calls for them.
+- **Protections that must not fail** are Node hooks that Claude Code always runs. Each hook has tests.
+
+## Requirements
+
+- Claude Code, with the `claude` CLI.
+- `node` on your `PATH`. The hooks and the scripts are Node programs.
+- `git`. Claude Code clones the marketplace with git. The repository is public and needs no credentials.
+- The GitHub CLI (`gh`), signed in, if you want the agent to open pull requests with the playbook `opening-a-pr`.
+
+The plugin's rules, playbooks, skills, and hook messages are written in Brazilian Portuguese, and the rules tell the agent to answer in Brazilian Portuguese.
+
+alicerce was installed and measured on Windows 11, with Claude Code 2.1.332 and Node 26.13.1. Linux and macOS are untested.
+
+## Install
+
+1. Add the marketplace:
+
+	```text
+	claude plugin marketplace add jbravobr/alicerce
+	```
+
+2. Install the plugin:
+
+	```text
+	claude plugin install alicerce@alicerce
+	```
+
+3. Check the install:
+
+	```text
+	claude plugin list
+	```
+
+	The list shows `alicerce@alicerce` with the version from `plugin.json` and the status `enabled`.
+
+4. In a Claude Code session, run `/alicerce:setup`. A plugin cannot declare permissions, and without a read rule the agent cannot read the playbooks. The skill runs three commands from `scripts/install.js` and shows you the output of each. The second command adds the rule to your `settings.json`. It prints this line, or `já existe:` followed by the same rule when the rule is already there:
+
+	```text
+	somada: Read(~/.claude/plugins/cache/alicerce/**)
+	```
+
+	With `CLAUDE_CONFIG_DIR` set, the skill writes the rule to the `settings.json` in that folder. If it finds a leftover script-based install from an older version, it removes it and saves the previous `CLAUDE.md` and `settings.json` with the suffix `.antes-do-plugin`. A file of yours that differs from the plugin's copy stays in place, and the skill warns you.
+
+5. Answer the questions that `/alicerce:setup` asks next. It asks which command proves your project, with lint and tests together, and which paths are high risk. Then it writes `.claude/alicerce.json`:
+
+	```json
+	{ "teste": "npm run lint && npm test", "risco": ["src/pagamento"] }
+	```
+
+	- `teste` is the command that proves the project. It must exit with 0 only when everything passes. Write it as one command. A pipe, a `;`, or a single `&` hides the exit code, so the commit gate rejects the command. `&&` is fine.
+	- `risco` lists the paths where a mistake costs a lot. A change under one of them needs a review read before the agent publishes. The list can be empty.
+
+	Run `/alicerce:setup` once in every project, and commit the file. Without it, the agent cannot commit code. In an empty project, the skill first asks for the language and the package manager, builds a test and lint base, and commits it.
+
+6. Start a new session. The read rule applies from the next session on.
+
+## Update
+
+Auto-update is off by default for this marketplace. To update by hand, follow these steps:
+
+1. Fetch the new version of the marketplace:
+
+	```text
+	claude plugin marketplace update alicerce
+	```
+
+2. Update the plugin:
+
+	```text
+	claude plugin update alicerce@alicerce
+	```
+
+3. Start a new session. The new rules arrive from that session on.
+
+To receive new versions without these commands, turn on auto-update for the `alicerce` marketplace under **Marketplaces** in `/plugin`.
+
+If you update from version 3 to version 4, run `/alicerce:setup` once in each project. Version 4 denies the agent's code commits until the project declares its test command in `.claude/alicerce.json`. Other updates need no new run, because the read rule covers every version in the plugin cache.
+
+## Daily use
+
+The table shows what to type for each common task. Commands without the `alicerce:` prefix belong to Claude Code.
+
+| I want to | Type |
 | --- | --- |
-| Configurar o plugin depois de instalar | `/alicerce:setup` |
-| Publicar com prova de teste | O agente roda o comando de teste do projeto pelo playbook **Antes do commit**. O `/alicerce:setup` declara esse comando no `.claude/alicerce.json`. |
-| Limpar comentários de um diff | `/alicerce:no-comments` |
-| Fechar um trabalho longo ou desassistido | `/alicerce:show-me-your-work` |
-| Travar um erro que os agentes repetem | `/alicerce:travar` |
-| Ver o que uma mudança pode quebrar fora do diff | `/alicerce:raio-de-impacto` |
-| Escrever documentação, mensagem de commit ou descrição de PR | `/alicerce:technical-writing` |
-| Pausar e salvar o plano | "pause com segurança", ou pergunte se pode digitar `/clear` |
-| Limpar o contexto | `/clear` |
-| Retomar depois do `/clear` | `/alicerce:retomar` |
-| Voltar à conversa anterior inteira | `/resume` |
-| Compactar e manter a conversa | `/compact <foco>` |
-| Publicar sem a prova do `portao.js` | `! git commit -m "<mensagem>"` |
+| Configure the plugin after install | `/alicerce:setup` |
+| Publish with a test proof | Nothing to type. The agent runs the project's test command through the playbook **Before the commit**. `/alicerce:setup` declares that command in `.claude/alicerce.json`. |
+| Clean the comments in a diff | `/alicerce:no-comments` |
+| Close long or unattended work | `/alicerce:show-me-your-work` |
+| Lock down an error that agents repeat | `/alicerce:travar` |
+| See what a change can break outside the diff | `/alicerce:raio-de-impacto` |
+| Write documentation, a commit message, or a PR description | `/alicerce:technical-writing` |
+| Pause and save the plan | Ask the agent to pause safely, or ask whether you can type `/clear`. |
+| Clear the context | `/clear` |
+| Resume after `/clear` | `/alicerce:retomar` |
+| Return to the whole previous conversation | `/resume` |
+| Compact the conversation and keep it | `/compact <focus>` |
+| Publish without the commit gate's proof | `! git commit -m "<message>"` |
 
-Num trabalho com fases, o `stop.js` cobra a nota de retomada quando a fase muda, e o agente atualiza a nota antes de parar. A nota traz a linha `Fase atual: <fase>`, e é essa linha que o `stop.js` confere. Quando o trabalho termina, a linha vira `Fase atual: concluído`. Com a nota em dia, você digita `/clear`. Na sessão nova, você digita `/alicerce:retomar`. A seção [Hooks](#hooks) diz quando o `stop.js` cobra a nota. O playbook [Pausar com segurança](playbooks/pause-safely.md) diz o que a nota traz.
+### Pause work and resume it after `/clear`
 
-## O que o plugin entrega
+A `/clear` drops the plan that lives only in the context. The resume note keeps the plan on disk. To pause and resume, follow these steps:
 
-### Regras
+1. Ask the agent to pause, or ask whether you can type `/clear`. The agent follows the playbook **Pause safely**. It finishes or undoes the current step. When the test passes, it commits the pending edits as `chore(wip): <subject>`. When the test is red, it leaves the edits uncommitted and lists the pending files and the failing test in the note.
+2. Check that the agent wrote the resume note at `.audit/<slug>-resume.md`. The `<slug>` is the branch name after the last `/`. The note starts with the line `Fase atual: <phase>`, written as in the `phase` column of the log. When the work ends, that line becomes `Fase atual: concluído`.
+3. Type `/clear`.
+4. In the new session, type `/alicerce:retomar`. The skill reads the note, the last 20 lines of each decision log, `git status`, and `git log`. It answers with the goal, the phase, the next step, and the places where the note and the repository differ. Then it asks you before it continues.
 
-As regras ficam em quatro arquivos, porque cada saída de hook tem teto de 10.000 caracteres:
+When a session logs more than one phase, `stop.js` asks for the note before the agent stops. [The `stop.js` section](#what-stopjs-asks-for) lists the rules.
 
-- `regras/sessao-1.md`: os gatilhos (seção Inegociáveis), os princípios, a autonomia, o formato da resposta e a tabela de playbooks.
-- `regras/sessao-2.md`: a política de subagentes e o registro de decisões.
-- `regras/fechamento.md`: o fechamento do turno.
-- `regras/achado.md`: o formato do relatório de um subagente com `Papel: revisao`. Cada achado vem sob `### Achado`, com `Local`, `Comando`, `Saída`, `Correção`, `Teste` e `Gravidade`. A última linha do relatório é `Gravidade:` com a pior gravidade. Só os subagentes recebem este arquivo.
+## What the plugin ships
 
-O hook `hooks/regras.js` entrega `regras/sessao-1.md`, `regras/sessao-2.md` e `regras/fechamento.md` no início de cada sessão, inclusive depois de `resume` e `compact`. Ele entrega os mesmos três arquivos no início de cada subagente, junto com o `worker.md`, o contrato do subagente, e com o `regras/achado.md`. O hook garante a entrega. O modelo ainda decide se segue as regras.
+### Rules
 
-Os oito princípios são Protocolo da preguiça, Ataque a premissa, Codifique a lição na estrutura, Modele o domínio, Disciplina de fronteira, Prove que funciona, Corrija a causa raiz e Sequencie em unidades verificáveis.
+The rules live in four files, because a hook's output is capped at 10,000 characters:
+
+- `regras/sessao-1.md` holds the triggers, in the section `Inegociáveis`, the principles, the autonomy rules, the reply format, and the table of playbooks.
+- `regras/sessao-2.md` holds the subagent policy and the decision log.
+- `regras/fechamento.md` holds the turn closing.
+- `regras/achado.md` holds the format of a review report. Each finding sits under `### Achado` and has six fields: `Local`, `Comando`, `Saída`, `Correção`, `Teste`, and `Gravidade`. The last line of the report is `Gravidade:` with the worst severity. Only subagents receive this file.
+
+The hook `hooks/regras.js` delivers `sessao-1.md`, `sessao-2.md`, and `fechamento.md` at the start of every session, including after `resume` and `compact`. It delivers the same three files at the start of every subagent. A subagent also receives `worker.md`, the subagent contract, and `regras/achado.md`.
+
+The hook guarantees the delivery. The model still decides whether to follow the rules.
+
+The rules open with short triggers. For example:
+
+- Before any publication by the main agent, follow the playbook **Before the commit**.
+- Open every subagent brief with `Papel: <role>`.
+- For documentation, use the agent `alicerce:technical-writer`.
+
+The eight principles that ground the triggers are:
+
+- **Laziness Protocol.** Lean toward deletion and the smallest change that solves the problem.
+- **Attack the Premise.** When two fixes that share an assumption fail the same gate, test the assumption before the next fix.
+- **Encode Lessons in Structure.** Put a repeated rule in a hook, a lint, a test, or a script, not in more text.
+- **Model the Domain.** Put domain state in a data structure, such as a state machine or a typed model, instead of scattered conditionals.
+- **Boundary Discipline.** Validate where data crosses a system boundary. Trust the types inside.
+- **Prove It Works.** Check the real thing. A proxy such as "it compiles" does not count.
+- **Fix Root Causes.** Fix the failure, not the place where it showed up.
+- **Sequence Work into Verifiable Units.** Work in small units that each end in a checkable state. Write the failing test first, then the fix.
 
 ### Hooks
 
-O `hooks/hooks.json` registra estes hooks:
+The file `hooks/hooks.json` registers these hooks:
 
-| Hook | Quando roda | O que garante |
+| Hook | Event | What it guarantees |
 | --- | --- | --- |
-| `regras.js` | `SessionStart` e `SubagentStart` | Toda sessão e todo subagente recebem as regras inteiras. |
-| `session-start.js` | `SessionStart` | O agente recebe o id da sessão, o caminho do transcript e o caminho do log. Numa sessão nova, aberta ao iniciar o Claude Code ou por `/clear`, o hook grava a linha `start` quando o log já tem linhas. Nessa sessão, ele também informa o caminho e a data da nota `.audit/*-resume.md` mais recente, sem o conteúdo dela. O aviso diz que você pode retomar com `/alicerce:retomar`. |
-| `pre-compact.js` | `PreCompact`, na compactação manual e na automática | O resumo da compactação recebe instruções para guardar o objetivo, a condição de saída, os arquivos editados com a verificação de cada um, as pendências e o próximo passo. As instruções apontam pelo caminho os logs de decisões e o transcript. O hook não repete o texto que você passa em `/compact <texto>`, porque o próprio Claude Code junta esse texto às instruções do hook. O hook nunca bloqueia a compactação. |
-| `guard.js` | Antes de `Read`, `Grep`, `Edit`, `Write`, `Bash`, `PowerShell` e `Agent` | `Edit` e `Write` não alteram o log. Um comando de shell que cita o log é negado, a não ser que só leia o log ou chame o `scripts/log.js` ou o `scripts/fechamento.js` pelo caminho literal. Uma chamada `Agent` sem `Papel:` conhecido na primeira linha do prompt ou sem `model` da política é negada. No `alicerce:technical-writer`, o hook troca o `model` por `sonnet`, mesmo ausente ou fora da política, antes dessa conferência. No papel `correcao`, o hook também define o `model` e o `effort` antes dessa conferência, como o parágrafo abaixo da tabela explica. Nas chamadas aceitas, o hook troca o `effort` pelo do papel e avisa você. Cinco casos pedem a sua confirmação. O primeiro é o push forçado. O segundo é um comando do git que descarta trabalho: `reset --hard`, `clean` sem `-n` nem `--dry-run`, `checkout` com `--`, `.`, `-f` ou `--force`, `switch` com `-f`, `--force` ou `--discard-changes`, `restore` sem `--staged` nem `-S`, `restore` com `--worktree` ou `-W`, `stash drop` e `stash clear`. O `checkout` também pede confirmação quando um argumento sem `-` existe como arquivo na pasta do comando. Com `-b`, `-B` ou `--orphan`, o hook não faz a checagem do arquivo. O terceiro é um arquivo de segredo: `Read`, `Grep` (pelo `path` e pelo `glob`), `Edit` e `Write` em `.env` ou `.env.<sufixo>`. O `glob` do `Grep` pede confirmação em dois casos. No primeiro, o `glob` inteiro, lido como caminho, é um arquivo de segredo pela mesma regra do `Read`, como `src/.env`, `src/**/.env` e `.env.prod`. No segundo, o hook converte o `glob` em expressão regular, com a regra do `rg`: `*` e `?` também casam o ponto inicial do nome. Ele pede confirmação quando a expressão casa `.env` na raiz ou numa subpasta, sem sufixo ou com um destes sufixos: `.local`, `.production`, `.development`, `.staging`, `.test`, `.prod` ou `.dev`. O hook também pede confirmação quando o último segmento do `glob` começa com `.env.`, qualquer que seja o sufixo, salvo nos modelos `.example`, `.sample`, `.template` e `.dist`. Pedem confirmação `*.env`, `*.production`, `**/.env.stag*`, `?env`, `.e*`, `{*.ts,*.env}`, `*`, `**/*`, `.env.c?`, `**/.env.qa*` e `.env.e2e*`. Passam `**/*.ts`, `**/.envrc`, `.env.example`, `**/.env.example`, `**/*-*`, `*1` e `*.zzz`. Um `glob` que o hook não consegue converter também pede confirmação. No shell, só a leitura do conteúdo pede confirmação: um redirecionamento de entrada, como `< .env`, ou um programa que mostra o conteúdo, como `cat`, `grep`, `rg`, `sed`, `jq`, `source` e `Get-Content`. Em `grep`, `egrep`, `fgrep`, `rg`, `sed` e `awk` sem `-e` nem `-f`, o primeiro argumento sem `-` é o padrão, não um arquivo. No `jq`, o primeiro argumento sem `-` é o filtro, e só `-f` e `--from-file` tiram dele esse papel. O `-e` do `jq` é `--exit-status` e não muda isso. Então `grep -n .env README.md`, `jq .env config.json` e `jq -e .env config.json` não pedem confirmação, e `grep KEY .env`, `jq .x .env` e `jq -f filtro.jq .env` pedem. Citar o nome sem ler passa, como em `echo .env >> .gitignore`, `git rm --cached .env` e `test -f .env`. `.env.example`, `.env.sample`, `.env.template` e `.env.dist` ficam livres. O quarto é a prova do projeto: `Edit` e `Write` em `.claude/alicerce.json`. O hook normaliza o caminho antes de comparar, então `.claude/./alicerce.json` e `.claude//alicerce.json` também pedem confirmação. No shell, só a escrita pede confirmação: um redirecionamento de saída para um `alicerce.json`, ou um programa que escreve no argumento, como `tee`, `rm`, `touch`, `sed -i`, o destino de `cp` e a origem ou o destino de `mv` (o `mv` apaga a origem), `Set-Content`, `Add-Content`, `Out-File`, `Remove-Item` e `New-Item`. Uma busca, `jq`, `node -p` ou a mensagem de um commit que cita o nome não pede confirmação. Mudar o comando de teste muda o que o portão conta como verde. O hook acha os comandos de shell do segundo, do terceiro e do quarto caso também depois de `&&`, dentro de `$(...)` e em `sh -c` ou `pwsh -Command`, até 4 níveis. O quinto é o comando que o hook não consegue ler. São dois casos: `env -S` e um shell aninhado além de 4 níveis. O hook pede confirmação porque não sabe se o comando descarta trabalho, lê segredo ou muda a prova. |
-| `portao.js` | Antes de `Bash` e `PowerShell` | Toda publicação do agente principal tem prova de teste. Publicação é `git commit`, `merge`, `cherry-pick`, `revert`, `am` e `push`, e também `gh pr create`, `gh pr merge` e `origin pr create`. A prova é o comando `teste` do `.claude/alicerce.json`, que terminou com 0 depois da última mudança. O último resultado é o que vale. O comando conta só sozinho, porque um pipe esconde o código de saída, e só na raiz da worktree em que a publicação roda. Uma publicação em outro repositório segue o `.claude/alicerce.json` dele. O vermelho de uma correção pode vir de outra worktree. Um `2>&1` no fim pode ficar. Em segundo plano, vale o código de saída da notificação. Uma correção pede também uma execução vermelha antes da verde. Correção é um commit `fix:` ou o trabalho de um subagente com `Papel: correcao`. Uma mudança num caminho de `risco` pede uma leitura por janela: uma chamada `Agent` em `opus` ou `fable`, com `Papel: revisao`, lançada depois da primeira mudança de risco e concluída. Uma mudança depois da leitura não pede outra. O portão lê o `model` e o `effort` que rodaram, no transcript do subagente, e não os pedidos. Um projeto sem `.claude/alicerce.json` válido tem a publicação de código negada. A janela começa na última publicação aceita do agente principal que tem mudança depois dela, então commits pequenos seguidos usam a mesma prova. Mudança é um `Edit`, `Write` ou `NotebookEdit` sem erro, do agente principal ou de subagente, em arquivo fora dos logs, em qualquer worktree do repositório, ou um commit de subagente. O commit de um subagente com `Papel: revisao` que não é o `alicerce:comment-sicko` não conta como mudança. Para o portão, a nota de retomada `.audit/*-resume.md` e os arquivos `.audit/*.jsonl` contam como log. Um commit, `cherry-pick`, `revert` ou `am` exige a prova quando a janela tem mudança ou quando o commit leva arquivo fora dos logs. Um push, merge ou PR exige a prova só quando a janela tem commit de subagente. O hook nega push e PR de subagente e deixa passar as outras chamadas de subagente. Ele também nega o `git commit` cuja mensagem não começa com `type(scope): subject`, `fixup!`, `squash!`, `amend!`, `Merge ` ou `Revert "`. Ele lê a mensagem do primeiro `-m`, do heredoc e do arquivo do `-F`. O portão não vê mudança feita por comando de shell depois do teste, e não julga se o teste é bom. |
-| `relatorio.js` | `PreToolUse` da ferramenta `SubagentHandback` e `SubagentStop` | O relatório de um subagente com `Papel: revisao` segue o formato de `regras/achado.md`. Fora do formato, o hook recusa a entrega e pede o relatório inteiro de novo. Ele também recusa o relatório com uma forma ambígua, que a lista abaixo da tabela define. Ele recusa até 2 vezes por subagente. Depois da segunda recusa, o hook deixa passar e avisa você. O hook cobra o formato só até a primeira entrega aceita. A resposta de um revisor retomado passa quando a entrega foi pela `SubagentHandback`. Não vale para o `alicerce:comment-sicko` nem para o agente do tipo `fork`. |
-| `integrity.js` | Depois de `Bash` e `PowerShell` | O log ainda começa com a cópia guardada antes do comando. Se não começa, o hook restaura a cópia, explica o motivo ao agente e avisa você. |
-| `stop.js` | No fim de cada turno | Uma sessão que editou o projeto deixa uma linha no log. Sem ela, o hook devolve o turno uma vez. Na segunda tentativa, ele mesmo grava uma linha com `result` igual a `open`. O hook também devolve o turno uma vez quando a sessão gravou uma linha `open`, no trecho do log que começa na linha `start` dela, e nenhuma linha posterior cita o `ts` completo dela. O motivo traz a lista dessas linhas. O hook ainda devolve o turno uma vez para cobrar a nota de retomada, no mesmo bloqueio das outras regras. A nota é só o `.audit/<slug>-resume.md` da raiz, com o `<slug>` tirado da branch como no passo 4 do playbook **Pausar com segurança**. Com HEAD destacado ou fora de git, o `<slug>` é `sessao-` seguido dos 8 primeiros caracteres do id da sessão. Se o git falha de outro jeito, o hook não cobra a nota e avisa você. Para essa cobrança, as linhas da sessão são as do mesmo trecho do log, sem a fase `registro-automático` e sem `phase` vazia. Sem linhas da sessão ou sem id da sessão, o hook nunca cobra a nota. Na nota, o hook lê só a primeira linha `Fase atual: <fase>`, que pode vir com `**`, crase ou marcador de lista. A nota ausente é cobrada quando as linhas da sessão têm duas ou mais fases distintas. A nota com `Fase atual: concluído` é cobrada nesse mesmo caso, e só quando o arquivo foi gravado antes do `ts` da linha mais nova da sessão ou quando uma linha da sessão tem `ts` inválido. A nota marcada depois da última decisão encerra o trabalho. A nota com outra fase é cobrada quando essa fase não é a `phase` da linha mais nova da sessão. A comparação não diferencia maiúsculas de minúsculas e junta espaços seguidos. A nota sem a linha é sempre cobrada. Uma linha do log com `ts` inválido conta como a mais antiga. O motivo traz o caminho da nota e aponta para o passo 4 do playbook. Ele cita a `phase` só quando ela tem até 40 caracteres entre letras, dígitos, espaços, pontos, hífens e sublinhados. Senão, cita o `ts` da linha. O hook não escreve a nota. |
-| `fechamento.js` | `Stop` e `SubagentStop` | Um turno que usou `Edit`, `Write`, `NotebookEdit`, `Bash` ou `PowerShell` termina com o fechamento do agente. Sem o fechamento, o hook devolve o turno no máximo duas vezes. A seção [Fechamento do turno](#fechamento-do-turno) traz os detalhes. |
+| `regras.js` | `SessionStart`, `SubagentStart` | Every session and every subagent receives the rules in full. |
+| `session-start.js` | `SessionStart` | The agent learns the session id, the transcript path, and the log path. In a new session, opened at start or by `/clear`, the hook also writes a `start` line when the log already has lines. It reports the path and the date of the newest resume note, not its content, and says that you can resume with `/alicerce:retomar`. |
+| `pre-compact.js` | `PreCompact`, manual and automatic | The compaction summary keeps the goal, the exit condition, each edited file with how it was verified, the open items, and the next step. The instructions point to the decision logs and the transcript by path. The hook never blocks the compaction. |
+| `guard.js` | `PreToolUse` on `Read`, `Grep`, `Edit`, `Write`, `Bash`, `PowerShell`, and `Agent` | The decision log stays append-only, you confirm what cannot be undone, and every `Agent` call follows the subagent policy. See [What `guard.js` does](#what-guardjs-does). |
+| `portao.js` | `PreToolUse` on `Bash` and `PowerShell` | Every publication by the main agent has a test proof. See [The commit gate](#the-commit-gate). |
+| `relatorio.js` | `PreToolUse` on the tool `SubagentHandback`, and `SubagentStop` | The report of a subagent with `Papel: revisao` follows the format of `regras/achado.md`. Otherwise, the hook refuses the handoff and asks for the whole report again. It refuses at most twice per subagent. After the second refusal, it lets the report through and warns you. It does not apply to `alicerce:comment-sicko` or to a `fork` agent. |
+| `integrity.js` | `PostToolUse` on `Bash` and `PowerShell` | The log still starts with the copy that `guard.js` saved before the command. If it does not, the hook restores the copy, tells the agent why, and warns you. |
+| `stop.js` | `Stop` | A session that edited the project leaves a line in the log, closes its open items, and keeps its resume note current. See [What `stop.js` asks for](#what-stopjs-asks-for). |
+| `fechamento.js` | `Stop`, `SubagentStop` | A turn that used `Edit`, `Write`, `NotebookEdit`, `Bash`, or `PowerShell` ends with the agent's closing. See [Turn closing](#turn-closing). |
 
-A política do `Agent` aceita `model` igual a `opus`, `fable` ou `sonnet`. O `alicerce:technical-writer` roda sempre em `sonnet`. O hook troca o `model` da chamada pelo da tabela `MODELO_DO_TIPO`, em `hooks/papeis.js`, e você não configura nada. O hook tira o `effort` do papel, pela tabela de `hooks/papeis.js`, e ignora o valor passado. No papel `correcao`, o hook define o `model` e o `effort` pelo prompt e ignora o pedido. Um achado está completo quando traz os seis campos de `regras/achado.md`, cada um com valor. A chamada roda em `opus` com `high` quando aparece um destes sinais:
+No hook runs `/compact` or `/clear`. You type both.
 
-- Um achado incompleto, ou nenhum achado no prompt.
-- Uma `Correção` ou um `Teste` sem citação de código. Vale um trecho entre crases ou um bloco de código. O nome de um arquivo sem crases não vale. Um valor que começa com uma palavra de ausência, como `nenhum`, `não` ou `sem`, também conta como aberto, mesmo com a citação.
-- `em aberto` em qualquer ponto do prompt.
-- Uma forma ambígua.
-- A reprovação da última correção pela revisão.
+#### What `guard.js` does
 
-Sem nenhum desses sinais, a chamada roda em `sonnet` com `medium`. Uma forma ambígua é uma destas, e o `relatorio.js` também recusa o relatório que traz uma delas:
+The hook has three jobs.
 
-- Um campo repetido no mesmo achado.
-- `Local:`, `Saída:` ou `Correção:` fora de um título `### Achado`.
-- Mais de uma linha `Gravidade:` fora dos achados.
-- Um bloco de código sem fechamento.
-- Uma marca de bloco, como três crases, no meio de uma frase.
-- `### Achado` ou `Correção:` dentro de um bloco de código.
-- `Gravidade:` com `alta` ou `média` num título ou no meio de um texto, a não ser que a frase inteira esteja entre crases.
+1. **It keeps the decision log append-only.** It denies `Edit` and `Write` on the log. It also denies a shell command that mentions the log, unless the command only reads the log or calls `scripts/log.js` or `scripts/fechamento.js` by literal path.
+2. **It asks you before an action that cannot be undone.** The hook finds these commands also after `&&`, inside `$(...)`, and in `sh -c` or `pwsh -Command`, up to 4 levels deep. It asks you in five cases:
+	- A force push.
+	- A git command that throws work away: `reset --hard`, `clean` without `-n` or `--dry-run`, `checkout` with `--`, `.`, `-f`, `--force`, or the name of an existing file, `switch` with `-f`, `--force`, or `--discard-changes`, `restore` without `--staged` or with `--worktree`, `stash drop`, and `stash clear`.
+	- A secrets file. This covers `Read`, `Grep` (by `path` and by `glob`), `Edit`, and `Write` on `.env` and `.env.<suffix>`. In the shell, only a command that reads the content asks, such as `cat .env` or `grep KEY .env`. Naming the file does not ask, as in `echo .env >> .gitignore`. A `Grep` glob that can match such a file asks too, as `**/*` does. The templates `.env.example`, `.env.sample`, `.env.template`, and `.env.dist` are free.
+	- The proof file. Any `Edit` or `Write` on `.claude/alicerce.json` asks, because changing the test command changes what counts as green. In the shell, a command that writes to a file named `alicerce.json` asks.
+	- A command that the hook cannot read: `env -S`, or a shell nested more than 4 levels deep. The hook does not know whether such a command throws work away, reads a secret, or changes the proof.
+3. **It enforces the subagent policy** on every `Agent` call. See [Subagent roles](#subagent-roles).
 
-A revisão reprova a correção quando um revisor lançado depois da conclusão dela entrega relatório fora do formato ou com gravidade `alta` ou `média`. A reprovação termina quando uma correção lançada depois dessa revisão recebe uma revisão no formato com gravidade `baixa` ou `nenhuma`. Para a reprovação, o hook só considera as chamadas `Agent` lançadas depois do último `commit`, `cherry-pick`, `revert` ou `am` do agente principal. Push, merge e PR não apagam a reprovação. Se o hook não consegue ler o transcript, a chamada roda em `opus` com `high`. A linha `Escala:` leva a `correcao` a `xhigh` quando cita o `ts` de duas linhas do log com `result` igual a `falhou` na mesma `phase`. Com `Escala:` válida, a chamada roda em `opus`, ou em `fable` se ela pediu `fable`. Um fork fica de fora. O `hooks/logs.js` é o código comum dos hooks do log.
+Some examples of what the hook does:
 
-Nenhum hook dispara `/compact` nem `/clear`. Você digita os dois.
+| Call | Result |
+| --- | --- |
+| `echo done >> decisions.tsv` | Denied |
+| `cat decisions.tsv` | Allowed |
+| `git reset --hard HEAD~1` | Asks you |
+| `cat .env` | Asks you |
+| `cat .env.example` | Allowed |
+
+#### The commit gate
+
+`portao.js` acts on publications. A publication is `git commit`, `merge`, `cherry-pick`, `revert`, `am`, or `push`, and also `gh pr create`, `gh pr merge`, or `origin pr create`. For the main agent, the gate requires these things:
+
+- **A test proof for code.** The `teste` command from `.claude/alicerce.json` must have exited with 0 after the last change. The last result counts. The command counts only when it runs alone, from the root of the worktree where the agent publishes. A trailing `2>&1` is fine. A test run in the background counts once its notification reports the exit code. A project without a valid `.claude/alicerce.json` cannot publish code. A push, a merge, or a PR needs the proof only when the window has a commit by a subagent.
+- **A red run before the green one, for a fix.** A fix is a `fix:` commit, or the work of a subagent with `Papel: correcao`. The agent must show the test failing for the defect, then passing after the fix.
+- **One review read for a change in a `risco` path.** The read is an `Agent` call on `opus` or `fable` with `Papel: revisao`, launched after the first risky change and finished. The gate reads the model and the effort that actually ran from the subagent transcript, not the ones the agent requested. One read per window is enough.
+- **A commit message that starts with `type(scope): subject`.** The types are `feat`, `fix`, `docs`, `style`, `refactor`, `perf`, `test`, `build`, `ci`, `chore`, and `revert`. The scope is optional. `fixup!`, `squash!`, `amend!`, `Merge `, and `Revert "` also pass. The gate reads the first `-m`, a heredoc, or a `-F` file.
+
+The window starts at the last accepted publication by the main agent that has a change after it. A change is an `Edit`, `Write`, or `NotebookEdit` that succeeded, by the main agent or by a subagent, on a file outside the logs. A commit by a subagent also counts as a change. Small commits in a row share one proof.
+
+Three examples, with a test command of `npm test`:
+
+| Command | State | Result |
+| --- | --- | --- |
+| `git commit -m "feat(app): add greeting"` | The agent edited a file after the last green run. | Denied. The green test is missing. |
+| `git commit -m "feat(app): add greeting"` | `npm test` exited with 0 after the edit. | Allowed. |
+| `git commit -m "add greeting"` | Any. | Denied. The message must start with `type(scope): subject`. |
+
+A subagent can commit, cherry-pick, revert, apply patches with `am`, and merge locally without the proof. The gate denies a subagent's push and PR. The main agent's next publication then proves the subagent's work. The gate also denies a command that publishes to different worktrees. Publish once per command.
+
+The gate proves that the test ran and passed. It does not judge whether the test is good, and it does not see changes that a shell command makes. To publish without the proof, run the command yourself with `!` in front. The gate checks only the commands that agents call.
+
+#### What `stop.js` asks for
+
+The hook runs when the agent ends a turn. It returns the turn at most once, so the agent keeps working. It asks for these things:
+
+- **A log line.** A session that edited project files, with `Edit`, `Write`, or `NotebookEdit`, in the main agent or in a subagent, must leave at least one line in the log. If the agent stops again without one, the hook writes a line with `result` set to `open` itself.
+- **A closing line for each open item.** When the session wrote an `open` line and no later line cites its full `ts`, the hook lists it.
+- **A current resume note.** When a session logs more than one phase, the hook asks for a resume note at `.audit/<slug>-resume.md`. Once the note exists, its `Fase atual:` line must name the phase of the newest log line from the session. The hook reads only that line, and it does not write the note.
+
+### Subagent roles
+
+Every `Agent` call starts with `Papel: <role>` on the first line of the prompt. `Papel` is Portuguese for role. The role sets the `effort`. The hook ignores the `effort` that the call passes, replaces it, and tells you. A call without a known role, or without a `model` of `opus`, `fable`, or `sonnet`, is denied.
+
+For example, this call asks for `sonnet` with `xhigh`:
+
+```text
+Agent(subagent_type: "general-purpose", model: "sonnet", effort: "xhigh", prompt: "Papel: mecanica\nObjetivo: renomear foo para bar.")
+```
+
+The hook runs it as `sonnet` with `high`, and shows you this message:
+
+```text
+alicerce: papel mecanica -> sonnet/high (reescrito de xhigh)
+```
+
+The roles and their effort:
+
+| Role | Use it for | `effort` |
+| --- | --- | --- |
+| `desenho` | A new phase, new code, concurrency, a state machine. | `xhigh` |
+| `diagnostico` | A root cause, a mechanism. | `xhigh` |
+| `prosa` | Documentation, including `alicerce:technical-writer`. | `xhigh` |
+| `correcao` | Fixing review findings. | `high` |
+| `localizacao` | Finding where something is, or who calls it. | `high` |
+| `mecanica` | A trivial edit, a rename. | `high` |
+| `verificacao` | Checking the work: run the check, read the real value. | `high` |
+| `revisao` | A risk read, `alicerce:comment-sicko`, and the trail audit of `/alicerce:show-me-your-work`. | `high` |
+
+Three more rules apply:
+
+- `alicerce:technical-writer` always runs on `sonnet`. The hook replaces the `model` of the call. It also requires the role `prosa` for this agent and the role `revisao` for `alicerce:comment-sicko`.
+- For the role `correcao`, the hook sets the `model` and the `effort` from the prompt, and it ignores the request. The call runs on `opus` with `high` when any of these holds:
+	- The prompt has no finding, or a finding is missing one of the six fields of `regras/achado.md`.
+	- A `Correção` or a `Teste` has no quoted code, in backticks or in a code block, or starts with an absence word such as `nenhum`, `não`, or `sem`.
+	- The phrase `em aberto` appears anywhere in the prompt.
+	- A finding has an ambiguous shape, such as a repeated field.
+	- A review failed the last correction. That happens when a reviewer launched after the correction returns a report out of format, or with severity `alta` or `média`.
+
+	Otherwise, the call runs on `sonnet` with `medium`.
+- A second prompt line, `Escala: <reason>`, raises `correcao` to `xhigh` on `opus`. The line must cite the `ts` of two log lines with `result` set to `falhou` in the same `phase`, from the last 24 hours, with no newer line of that phase that has another result.
 
 ### Playbooks
 
-Um playbook é um arquivo com os passos de um tipo de tarefa. O agente lê o playbook pelo caminho quando a tarefa casa com ele. Essa leitura precisa da regra de permissão que o `/alicerce:setup` soma.
+A playbook is a file with the steps for one kind of task. The rules list the playbooks, and the agent opens the file when the task matches. That read needs the permission rule that `/alicerce:setup` adds.
 
-| Tarefa | Arquivo | O que o distingue |
+| Task | File | What sets it apart |
 | --- | --- | --- |
-| Correção de bug | `playbooks/bug-fix.md` | O agente reproduz o bug e faz busca binária da causa. |
-| Feature | `playbooks/feature.md` | O plano lista as propriedades do requisito e o teste que prova cada uma, antes do código. Num caminho de `risco`, a lista é obrigatória e vai no brief da leitura de risco. Um checkpoint de vazão vem antes de dividir o trabalho. Só uma frente grande e independente vai para subagente. |
-| Refatoração | `playbooks/refactoring.md` | Um teste de caracterização fixa o comportamento antes de a estrutura mudar. |
-| Protótipo | `playbooks/prototype.md` | Código descartável num diretório isolado. A saída é uma decisão de desenho. |
-| Antes do commit | `playbooks/antes-do-commit.md` | O teste do projeto passa depois da última mudança. Uma correção mostra antes o teste que falha. Um caminho de risco pede uma leitura por janela, que confere se cada propriedade do plano tem um teste. O `portao.js` confere. |
-| Abrir um PR | `playbooks/opening-a-pr.md` | Título `type(scope): subject`, corpo com menos de 40 linhas e PR pronto para revisão. |
-| Retomada de sessão | `playbooks/session-pickup.md` | O agente lê a trilha anterior e não refaz trabalho concluído. |
-| Pausar com segurança | `playbooks/pause-safely.md` | Vale quando você pede uma pausa, pergunta se pode digitar `/clear` ou fala em sessão nova. Um commit `chore(wip):`, quando o teste passa, e uma nota de retomada em `.audit/<slug>-resume.md`. |
-| Execução autônoma | `playbooks/autonomous-run.md` | Uma condição de saída verificável, definida antes da primeira iteração. |
+| Bug fix | `playbooks/bug-fix.md` | The agent reproduces the bug itself and bisects the cause. |
+| Feature | `playbooks/feature.md` | The plan lists the properties of the requirement and the test that proves each one, before any code. In a `risco` path, the list is required and goes into the brief of the risk read. A parallelism checkpoint comes before the work is split. Only a large, independent front goes to a subagent. |
+| Refactoring | `playbooks/refactoring.md` | A characterization test fixes the behavior before the structure changes. |
+| Prototype | `playbooks/prototype.md` | Throwaway code in an isolated folder. The output is a design decision. |
+| Before the commit | `playbooks/antes-do-commit.md` | The project test passes after the last change. A fix shows the failing test first. A `risco` path gets one read per window, which checks that each property of the plan has a test. `portao.js` enforces the proof. |
+| Opening a PR | `playbooks/opening-a-pr.md` | The title is `type(scope): subject`. The body has fewer than 40 lines. The PR opens ready for review. |
+| Session pickup | `playbooks/session-pickup.md` | The agent reads the previous trail and does not redo finished work. |
+| Pause safely | `playbooks/pause-safely.md` | It applies when you ask for a pause, ask whether you can type `/clear`, or mention a new session. A `chore(wip):` commit when the test passes, and a resume note at `.audit/<slug>-resume.md`. |
+| Autonomous run | `playbooks/autonomous-run.md` | A verifiable exit condition, defined before the first iteration. |
 
-### Skills e agentes
+For example, you ask the agent to fix a bug, and it follows `bug-fix`. It reproduces the bug itself and narrows the cause by elimination. It writes a test that fails because of the defect, and it delegates the fix to a subagent with `Papel: correcao`. Then the commit gate asks for the red run before the green one.
 
-Skills e agentes levam o prefixo `alicerce:`.
+### Skills and agents
 
-| Nome | Tipo | O que faz |
+Skills and agents carry the prefix `alicerce:`.
+
+| Name | Type | What it does |
 | --- | --- | --- |
-| `/alicerce:technical-writing` | Skill | O padrão de escrita para documentação, PR e commit: Diátaxis, estilo Google para desenvolvedores, regras STE e Global English. |
-| `/alicerce:no-comments` | Skill | Dispara o `alicerce:comment-sicko` sobre um diff e corrige os achados aceitos. Roda uma vez por PR, antes de abrir, e quando você pede. Nenhum hook exige essa passada. |
-| `/alicerce:show-me-your-work` | Skill | No fim de trabalho longo ou desassistido, audita o log contra o transcript e manda outro modelo revisar a trilha. |
-| `/alicerce:travar` | Skill | Acha os erros que os agentes repetem no repositório, pelo `decisions.tsv`, pelos commits e pelas suas correções. Trava cada erro na camada mais alta que funciona: arquitetura, tipos, hook ou lint, teste e, por último, texto. Prova cada trava contra um erro real do passado. Mantém a tabela que liga cada regra ao que a impõe em `.claude/rules/travas.md`, que o Claude Code carrega em toda sessão do projeto. Nos modos padrão e `acceptEdits`, cada edição dessa tabela pede a sua aprovação. Roda só quando você chama. |
-| `/alicerce:raio-de-impacto` | Skill | Acha o que uma mudança pode quebrar fora do diff e prova, rodando código real, o fato de que a segurança dela depende. Numa mudança grande, roda uma leitura em `opus`. |
-| `/alicerce:setup` | Skill | Configura o plugin depois de instalar e declara o comando que prova o projeto, com lint e testes, e os caminhos de risco dele no `.claude/alicerce.json`. Num projeto vazio, monta antes a base de testes e lint. Roda só quando você chama. |
-| `/alicerce:retomar [caminho da nota]` | Skill | Retoma o trabalho pela nota de retomada, depois de um `/clear`. Escolhe a nota nesta ordem: o caminho passado, a nota do `<slug>` da branch e a nota que o `session-start.js` informou. Lê a nota, as últimas 20 linhas do `decisions.tsv` e dos `.audit/*.tsv` da raiz, o `git status` e o `git log`, e segue o playbook `session-pickup`. Não abre log por um caminho tirado da nota. Responde com o objetivo, a fase, o próximo passo e as divergências entre a nota e o repositório. Sempre pergunta antes de continuar o trabalho. Roda só quando você chama. |
-| `alicerce:technical-writer` | Agente | O dono da documentação. Carrega a skill `technical-writing` e tem `Bash` e `PowerShell` para rodar o que documenta. Roda sempre em `sonnet`, e o `guard.js` troca o `model` da chamada. |
-| `alicerce:comment-sicko` | Agente | Apaga comentários e marca com `MUST KILL` o código que precisa mudar para dispensar o comentário. Não escreve código de aplicação. |
+| `/alicerce:setup` | Skill | Configures the plugin after install. It writes `.claude/alicerce.json` with the command that proves your project, lint and tests together, and your risk paths. In an empty project, it first builds a test and lint base. It runs only when you call it. |
+| `/alicerce:technical-writing` | Skill | The writing standard for documentation, PR descriptions, and commit messages: Diátaxis, Google developer style, Simplified Technical English rules, and Global English. |
+| `/alicerce:no-comments` | Skill | Sends `alicerce:comment-sicko` over a diff and fixes the findings you accept. It runs once per PR, before you open it, and whenever you ask. No hook requires this pass. |
+| `/alicerce:show-me-your-work` | Skill | At the end of long or unattended work, audits the decision log against the transcript and asks another model to review the trail. |
+| `/alicerce:travar` | Skill | Finds the errors that agents repeat in your repository, from `decisions.tsv`, the commits, and your corrections. It locks each error at the highest layer that works: architecture, types, hook or lint, test, and, last, text. It proves each lock against a real past error. It keeps the table that ties each rule to what enforces it in `.claude/rules/travas.md`, which Claude Code loads in every session of the project. In the default and `acceptEdits` permission modes, each edit to that table asks for your approval. It runs only when you call it. |
+| `/alicerce:raio-de-impacto` | Skill | Finds what a change can break outside the diff, and proves with real code the fact its safety depends on. On a large change, it runs a read on `opus`. |
+| `/alicerce:retomar [note path]` | Skill | Resumes work from a resume note after `/clear`. It picks the note in this order: the path you pass, the note for the `<slug>` of the branch, and the note that `session-start.js` reported. It reads the note, the last 20 lines of `decisions.tsv` and of the `.audit/*.tsv` files at the repository root, `git status`, and `git log`, and follows the playbook `session-pickup`. It always asks before it continues. It runs only when you call it. |
+| `alicerce:technical-writer` | Agent | Owns the documentation. It loads the skill `technical-writing`, and it has `Bash` and `PowerShell` to run what it documents. It always runs on `sonnet`. |
+| `alicerce:comment-sicko` | Agent | Deletes comments, and marks with `MUST KILL` the code that must change so the comment is no longer needed. It does not write application code. |
 
-### Log de decisões
+### Decision log
 
-Cada decisão vira uma linha no `decisions.tsv`, na raiz do repositório de trabalho. A raiz é a pasta mais próxima com `.git`, subindo a partir da pasta da sessão. Fora de um repositório, o log fica na pasta da sessão. Com vários esforços ao mesmo tempo, cada um usa um `.audit/<slug-da-tarefa>.tsv`.
+The agent records each decision as one line in `decisions.tsv`, at the root of the working repository. The root is the nearest folder with a `.git`, searching up from the session folder. Outside a repository, the log sits in the session folder. For parallel efforts, each effort uses its own `.audit/<task-slug>.tsv`.
 
-Cada linha tem seis colunas: `ts`, `phase`, `decision`, `why`, `evidence` e `result`. O log é só de acréscimo. Uma decisão errada recebe uma linha nova que a substitui. Uma pendência é uma linha com `result` igual a `open`, e outra linha a fecha citando o `ts` completo dela.
+A line has six columns: `ts`, `phase`, `decision`, `why`, `evidence`, and `result`. The log only grows. A wrong decision gets a new line that replaces it.
 
-O `scripts/log.js` é o único escritor do log:
+`scripts/log.js` is the only writer of the log:
 
 ```text
 node <plugin>/scripts/log.js decisions.tsv <phase> <decision> <why> <evidence> <result>
 ```
 
-`<plugin>` é a raiz do plugin. O caminho dela muda a cada versão instalada. As regras entregues já trazem o comando com o caminho certo. O script carimba o `ts`, escreve o cabeçalho no primeiro uso e põe cada célula numa linha só.
+`<plugin>` is the plugin root. Its path changes with each installed version, so the rules that the agent receives already carry the right path. The script stamps the `ts`, writes the header on first use, and puts each cell on one line. It also prefixes with a single quote any cell that starts with `=`, `+`, `-`, or `@`, so a spreadsheet does not read it as a formula.
 
-No primeiro uso num repositório, as regras mandam o agente acrescentar estas linhas ao `.gitattributes`. Com elas, branches que acrescentam linhas ao log se juntam sem conflito:
+For example, the agent runs this command:
+
+```text
+node <plugin>/scripts/log.js decisions.tsv checkout "queue payment retries instead of retrying inline" "inline retry charged the customer twice in 2 of 5 runs" "tests/payment.test.js:41" "tests green"
+```
+
+The log then holds these lines. Tabs separate the columns:
+
+```text
+ts	phase	decision	why	evidence	result
+2026-12-18T00:53:27Z	checkout	queue payment retries instead of retrying inline	inline retry charged the customer twice in 2 of 5 runs	tests/payment.test.js:41	tests green
+```
+
+A line with `result` set to `open` is a pending item. A later line closes it by citing the full `ts` of the pending line in the `evidence` column. Here, the first line is pending, and the second line closes it:
+
+```text
+2026-12-18T00:53:28Z	checkout	payment retry rule has only fixed-example tests	the rule holds for every input, so a property test fits better	tests/payment.test.js:41	open
+2026-12-18T00:53:29Z	checkout	add a property test for the payment retry rule	5 of 5 generated runs charge the customer once	closes 2026-12-18T00:53:28Z	tests green
+```
+On first use in a repository, the rules tell the agent to add these lines to `.gitattributes`. With them, branches that add lines to the log merge without a conflict:
 
 ```text
 decisions.tsv text eol=lf merge=union
 .audit/*.tsv text eol=lf merge=union
 ```
 
-### Fechamento do turno
+### Turn closing
 
-Todo turno que usa `Edit`, `Write`, `NotebookEdit`, `Bash` ou `PowerShell` termina com o fechamento. O fechamento diz o que o agente não fez (`nao-fez`), o que deduziu (`deduziu`) e o que pulou ou deixou para trás (`pulou`). Cada item vira uma linha. Uma categoria sem item leva o item `nenhum`. O agente grava o fechamento por último, depois do log de decisões. A resposta final mostra os itens na tabela `| Fechamento | Item | Motivo |`.
+Every turn that uses `Edit`, `Write`, `NotebookEdit`, `Bash`, or `PowerShell` ends with a closing. The closing says what the agent did not do (`nao-fez`), what it inferred (`deduziu`), and what it skipped or left behind (`pulou`). Each item is one line. A category with nothing to report gets the item `nenhum`. The agent writes the closing last, after the decision log. The final reply shows the items in a table with the columns `Fechamento`, `Item`, and `Motivo`.
 
-O agente grava cada item com o `scripts/fechamento.js`. Cada chamada acrescenta uma linha e cria a pasta quando ela falta:
+The agent writes each item with `scripts/fechamento.js`. Each call appends one line and creates the folder when it is missing:
 
 ```text
-node <plugin>/scripts/fechamento.js <sessao> <agente> <nao-fez|deduziu|pulou> <item> <motivo>
+node <plugin>/scripts/fechamento.js <session> <agent> <nao-fez|deduziu|pulou> <item> <reason>
 ```
 
-O agente principal usa `principal` como `<agente>`, e um subagente usa o `agent_id` dele. As regras entregues já trazem o comando com a sessão e o agente preenchidos. O arquivo é o `.audit/fechamento.jsonl` na raiz do checkout principal do repositório, mesmo dentro de uma worktree. Fora de git, ele fica na pasta onde o comando roda. Cada linha é um objeto JSON com `ts`, `sessao`, `agente`, `categoria`, `item` e `motivo`.
+The main agent uses `principal` as the `<agent>`, and a subagent uses its `agent_id`. The rules that the agent receives already carry the session and the agent. For example:
 
-O `hooks/fechamento.js` confere o fechamento em `Stop` e em `SubagentStop`, quando o agente usou uma dessas cinco ferramentas. O fechamento atual são os itens deste agente nesta sessão gravados depois da última chamada a essas ferramentas que não gravou item. Uma chamada gravou item quando um item deste agente foi gravado entre ela e a próxima chamada a essas ferramentas. Se falta uma das três categorias no fechamento atual, o hook devolve o turno. O motivo traz o comando e pede a tabela. Na tentativa seguinte ao próprio bloqueio, com `stop_hook_active` e o motivo do `fechamento.js` como o feedback de parada mais recente do transcript, o hook grava `não declarado` nas categorias que faltam e avisa você. O hook devolve o turno no máximo duas vezes. A segunda acontece quando o `stop.js` bloqueia na mesma parada e termina depois do `fechamento.js`: o feedback do `stop.js` fica por último, e o `fechamento.js` cobra mais uma vez. A terceira parada sempre libera. Um turno só de texto depois do fechamento passa.
+```text
+node <plugin>/scripts/fechamento.js <session> principal pulou "mutation test on the payment module" "no mutation tool installed"
+```
 
-Para que branches que acrescentam itens se juntem sem conflito, ponha a linha `.audit/*.jsonl text eol=lf merge=union` no `.gitattributes`. As regras não pedem essa linha ao agente.
+The call appends this line to `.audit/fechamento.jsonl`:
+
+```json
+{"ts":"2026-12-18T00:46:17.038Z","sessao":"<session>","agente":"principal","categoria":"pulou","item":"mutation test on the payment module","motivo":"no mutation tool installed"}
+```
+
+The file sits at the root of the repository's main checkout, even inside a worktree. Outside git, it sits in the folder where the command runs.
+
+The hook `hooks/fechamento.js` checks the closing on `Stop` and `SubagentStop`. If a category is missing, it returns the turn and shows the command. If the agent stops again without the closing, the hook writes `não declarado` for the missing categories and warns you.
+
+To merge branches that add items without a conflict, add the line `.audit/*.jsonl text eol=lf merge=union` to `.gitattributes`. The rules do not ask the agent for this line.
 
 ### Scripts
 
-- `scripts/install.js`: os três comandos do `/alicerce:setup`. O `--migrar-para-plugin` tira a versão 2, o `--permissao` soma a regra de leitura e o `--check-plugin` confere o que sobrou.
-- `scripts/adesao.js`: conta nos transcripts quanto as regras são cumpridas, quanto os hooks agiram e quantos tokens cada papel gastou em cada modelo.
-- `scripts/mede-inicio.js`: mede o tempo do hook de início em 10 execuções.
+- `scripts/install.js` holds the commands behind `/alicerce:setup`. `--permissao` adds the read rule to `settings.json`. `--migrar-para-plugin` removes a leftover script-based install from an older version, and `--check-plugin` checks that nothing is left.
+- `scripts/adesao.js` counts, in your Claude Code transcripts, how well the agents follow the rules, how often the hooks acted, and how many tokens each role spent on each model. It takes `--desde YYYY-MM-DD`, `--projetos <folder>`, and `--json`.
+- `scripts/mede-inicio.js` measures the session start hook in 10 runs and prints the median in milliseconds.
 
-## Requisitos
+## Run the tests
 
-- Claude Code, com a CLI `claude`.
-- `node` no `PATH`. Os hooks e os scripts são em Node.
-- `git`. O Claude Code clona o marketplace pelo git. O repositório é público e não pede credenciais.
-- A CLI do GitHub (`gh`) autenticada, se você quer que o playbook `opening-a-pr` abra PR.
-
-O alicerce foi instalado e medido em Windows 11, com Claude Code 2.1.332 e Node 26.13.1.
-
-## Instalar
-
-1. Adicione o marketplace:
-
-	```text
-	claude plugin marketplace add jbravobr/alicerce
-	```
-
-2. Instale o plugin:
-
-	```text
-	claude plugin install alicerce@alicerce
-	```
-
-3. Confira a instalação:
-
-	```text
-	claude plugin list
-	```
-
-	A lista traz `alicerce@alicerce` com a versão do `plugin.json` e o status `enabled`.
-
-4. Numa sessão do Claude Code, rode `/alicerce:setup`. Um plugin não declara permissões, e sem a regra de leitura o agente não lê os playbooks. O `/alicerce:setup` roda três comandos do `scripts/install.js` e mostra a saída de cada um. Numa máquina sem a versão 2, as saídas são estas:
-
-	```text
-	nada a migrar
-	somada: Read(~/.claude/plugins/cache/alicerce/**)
-	nada da v2 fora do plugin
-	```
-
-	Com `CLAUDE_CONFIG_DIR` definido, o `/alicerce:setup` grava a regra no `settings.json` dessa pasta.
-
-	Depois, o `/alicerce:setup` pergunta qual é o comando que prova o projeto aberto, com lint e testes, e quais caminhos são de risco, e grava o `.claude/alicerce.json`. Num projeto vazio, ele pergunta a linguagem e o gerenciador de pacotes e monta a base de testes e lint antes de gravar, e depois faz o commit dela. Rode-o em cada projeto e ponha o arquivo no git. Sem ele, o agente não faz commit de código:
-
-	```json
-	{ "teste": "npm run lint && npm test", "risco": ["src/pagamento"] }
-	```
-
-5. Abra uma sessão nova. A regra de leitura vale a partir dela.
-
-## Atualizar
-
-A atualização automática vem desligada para marketplaces de fora da Anthropic. Para atualizar à mão, siga estes passos:
-
-1. Busque a versão nova do marketplace:
-
-	```text
-	claude plugin marketplace update alicerce
-	```
-
-2. Atualize o plugin:
-
-	```text
-	claude plugin update alicerce@alicerce
-	```
-
-	Se você já tem a versão mais nova, a saída diz `alicerce is already at the latest version`.
-
-3. Abra uma sessão nova. As regras da versão nova chegam a partir dela.
-
-Para atualizar da versão 3 para a 4, rode `/alicerce:setup` uma vez em cada projeto. A versão 4 nega o commit de código do agente até o projeto declarar o comando de teste no `.claude/alicerce.json`. Nas outras atualizações, você não precisa rodar o `/alicerce:setup` de novo, porque a regra de leitura cobre todas as versões no cache. Para receber as versões novas sem esses comandos, ligue a atualização automática do marketplace `alicerce` em **Marketplaces**, dentro do `/plugin`.
-
-## Migrar da versão 2
-
-A versão 2 se instalava por script e copiava regras, skills, agentes e hooks para `~/.claude`. Junto com o plugin, cada hook dessa cópia rodaria em dobro. Para migrar, siga estes passos:
-
-1. Siga os passos de [Instalar](#instalar). O primeiro comando do `/alicerce:setup` tira a versão 2.
-2. Se a saída tiver uma linha `aviso:`, um arquivo seu está diferente do plugin e ficou no lugar. Compare esse arquivo com o do plugin. Apague o arquivo à mão. Rode o `/alicerce:setup` de novo.
-3. Confira que o último comando imprimiu `nada da v2 fora do plugin`.
-4. Abra uma sessão nova.
-
-Antes de mudar um arquivo, o `install.js` guarda a versão anterior com o sufixo `.antes-do-plugin`.
-
-## Rodar os testes
-
-1. Clone o repositório:
+1. Clone the repository:
 
 	```text
 	git clone https://github.com/jbravobr/alicerce.git
 	```
 
-2. Na pasta `alicerce` do clone, rode as suítes de unidade:
+2. In the `alicerce` folder of the clone, run the unit suites:
 
 	```text
 	node tests/run.js
 	```
 
-	O comando imprime a contagem de cada uma das nove suítes e sai com 1 se um caso falha. Na versão 4.1.0, a última linha é `total: 1369 ok, 0 falha(s)`.
+	The command prints the count for each of the nine suites and exits with 1 if a case fails. The last line has the form `total: <n> ok, <m> falha(s)`.
 
-As suítes chamam os hooks e os scripts com entradas fixas. A `propriedade.test.js` gera as entradas a partir de uma semente fixa, que a variável `ALICERCE_SEMENTE` troca. Nenhuma suíte abre sessão nem chama modelo.
+The suites call the hooks and the scripts with fixed inputs. `propriedade.test.js` generates its inputs from a fixed seed, which the variable `ALICERCE_SEMENTE` changes. No suite opens a session or calls a model.
 
-> **Atenção.** O `tests/e2e.js` custa tokens. Ele abre dezessete sessões reais com `claude -p --model sonnet`, na sua máquina e fora de contêiner. Cada sessão roda no modo de permissão `default` e libera só as ferramentas do caso.
+> **Warning.** `tests/e2e.js` costs tokens. It runs real Claude Code sessions with `claude -p --model sonnet` on your machine. Each session runs in the permission mode `default` and allows only the tools of its case.
 
-Para conferir o plugin instalado em sessões reais, siga estes passos:
+To check the installed plugin in real sessions, follow these steps:
 
-1. Siga os passos de [Instalar](#instalar).
-2. Na pasta do clone, rode `node tests/e2e.js`. Cada linha da saída começa com `ok` ou `FALHA`, seguida do nome do caso e da prova.
+1. Follow the steps in [Install](#install).
+2. In the folder of the clone, run `node tests/e2e.js`. Each output line starts with `ok` or `FALHA`, followed by the case name and the evidence.
 
-Para repetir um caso só, passe o nome dele, como em `node tests/e2e.js regras-na-sessao`.
+To run one case, pass its name, as in `node tests/e2e.js regras-na-sessao`.
 
-Para provar a versão de uma branch antes de ela chegar à `master`, defina `ALICERCE_PLUGIN_DIR` com a pasta do clone. A sessão carrega o plugin dessa pasta, com `--plugin-dir`, e desliga o plugin instalado.
+To prove the version of a branch before it reaches `master`, set `ALICERCE_PLUGIN_DIR` to the folder of the clone. The session loads the plugin from that folder with `--plugin-dir` and turns off the installed plugin.
 
-## Limites conhecidos
+## License and credit
 
-- O hook entrega as regras, mas o modelo decide se segue. As regras novas valem só numa sessão nova.
-- Os hooks falham abertos. Uma falha libera a chamada que o hook devia conferir e mostra um aviso. No `portao.js`, um transcript ausente ou ilegível libera a publicação sem prova.
-- O `portao.js` prova que o comando de teste rodou e passou. Ele não prova que o teste é bom, nem que ele cobre a mudança. Uma execução vermelha por outro motivo também conta como o vermelho de uma correção.
-- O `portao.js` confia no comando do `.claude/alicerce.json`. Quem troca esse comando por um que sempre passa desliga a prova. Confira esse arquivo no diff, ou ponha `.claude/alicerce.json` na lista `risco`.
-- O `portao.js` só vê mudança feita por `Edit`, `Write` e `NotebookEdit`, e commit de subagente. Um arquivo mudado por comando de shell depois do teste verde vai ao commit sem teste novo. O mesmo vale para o resultado de um `merge` seguido de push.
-- O `portao.js` reconhece a correção pelo type `fix` da mensagem e pelo `Papel: correcao`. Uma correção com outro type, feita pelo agente principal, passa sem a execução vermelha.
-- Nenhum hook confere que a correção proposta esteja certa. O `relatorio.js` só confere que o campo `Correção` existe. Uma correção fechada e errada vai para o `sonnet`, e o teste do projeto é que pode achar o erro.
-- O `guard.js` escolhe o `model` da `correcao` só pelos achados e pelos sinais que a seção [Hooks](#hooks) lista. Ele ignora o resto do prompt. Uma tarefa de desenho escrita em prosa, ao lado de achados fechados, vai para o `sonnet`.
-- Nenhum hook obriga o agente principal a delegar a correção. Se ele corrige no modelo da própria sessão, a escolha de `model` e `effort` do `guard.js` não roda, e o `portao.js` só confere a prova.
-- Depois das 2 recusas, o `relatorio.js` deixa passar o relatório fora do formato. Para o `portao.js`, essa leitura conta, porque ele não lê o que a leitura achou.
-- O `portao.js` conta como leitura qualquer chamada `Agent` em `opus` ou `fable` com `Papel: revisao` que não é o sicko. A auditoria de trilha da `/alicerce:show-me-your-work` e a leitura da `/alicerce:raio-de-impacto` usam esse papel e contam.
-- Gravar os achados de gravidade baixa como linhas `open`, em vez de corrigir, é instrução do playbook **Antes do commit** e das regras. Nenhum hook confere.
-- Uma leitura ou um teste em segundo plano conta para o `portao.js` só depois da notificação de conclusão. Uma publicação feita antes dessa notificação é negada.
-- O `portao.js` nega o comando que publica em duas worktrees, mas não vê a segunda quando a pasta dela vem de variável ou de laço, ou quando o `git` roda atrás de `timeout` ou `env -C`. Faça uma publicação por comando.
-- Duas frentes de trabalho na mesma sessão usam a mesma prova. Uma mudança da frente B depois do teste da frente A pede o teste de novo antes da publicação de A, porque o `portao.js` não separa as frentes.
-- O `portao.js` confere a mensagem de todo `git commit` que ele consegue ler: `-m`, heredoc e arquivo do `-F`. Num repositório com convenção própria de mensagem, faça o commit você mesmo, com `!`.
-- O `portao.js` não confere a mensagem montada por variável, como `-m "$MSG"`, nem a escrita no editor.
-- Um commit do agente principal que o `portao.js` só reconhece pelo texto bruto, como `timeout 60 git commit`, passa pela prova mas não recomeça a janela.
-- O `portao.js` não reconhece a publicação feita por alias do git (`git ci`), por `gh api`, por um script em arquivo (`bash deploy.sh`) ou por texto ofuscado.
-- O motivo do `stop.js` traz até 60 caracteres da decisão de cada pendência. Esse texto vem do log, que pode chegar de uma branch de terceiros.
-- Um commit que você faz com `!` não recomeça a janela do `portao.js`. A próxima publicação do agente ainda vê as mudanças anteriores e pede a prova delas.
-- Para publicar sem a prova, rode o comando você mesmo no prompt, com `!` na frente, como em `! git commit -m "docs(readme): corrige link"`. O `portao.js` confere só os comandos que os agentes chamam.
-- O `guard.js` nega por engano um comando que cita o log sem escrever nele, como um `node -e` com o nome do log no texto. Ele também nega o `log.js` chamado por variável ou por caminho relativo depois de um `cd`. Para seguir, leia o log com `cat`, `grep` ou `Get-Content`, e grave pelo `log.js` com o caminho literal.
-- O `guard.js` confere a família do modelo, não o papel do subagente. O hook escolhe o modelo só da `correcao` e do `alicerce:technical-writer`. Nos outros papéis, uma tarefa de julgamento em `sonnet` com `low` passa, e o hook só troca o `effort`.
-- A trava de push forçado é uma expressão regular. Um alias do git passa por ela.
-- No `git checkout <nome>` sem `--`, o `guard.js` separa arquivo de branch só pelo disco. Um arquivo que ainda não existe no disco não pede confirmação. Uma branch com o nome de um arquivo existente pede.
-- No shell, o `guard.js` olha só o nome `alicerce.json`, não a pasta. Um `cd .claude` seguido de uma escrita por outro nome passa. Uma escrita num `alicerce.json` de outra pasta pede confirmação.
-- O `guard.js` não pede confirmação para um programa que lê o `.env` ou escreve no `alicerce.json` por código, como `node -e` ou `python -c`.
-- No `glob` do `Grep`, um sufixo de `.env` fora da lista da seção [Hooks](#hooks) só pede confirmação quando o último segmento do `glob` começa com `.env.`. `.env.qa` e `.env.qa*` pedem confirmação. `*.qa` passa.
-- Num comando com aspas sem fechamento, o `guard.js` lê o resto do comando depois da aspa como uma palavra só. Um comando do git que descarta trabalho, uma leitura de `.env` ou uma escrita no `alicerce.json` nesse resto passa. A trava do log e a do push forçado leem o texto bruto e seguem valendo.
-- O `/alicerce:setup` grava o `.claude/alicerce.json`. O `guard.js` pede uma confirmação nessa gravação.
-- O `integrity.js` aceita qualquer acréscimo, mesmo fora do formato. Ele roda só depois de `Bash` e `PowerShell`, então uma alteração feita por outra ferramenta só volta no próximo comando de shell.
-- O `stop.js` conta só edições feitas por `Edit`, `Write` e `NotebookEdit`. Um arquivo mudado pelo shell não conta.
-- A regra do `stop.js` vale em todo repositório onde a sessão edita, e o hook cria o `decisions.tsv` quando ele não existe.
-- O `stop.js` confere só a linha `Fase atual:` da nota de retomada. Ele não confere o resto do conteúdo, e uma nota que só tem essa linha, com a fase certa, passa.
-- Sem nota, ou com a nota em `Fase atual: concluído`, o `stop.js` não cobra uma sessão que gravou linhas de uma fase só. Um `/clear` depois dessa sessão perde o plano que estava só no contexto.
-- O `stop.js` compara a data de modificação da nota em `Fase atual: concluído` com o `ts` do log. Um `git checkout` que reescreve uma nota antiga dá a ela a hora do checkout, e o hook deixa de cobrar essa nota.
-- A nota de retomada é versionada e pode chegar de uma branch de terceiros. A `/alicerce:retomar` lê essa nota como texto do projeto. Por isso, a skill sempre pergunta antes de continuar, mesmo quando a nota registra uma autorização.
-- No modo sem linha `start` desta sessão num log, linhas de outra execução gravadas depois do início desta contam como desta sessão, para as pendências e para a nota.
-- Com HEAD destacado ou fora de git, o slug muda a cada sessão. Nesse caso, a `/alicerce:retomar` não acha a nota pelo slug e usa a nota que o `session-start.js` informou.
-- Os hooks do log valem só para `decisions.tsv` e `.audit/*.tsv`.
-- As cópias do log ficam na pasta temporária do usuário, ao alcance de qualquer processo dele. Contra adulteração deliberada, a barreira é o histórico no servidor git. Neste repositório, a branch `master` recusa push forçado e deleção e exige histórico linear.
-- A segunda opinião usa outro modelo do mesmo fornecedor, porque o Claude Code só oferece modelos Claude. A garantia é mais fraca que a revisão por outro fornecedor, pedida no original.
-- O `tests/e2e.js` lê os transcripts em `~/.claude/projects` e não segue o `CLAUDE_CONFIG_DIR`.
-- Os casos que leem o transcript e o log reais do pm-interview rodam só na máquina onde esses arquivos existem. Em outra máquina, eles pulam: três casos no `tests/portao.test.js` e um no `tests/hooks.test.js`. Ali, o total do `node tests/run.js` fica quatro abaixo do número citado em **Rodar os testes**.
-- A recusa de `Edit` e `Write` no log e as confirmações de push forçado, de git que descarta trabalho, de segredo e de prova têm só testes de unidade, sem caso de ponta a ponta. O mesmo vale para a linha `open` automática e para os eventos `resume` e `compact`. Nenhum teste cobre o `/alicerce:setup` como skill, o agente `alicerce:comment-sicko` e a junção de branches com `merge=union`.
-- O `pre-compact.js` e o aviso da nota de retomada têm só testes de unidade. Nenhum teste de ponta a ponta prova que o Claude Code segue no resumo as instruções do hook.
-- O `session-start.js` e o `pre-compact.js` ignoram um arquivo de `.audit/` cujo nome tem espaço ou outro caractere que não seja letra, dígito, ponto, hífen ou sublinhado. Esse arquivo não aparece no aviso da sessão nova nem nas instruções da compactação, porque o nome dele entraria no contexto do modelo.
-- A [documentação oficial dos hooks do Claude Code](https://code.claude.com/docs/en/hooks) não diz como o stdout do `PreCompact` se combina com o texto de `/compact <texto>`. No Claude Code 2.1.332, o código junta os dois, separados por uma linha em branco. Uma versão futura pode mudar isso.
-- Linux e macOS não foram testados.
+alicerce adapts and translates the plugin [pstack, by Lauren Tan](https://github.com/cursor/plugins/tree/main/pstack), published under the MIT license in the Cursor plugins repository. The adaptation kept eight of the original principles and replaced the review by another vendor with a review by another model. It also added the hooks, the test suites, and the decision log in every session.
 
-## Licença e crédito
-
-O alicerce adapta e traduz o plugin [pstack, de Lauren Tan](https://github.com/cursor/plugins/tree/main/pstack), publicado sob licença MIT no repositório de plugins do Cursor. A adaptação manteve oito dos princípios do original e trocou a revisão por outro fornecedor pela revisão por outro modelo. Ela também acrescentou os hooks, as suítes de teste e o registro de decisões em toda sessão.
-
-O plugin é distribuído sob a licença MIT. O arquivo [`LICENSE-MIT`](LICENSE-MIT) traz o aviso de copyright e o texto da licença. Quem redistribuir os arquivos deve manter os dois.
+The plugin is distributed under the MIT license. The file [`LICENSE-MIT`](LICENSE-MIT) holds the copyright notice and the license text. Anyone who redistributes the files must keep both.
