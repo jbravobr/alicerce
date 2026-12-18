@@ -1,7 +1,6 @@
 {
   "name": "alicerce",
   "owner": { "name": "jbravobr" },
-  "description": "Marketplace do alicerce: regras de engenharia, playbooks e guardrails para agentes de código.",
   "plugins": [
     {
       "name": "alicerce",
