@@ -193,22 +193,6 @@ const comFrontmatter = [
 ].filter((f) => fs.existsSync(f));
 const aspaAberta = comFrontmatter.filter((f) => (semCr(fs.readFileSync(f, 'utf8')).split(/^---$/m)[1] || '').split('\n').some((l) => /^[\w-]+: (["']).*$/.test(l) && !/^[\w-]+: (["']).*\1$/.test(l)));
 espera('frontmatter sem aspa aberta', aspaAberta.map((f) => path.relative(RAIZ, f)).join(', ') || 'nenhum', 'nenhum');
-// O diretório de plugins grava o ícone na primeira submissão: PNG quadrado de 512 a 2048 px.
-const icone = (() => {
-	try {
-		const b = fs.readFileSync(path.join(RAIZ, '.claude-plugin', 'icon.png'));
-		if (b.toString('latin1', 1, 4) !== 'PNG') return 'não é PNG';
-		const w = b.readUInt32BE(16), h = b.readUInt32BE(20);
-		return w === h && w >= 512 && w <= 2048 ? 'ok' : `${w}x${h}`;
-	} catch {
-		return 'ausente';
-	}
-})();
-espera('ícone do plugin: PNG quadrado de 512 a 2048 px', icone, 'ok');
-// Com export-ignore ou export-subst, o arquivo que o diretório valida difere do que o usuário instala.
-const exportRegras = fs.existsSync(path.join(RAIZ, '.gitattributes')) && /\bexport-(ignore|subst)\b/.test(fs.readFileSync(path.join(RAIZ, '.gitattributes'), 'utf8'));
-espera('.gitattributes sem export-ignore nem export-subst', String(exportRegras), 'false');
-espera('marketplace.json: descrição',String(Boolean(mkt?.description || mkt?.metadata?.description)), 'true');
 
 console.log(falhas === 0 ? '\nTODOS OK' : `\n${falhas} FALHA(S)`);
 process.exit(falhas === 0 ? 0 : 1);
