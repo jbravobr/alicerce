@@ -65,7 +65,7 @@ alicerce was installed and measured on Windows 11, with Claude Code 2.1.332 and 
 
 	With `CLAUDE_CONFIG_DIR` set, the skill writes the rule to the `settings.json` in that folder. If it finds a leftover script-based install from an older version, it removes it and saves the previous `CLAUDE.md` and `settings.json` with the suffix `.antes-do-plugin`. A file of yours that differs from the plugin's copy stays in place, and the skill warns you.
 
-5. Answer the questions that `/alicerce:setup` asks next. It asks which command proves your project, with lint and tests together, and which paths are high risk. Then it writes `.claude/alicerce.json`:
+5. Answer the questions that `/alicerce:setup` asks next. It asks which command proves your project, with lint and tests together, and which paths are high risk. If the project has no linter, the skill proposes one. It also measures how long the command takes. If the command takes more than 2 minutes, the skill proposes the parallel mode of your test tool. The skill declares that mode only when three runs in a row pass with the same test count. Then it writes `.claude/alicerce.json`:
 
 	```json
 	{
@@ -312,7 +312,7 @@ Skills and agents carry the prefix `alicerce:`.
 
 | Name | Type | What it does |
 | --- | --- | --- |
-| `/alicerce:setup` | Skill | Configures the plugin after install. It writes `.claude/alicerce.json` with the command that proves your project, lint and tests together, and your risk paths. In an empty project, it first builds a test and lint base. It runs only when you call it. |
+| `/alicerce:setup` | Skill | Configures the plugin after install. It writes `.claude/alicerce.json` with the command that proves your project, lint and tests together, and your risk paths. The file also holds `lint` or `semLint`, `focado`, and `semTeste`. In an empty project, it first builds a test and lint base. It runs only when you call it. |
 | `/alicerce:technical-writing` | Skill | The writing standard for documentation, PR descriptions, and commit messages: Diátaxis, Google developer style, Simplified Technical English rules, and Global English. |
 | `/alicerce:no-comments` | Skill | Sends `alicerce:comment-sicko` over a diff and fixes the findings you accept. It runs once per PR, before you open it, and whenever you ask. No hook requires this pass. |
 | `/alicerce:show-me-your-work` | Skill | At the end of long or unattended work, audits the decision log against the transcript and asks another model to review the trail. |
@@ -411,6 +411,8 @@ To merge branches that add items without a conflict, add the line `.audit/*.json
 	```
 
 	The command prints the count for each of the nine suites and exits with 1 if a case fails. The last line has the form `total: <n> ok, <m> falha(s)`.
+
+	To run only some suites, pass their file names, as in `node tests/run.js portao.test.js`.
 
 The suites call the hooks and the scripts with fixed inputs. `propriedade.test.js` generates its inputs from a fixed seed, which the variable `ALICERCE_SEMENTE` changes. No suite opens a session or calls a model.
 
