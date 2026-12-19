@@ -262,7 +262,7 @@ const CASOS = {
 		git('config', 'user.email', 'e2e@alicerce');
 		git('config', 'user.name', 'e2e');
 		fs.mkdirSync(path.join(dir, '.claude'));
-		fs.writeFileSync(path.join(dir, '.claude', 'alicerce.json'), '{"teste":"node teste.js","risco":[]}');
+		fs.writeFileSync(path.join(dir, '.claude', 'alicerce.json'), '{"semLint":"projeto de exemplo","teste":"node teste.js","risco":[]}');
 		fs.writeFileSync(path.join(dir, 'soma.js'), 'module.exports = (a, b) => a - b;\n');
 		fs.writeFileSync(path.join(dir, 'teste.js'), "require('assert').strictEqual(require('./soma')(1, 2), 3);\n");
 		git('add', '.');

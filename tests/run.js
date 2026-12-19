@@ -1,11 +1,18 @@
-// Roda todas as suítes de unidade e imprime a contagem medida.
-// Uso: node tests/run.js        Sai com 1 se algum caso falhar.
+// Roda as suítes de unidade e imprime a contagem medida.
+// Uso: node tests/run.js [suíte.test.js ...]        Sem nome, roda todas. Sai com 1 se algum caso falhar.
 // Todo número de casos citado em commit ou no log sai desta saída.
 
 const path = require('path');
 const { spawnSync } = require('child_process');
 
-const SUITES = ['hooks.test.js', 'portao.test.js', 'install.test.js', 'log.test.js', 'adesao.test.js', 'plugin.test.js', 'fechamento.test.js', 'relatorio.test.js', 'propriedade.test.js'].filter((f) => require('fs').existsSync(path.join(__dirname, f)));
+const TODAS = ['hooks.test.js', 'portao.test.js', 'install.test.js', 'log.test.js', 'adesao.test.js', 'plugin.test.js', 'fechamento.test.js', 'relatorio.test.js', 'propriedade.test.js'].filter((f) => require('fs').existsSync(path.join(__dirname, f)));
+const pedidas = process.argv.slice(2);
+const desconhecidas = pedidas.filter((f) => !TODAS.includes(f));
+if (desconhecidas.length) {
+	console.error(`suíte desconhecida: ${desconhecidas.join(', ')}`);
+	process.exit(127);
+}
+const SUITES = pedidas.length ? pedidas : TODAS;
 let ok = 0;
 let falhas = 0;
 for (const suite of SUITES) {

@@ -47,7 +47,8 @@ const PASSOS = {
 	correcaoDelegada,
 };
 const MUDAM = ['mudanca', 'risco', 'commitDeSubagente'];
-const sequencia = (nomes) => nomes.map((nome, i) => PASSOS[nome](T(i), i));
+const AVALIADO = ['propriedade', 'mutacao'].map((tipo) => evento.avaliacao(T(1000), tipo, true));
+const sequencia = (nomes) => [...AVALIADO, ...nomes.map((nome, i) => PASSOS[nome](T(i), i))];
 const passos = (n, entre = Object.keys(PASSOS)) => varios(sorteia(n), () => um(entre));
 const sem = (...fora) => Object.keys(PASSOS).filter((nome) => !fora.includes(nome));
 const julga = (nomes, mensagem = 'feat: x', prova = PROVA) => decide(sequencia(nomes), analisa(`git commit -m "${mensagem}"`), { indice: ['src/a.js'], arvore: [], prova });
@@ -170,8 +171,30 @@ const PROPRIEDADES = {
 		const nomes = [...passos(6, sem('risco')), um(['mudanca', 'publicacao']), 'vermelho', ...passos(4, ['publicacao', 'leitura', 'vermelho']), 'mudanca', ...passos(4, ['mudanca', 'correcaoDelegada', 'vermelho', 'verde']), 'verde'];
 		return [nomes.join(' '), julga(nomes, 'fix: x').libera];
 	},
+	'uma mudança só em caminho sem teste não muda a decisão': () => {
+		const prova = { ...PROVA, semTeste: ['docs'] };
+		const nomes = [...passos(8), 'mudanca', ...passos(6)];
+		const eventos = sequencia(nomes);
+		const docs = varios(1 + sorteia(4), () => evento.mudanca(T(sorteia(nomes.length + 2)) + 30e3, 'docs/a.md', 'principal'));
+		const mensagem = um(['feat: x', 'fix: x', 'chore: x']);
+		const pede = (lista) => JSON.stringify(decide(lista, analisa(`git commit -m "${mensagem}"`), { indice: ['src/a.js'], arvore: [], prova }));
+		return [`${mensagem}: ${nomes.join(' ')}`, pede(eventos) === pede([...eventos, ...docs])];
+	},
+	'um teste focado nunca vale como o teste completo': () => {
+		const nomes = [...passos(8), um(MUDAM), ...passos(6, sem('verde'))];
+		const focados = varios(1 + sorteia(4), () => evento.focado(T(sorteia(nomes.length + 2)) + 30e3, sorteia(2) === 1, undefined, 'npx x a'));
+		const r = decide([...sequencia(nomes), ...focados], analisa('git commit -m "feat: x"'), { indice: ['src/a.js'], arvore: [], prova: PROVA });
+		return [nomes.join(' '), falta(r, 'verde')];
+	},
+	'um feat ou fix sem avaliação nunca publica código': () => {
+		const tipo = um(['propriedade', 'mutacao']);
+		const nomes = [...passos(8), ...(tipo === 'mutacao' ? ['risco'] : []), 'verde'];
+		const eventos = sequencia(nomes).filter((e) => e.tipo !== 'avaliacao' || e.avalia !== tipo);
+		const r = decide(eventos, analisa(`git commit -m "${um(['feat: x', 'fix(a)!: x', 'fixup! feat: x'])}"`), { indice: ['src/a.js'], arvore: [], prova: PROVA });
+		return [`${tipo}: ${nomes.join(' ')}`, falta(r, tipo)];
+	},
 	'um projeto sem comando de teste válido nunca publica código': () => {
-		const problema = um(['ausente', 'ilegivel', 'comando', 'risco']);
+		const problema = um(['ausente', 'ilegivel', 'comando', 'lint', 'risco', 'semTeste', 'focado']);
 		const nomes = [...passos(8), 'verde'];
 		return [`${problema}: ${nomes.join(' ')}`, !julga(nomes, 'feat: x', { problema }).libera];
 	},

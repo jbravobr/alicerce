@@ -36,8 +36,10 @@ for (const [comando, esperado, dialeto] of [
 	['git commit -F msg.txt', 'publica commit'],
 	['git commit', 'publica commit'],
 	["git commit -m \"$(cat <<'EOF'\nfeat: x\n\nCo-Authored-By: y\nEOF\n)\"", 'publica commit msg=feat: x'],
-	["git commit -m \"$(cat <<EOF\nfeat: $X\nEOF\n)\"", 'publica commit'],
-	['git commit -qa -m "chore: trilha`n`ncorpo"; git log --oneline -1', 'publica commit todos'],
+	["git commit -m \"$(cat <<EOF\nfeat: $X\nEOF\n)\"", 'publica commit msg=feat: $X'],
+	["git commit -m 'feat(`a`): aceita $X'", 'publica commit msg=feat(`a`): aceita $X'],
+	['git commit -m "$TIPO: x"', 'publica commit'],
+	['git commit -qa -m "chore: trilha`n`ncorpo"; git log --oneline -1', 'publica commit todos msg=chore: trilha`n`ncorpo'],
 	['echo $(date) && git push', 'publica'],
 	['git push origin main', 'publica'],
 	['git -C ../wt push', `publica pasta=${path.join('..', 'wt')}`],
@@ -279,6 +281,9 @@ const COMMIT = analisa('git commit -m "feat: x"');
 const PUSH = analisa('git push');
 const FIX = analisa('git commit -m "fix: x"');
 const SEM_FATOS = { indice: [], arvore: [], prova: { teste: 'npm test', risco: ['hooks'] } };
+const avaliou = (min, tipo, valida = true) => evento.avaliacao(T(min), tipo, valida);
+const AVALIADO = [avaliou(1000, 'propriedade'), avaliou(1000, 'mutacao')];
+const focado = (min, passou, comando = 'npx vitest run a.test.js', raiz) => evento.focado(T(min), passou, raiz, comando);
 const fatosCom = (mais) => ({ ...SEM_FATOS, ...mais });
 const veredito = (r) => (r.libera ? 'libera' : `nega: ${r.falta.join(', ')}`);
 for (const [nome, eventos, acao, fatos, esperado] of [
@@ -350,7 +355,71 @@ for (const [nome, eventos, acao, fatos, esperado] of [
 	['árvore ilegível com -a', [], analisa('git commit -a -m "chore: x"'), fatosCom({ arvore: null }), 'nega: verde, leitura'],
 	['subagente ilegível e commit', [], COMMIT, fatosCom({ subagentesIlegiveis: 1 }), 'nega: verde'],
 	['subagente ilegível e push', [], PUSH, fatosCom({ subagentesIlegiveis: 1 }), 'nega: verde'],
+]) espera(`decide: ${nome}`, tenta(() => veredito(decide([...AVALIADO, ...eventos], acao, fatos))), esperado);
+const DOCS = fatosCom({ prova: { teste: 'npm test', risco: ['hooks'], semTeste: ['docs', 'README.md'] } });
+const docsCom = (mais) => ({ ...DOCS, ...mais });
+const DOC = analisa('git commit -m "docs: x"');
+for (const [nome, eventos, acao, fatos, esperado] of [
+	['fix com vermelho e verde focados e o completo verde', [focado(1, false), mudanca(2), focado(3, true), verde(4)], FIX, SEM_FATOS, 'libera'],
+	['fix com vermelho focado sem o verde dele', [focado(1, false), mudanca(2), verde(4)], FIX, SEM_FATOS, 'nega: vermelho'],
+	['fix com o verde focado de outro comando', [focado(1, false), mudanca(2), focado(3, true, 'npx vitest run b.test.js'), verde(4)], FIX, SEM_FATOS, 'nega: vermelho'],
+	['fix com o verde focado antes do vermelho', [focado(1, true), focado(2, false), mudanca(3), verde(4)], FIX, SEM_FATOS, 'nega: vermelho'],
+	['fix com vermelho focado de uma mudança já publicada', [focado(1, false), mudanca(2), verde(3), publicacao(4), mudanca(5), focado(6, true), verde(7)], FIX, SEM_FATOS, 'nega: vermelho'],
+	['o verde focado não prova o projeto', [mudanca(1), focado(2, true)], COMMIT, SEM_FATOS, 'nega: verde'],
+	['o vermelho focado não derruba o verde completo', [mudanca(1), verde(2), focado(3, false)], COMMIT, SEM_FATOS, 'libera'],
+	['fix com o verde focado só em outra worktree', [focado(1, false, undefined, 'aqui'), mudanca(2), focado(3, true, undefined, 'outra'), { ...verde(4), raiz: 'aqui' }], FIX, fatosCom({ raiz: 'aqui' }), 'nega: vermelho'],
+	['só documentação sem teste', [mudanca(1, 'docs/a.md')], DOC, docsCom({ indice: ['docs/a.md'] }), 'libera'],
+	['documentação e log', [mudanca(1, 'README.md')], DOC, docsCom({ indice: ['README.md', 'decisions.tsv'] }), 'libera'],
+	['documentação depois do verde não o derruba', [mudanca(1), verde(2), mudanca(3, 'docs/a.md')], COMMIT, docsCom({ indice: ['src/a.js', 'docs/a.md'] }), 'libera'],
+	['documentação junto de código sem teste', [mudanca(1, 'docs/a.md')], DOC, docsCom({ indice: ['docs/a.md', 'src/a.js'] }), 'nega: verde'],
+	['documentação no índice e código mudado na janela', [mudanca(1)], DOC, docsCom({ indice: ['docs/a.md'] }), 'nega: verde'],
+	['md fora dos caminhos declarados', [mudanca(1, 'regras/a.md')], DOC, docsCom({ indice: ['regras/a.md'] }), 'nega: verde'],
+	['documentação sem caminho declarado', [mudanca(1, 'docs/a.md')], DOC, fatosCom({ indice: ['docs/a.md'] }), 'nega: verde'],
+	['git add de documentação no mesmo comando', [], analisa('git add docs/a.md && git commit -m "docs: x"'), docsCom({ nomeados: ['docs/a.md'], arvore: ['docs/a.md'] }), 'libera'],
+	['git add de caminho que o portão não sabe ler', [], analisa('git add . && git commit -m "docs: x"'), docsCom({ nomeados: [null], arvore: ['docs/a.md'] }), 'nega: verde'],
+	['-a com documentação e código', [], analisa('git commit -am "docs: x"'), docsCom({ arvore: ['docs/a.md', 'src/a.js'] }), 'nega: verde'],
+	['-a só com documentação', [], analisa('git commit -am "docs: x"'), docsCom({ arvore: ['docs/a.md'] }), 'libera'],
+	['commit de subagente conta, qualquer que seja o arquivo', [commitDeSubagente(1)], PUSH, DOCS, 'nega: verde'],
+]) espera(`decide: ${nome}`, tenta(() => veredito(decide([...AVALIADO, ...eventos], acao, fatos))), esperado);
+for (const [nome, eventos, acao, fatos, esperado] of [
+	['feat sem avaliação', [mudanca(1), verde(2)], COMMIT, SEM_FATOS, 'nega: propriedade'],
+	['feat com as duas avaliações', [mudanca(1), verde(2), avaliou(3, 'propriedade'), avaliou(4, 'mutacao')], COMMIT, SEM_FATOS, 'libera'],
+	['feat fora de risco não pede mutação', [mudanca(1), verde(2), avaliou(3, 'propriedade')], COMMIT, SEM_FATOS, 'libera'],
+	['feat em caminho de risco pede mutação', [risco(1), verde(2), agente(2.5), avaliou(3, 'propriedade')], COMMIT, SEM_FATOS, 'nega: mutacao'],
+	['feat em caminho de risco com mutação avaliada', [risco(1), verde(2), agente(2.5), avaliou(3, 'propriedade'), avaliou(4, 'mutacao')], COMMIT, SEM_FATOS, 'libera'],
+	['risco só no índice pede mutação', [mudanca(1), verde(2), agente(2.5), avaliou(3, 'propriedade')], COMMIT, fatosCom({ indice: ['hooks/a.js'] }), 'nega: mutacao'],
+	['refactor em caminho de risco não pede mutação', [risco(1), verde(2), agente(2.5)], analisa('git commit -m "refactor: x"'), SEM_FATOS, 'libera'],
+	['projeto sem risco declarado não pede mutação', [risco(1), verde(2), avaliou(3, 'propriedade')], COMMIT, fatosCom({ prova: { teste: 'npm test', risco: [] } }), 'libera'],
+	['feat com avaliação incompleta', [mudanca(1), verde(2), avaliou(3, 'propriedade', false), avaliou(4, 'mutacao')], COMMIT, SEM_FATOS, 'nega: propriedade'],
+	['avaliação de uma janela já publicada', [mudanca(1), verde(2), avaliou(2.1, 'propriedade'), avaliou(2.2, 'mutacao'), publicacao(3), mudanca(4), verde(5)], COMMIT, SEM_FATOS, 'nega: propriedade'],
+	['commits seguidos usam a mesma avaliação', [mudanca(1), verde(2), avaliou(2.1, 'propriedade'), avaliou(2.2, 'mutacao'), publicacao(3)], COMMIT, fatosCom({ indice: ['src/b.js'] }), 'libera'],
+	['refactor não pede avaliação', [mudanca(1), verde(2)], analisa('git commit -m "refactor: x"'), SEM_FATOS, 'libera'],
+	['fix também pede avaliação', [vermelho(1), mudanca(2), verde(3)], FIX, SEM_FATOS, 'nega: propriedade'],
+	['push de feat de subagente pede avaliação', [commitDeSubagente(1), verde(2)], PUSH, SEM_FATOS, 'nega: propriedade'],
+	['push de commit de subagente com assunto ilegível', [evento.commitDeSubagente(T(1), 'git commit -m "$MSG"', 'subagente'), verde(2)], PUSH, SEM_FATOS, 'nega: propriedade'],
+	['push de commit de subagente com o assunto num arquivo', [evento.commitDeSubagente(T(1), 'git commit -F msg.txt', 'subagente'), verde(2)], PUSH, SEM_FATOS, 'nega: propriedade'],
+	['push de commit de subagente com assunto por substituição', [evento.commitDeSubagente(T(1), 'git commit -m "$(cat msg.txt)"', 'subagente'), verde(2)], PUSH, SEM_FATOS, 'nega: propriedade'],
+	['push de commit de subagente com variável no heredoc', [evento.commitDeSubagente(T(1), 'git commit -F - <<EOF\n$MSG\nEOF', 'subagente'), verde(2)], PUSH, SEM_FATOS, 'nega: propriedade'],
+	['só log com assunto ilegível depois de um chore de código', [mudanca(1), verde(2), publicacao(3)], analisa('git commit'), fatosCom({ indice: ['decisions.tsv'] }), 'libera'],
+	['só documentação com assunto ilegível depois de um chore de código', [mudanca(1), verde(2), publicacao(3)], analisa('git commit -m "$MSG"'), docsCom({ indice: ['docs/a.md'] }), 'libera'],
+	['push de chore de subagente não pede avaliação', [evento.commitDeSubagente(T(1), 'git commit -m "chore: b"', 'subagente'), verde(2)], PUSH, SEM_FATOS, 'libera'],
+	['feat só de documentação não pede avaliação', [mudanca(1, 'docs/a.md')], COMMIT, docsCom({ indice: ['docs/a.md'] }), 'libera'],
 ]) espera(`decide: ${nome}`, tenta(() => veredito(decide(eventos, acao, fatos))), esperado);
+for (const [comando, esperado] of [
+	['git add docs/a.md && git commit -m "docs: x"', 'docs/a.md'],
+	['cd docs && git add a.md && git commit -m "docs: x"', 'docs/a.md'],
+	['cd docs && git add ../src/a.js && git commit -m "docs: x"', 'src/a.js'],
+	['git -C docs add a.md && git commit -m "docs: x"', 'docs/a.md'],
+	['git commit -m "docs: x" -- docs/a.md', 'docs/a.md'],
+	['git add -A docs && git commit -m "docs: x"', '?'],
+	['git add . && git commit -m "docs: x"', '.'],
+	['cd docs && git add :/ && git commit -m "docs: x"', '?'],
+	['git add docs/{a,../../src/a.js} && git commit -m "docs: x"', '?'],
+	['git add docs/$X && git commit -m "docs: x"', '?'],
+	['cd docs && cd $X && git add a.js && git commit -m "docs: x"', '?'],
+	['git rm docs/a.md && git commit -m "docs: x"', '?'],
+	['node gera.js && git add docs/a.md && git commit -m "docs: x"', 'docs/a.md ?'],
+]) espera(`nomeados(${JSON.stringify(comando)})`, tenta(() => [...new Set(analisa(comando).nomeados.map((n) => (n === null ? '?' : n.replace(/\\/g, '/'))))].join(' ')), esperado);
 for (const [mensagem, ok] of [
 	['fix(hooks): arruma coisa', true],
 	['feat: x', true],
@@ -377,9 +446,9 @@ for (const [mensagem, ok] of [
 	const a = analisa(`foo ${'gh '.repeat(5000)}x`);
 	espera('analisa: 5 mil palavras gh levam menos de 1 s', Date.now() - t0 < 1000 && a.brutos.size === 0, true);
 }
-espera('decide: 300 mil eventos não estouram a pilha', tenta(() => veredito(decide(new Array(300000).fill(mudanca(1)), COMMIT, SEM_FATOS))), 'nega: verde');
+espera('decide: 300 mil eventos não estouram a pilha', tenta(() => veredito(decide(new Array(300000).fill(mudanca(1)), COMMIT, SEM_FATOS))), 'nega: verde, propriedade');
 
-const { leProva, emRisco, ehOTeste } = require(path.join(__dirname, '..', 'hooks', 'prova.js'));
+const { leProva, emRisco, ehOTeste, ehFocado } = require(path.join(__dirname, '..', 'hooks', 'prova.js'));
 for (const [arquivo, riscos, esperado] of [
 	['hooks/a.js', ['hooks'], true],
 	['hooks\\a.js', ['hooks/'], true],
@@ -405,6 +474,26 @@ for (const [comando, esperado] of [
 ]) espera(`ehOTeste(${JSON.stringify(comando)})`, ehOTeste(comando, 'npm test'), esperado);
 espera('ehOTeste sem comando declarado', ehOTeste('', undefined), false);
 espera('ehOTeste com lint e teste encadeados', ehOTeste('npm run lint && npm test', 'npm run lint && npm test'), true);
+for (const [comando, esperado] of [
+	['npx vitest run a.test.js', true],
+	['npx vitest run a.test.js 2>&1', true],
+	['npx vitest run', false],
+	['npx vitest runa.test.js', false],
+	['npx vitest run a.test.js | tail', false],
+	['npx vitest run a.test.js && true', false],
+	['npx vitest run a.test.js || true', false],
+	['npx vitest run $(false)', false],
+	['npx vitest run -t "a|b"', true],
+	["npx vitest run -t 'a;b&c'", true],
+	['npx vitest run -t "a$(false)b"', false],
+	["npx vitest run \\'a | tail\\'", false],
+	['npx vitest run "a" | tail "b"', false],
+	['npx vitest run a.test.js &', false],
+	['uv run pytest tests/a.py', true],
+	['uv run ruff check', false],
+	['cd x && npx vitest run a.test.js', false],
+]) espera(`ehFocado(${JSON.stringify(comando)})`, tenta(() => ehFocado(comando, ['npx vitest run', 'uv run pytest'])), esperado);
+espera('ehFocado sem prefixo declarado', tenta(() => ehFocado('npm test', undefined)), false);
 espera('ehOTeste sem o lint declarado', ehOTeste('npm test', 'npm run lint && npm test'), false);
 
 const base = fs.mkdtempSync(path.join(os.tmpdir(), 'alicerce-portao-'));
@@ -431,16 +520,36 @@ for (const [nome, conteudo, esperado] of [
 	['teste com ;', { teste: 'npm test; true' }, 'comando'],
 	['teste com quebra de linha', { teste: 'npm test\ntrue' }, 'comando'],
 	['teste em segundo plano', { teste: 'npm test &' }, 'comando'],
-	['risco que não é lista', { teste: 'npm test', risco: 'hooks' }, 'risco'],
-	['risco com item vazio', { teste: 'npm test', risco: [''] }, 'risco'],
-	['só o teste', { teste: ' npm run lint && npm test 2>&1 ' }, 'npm run lint && npm test []'],
-	['teste e risco, com BOM', '\uFEFF{"teste":"npm test","risco":["hooks"]}', 'npm test ["hooks"]'],
+	['sem lint', { teste: 'npm test' }, 'lint'],
+	['lint fora do teste', { lint: 'npm run lint', teste: 'npm test' }, 'lint'],
+	['só lint, sem teste', { lint: 'npm run lint', teste: 'npm run lint' }, 'lint'],
+	['lint vazio', { lint: '', teste: 'npm test' }, 'lint'],
+	['semLint sem motivo', { semLint: ' ', teste: 'npm test' }, 'lint'],
+	['semLint que não é texto', { semLint: true, teste: 'npm test' }, 'lint'],
+	['semLint com motivo', { semLint: 'a linguagem não tem lint', teste: 'npm test' }, 'npm test []'],
+	['lint no fim do teste', { lint: 'npm run lint', teste: 'npm test && npm run lint' }, 'npm test && npm run lint []'],
+	['lint com dois comandos', { lint: 'ruff check && mypy .', teste: 'ruff check && mypy . && pytest' }, 'ruff check && mypy . && pytest []'],
+	['lint só como parte de outro comando', { lint: 'ruff check', teste: 'echo ruff check && pytest' }, 'lint'],
+	['semTeste que não é lista', { semLint: 'x', teste: 'npm test', semTeste: 'docs' }, 'semTeste'],
+	['semTeste com a raiz', { semLint: 'x', teste: 'npm test', semTeste: ['.'] }, 'semTeste'],
+	['semTeste que sai do projeto', { semLint: 'x', teste: 'npm test', semTeste: ['docs/../..'] }, 'semTeste'],
+	['semTeste dentro do risco', { semLint: 'x', teste: 'npm test', risco: ['hooks'], semTeste: ['hooks/README.md'] }, 'semTeste'],
+	['semTeste que contém o risco', { semLint: 'x', teste: 'npm test', risco: ['docs/legal'], semTeste: ['docs'] }, 'semTeste'],
+	['semTeste que contém a própria configuração', { semLint: 'x', teste: 'npm test', semTeste: ['.claude'] }, 'semTeste'],
+	['focado com &&', { semLint: 'x', teste: 'npm test', focado: 'true && npm test' }, 'focado'],
+	['focado em lista vazia', { semLint: 'x', teste: 'npm test', focado: [] }, 'npm test []'],
+	['focado em lista com item vazio', { semLint: 'x', teste: 'npm test', focado: ['npx vitest run', ''] }, 'focado'],
+	['focado vazio', { semLint: 'x', teste: 'npm test', focado: '' }, 'focado'],
+	['risco que não é lista', { semLint: 'x', teste: 'npm test', risco: 'hooks' }, 'risco'],
+	['risco com item vazio', { semLint: 'x', teste: 'npm test', risco: [''] }, 'risco'],
+	['lint e teste', { lint: 'npm run lint', teste: ' npm run lint && npm test 2>&1 ' }, 'npm run lint && npm test []'],
+	['teste e risco, com BOM', '\uFEFF{"semLint":"x","teste":"npm test","risco":["hooks"]}', 'npm test ["hooks"]'],
 ]) {
 	if (conteudo !== undefined) declara(conteudo);
 	const p = leProva([path.join(base, 'nada'), repo]);
 	espera(`leProva: ${nome}`, p.problema ?? `${p.teste} ${JSON.stringify(p.risco)}`, esperado);
 }
-declara({ teste: 'npm test', risco: ['hooks'] });
+declara({ semLint: 'x', teste: 'npm test', focado: ['npx vitest run', 'npm test --'], risco: ['hooks'], semTeste: ['docs'] });
 git('add', '.');
 git('commit', '-q', '-m', 'chore: base');
 const tr = path.join(base, 'sessao.jsonl');
@@ -479,7 +588,18 @@ function commitAceito(comando = 'git commit -m "feat: x"') {
 	const u = uso('Bash', { command: comando });
 	return [u, resultado(u.message.content[0].id, '[master abc] feat: x')];
 }
-function transcript(...partes) {
+const bash = (comando, saida = 'ok', erro = false) => {
+	const u = uso('Bash', { command: comando });
+	return [u, resultado(u.message.content[0].id, saida, erro)];
+};
+const LOG_JS = path.join(__dirname, '..', 'scripts', 'log.js').replace(/\\/g, '/');
+const avaliaNoLog = (tipo, result = 'não vale', { why = 'só texto', evidence = '-' } = {}) => {
+	const u = uso('Bash', { command: `node ${LOG_JS} decisions.tsv ${tipo} "avaliei" "${why}" "${evidence}" "${result}"` });
+	return [u, resultado(u.message.content[0].id, '')];
+};
+const noFuturo = (linhas) => linhas.map((l) => ({ ...l, timestamp: '2026-03-03T00:00:00.000Z' }));
+const transcript = (...partes) => transcriptCru(...partes, noFuturo([...avaliaNoLog('propriedade'), ...avaliaNoLog('mutacao')]));
+function transcriptCru(...partes) {
 	fs.writeFileSync(tr, [{ ...usuario('oi'), timestamp: '2026-03-01T00:00:00.000Z' }, ...partes.flat()].map((l) => JSON.stringify(l)).join('\n') + '\n');
 }
 function subagente(...partes) {
@@ -539,6 +659,75 @@ for (const [nome, partes, esperado] of [
 	transcript(partes(), editaNoRepo(), testa());
 	espera(`portão: fix com ${nome}`, v('git commit -m "fix: x"'), esperado);
 }
+for (const [nome, partes, esperado] of [
+	['vermelho e verde focados', () => [testa({ comando: 'npm test -- a', saida: 'Exit code 1', erro: true }), editaNoRepo(), testa({ comando: 'npm test -- a' }), testa()], 'livre'],
+	['vermelho focado sem o verde dele', () => [testa({ comando: 'npm test -- a', saida: 'Exit code 1', erro: true }), editaNoRepo(), testa()], 'deny'],
+	['vermelho focado com pipe', () => [testa({ comando: 'npm test -- a | tail', saida: 'Exit code 1', erro: true }), editaNoRepo(), testa({ comando: 'npm test -- a' }), testa()], 'deny'],
+]) {
+	transcript(...partes());
+	espera(`portão: fix com ${nome}`, v('git commit -m "fix: x"'), esperado);
+}
+for (const [nome, partes, esperado] of [
+	['nenhuma avaliação', () => [], 'deny'],
+	['as duas com motivo', () => [avaliaNoLog('propriedade'), avaliaNoLog('mutacao')], 'livre'],
+	['as duas rodadas, com evidência', () => [avaliaNoLog('propriedade', 'rodou', { evidence: 'a.test.js' }), avaliaNoLog('mutacao', 'rodou', { evidence: 'npx stryker' })], 'livre'],
+	['fase e resultado com outra grafia', () => [avaliaNoLog('Propriedade', 'Nao vale'), avaliaNoLog('mutação')], 'livre'],
+	['rodou sem evidência', () => [avaliaNoLog('propriedade', 'rodou', { evidence: ' ' }), avaliaNoLog('mutacao')], 'deny'],
+	['não vale sem motivo', () => [avaliaNoLog('propriedade', 'não vale', { why: '' }), avaliaNoLog('mutacao')], 'deny'],
+	['rodou com evidência vazia de sentido', () => [avaliaNoLog('propriedade', 'rodou', { evidence: '-' }), avaliaNoLog('mutacao')], 'deny'],
+	['não vale com motivo vazio de sentido', () => [avaliaNoLog('propriedade', 'não vale', { why: '-' }), avaliaNoLog('mutacao')], 'deny'],
+	['o log depois de true ||', () => [bash(`true || node ${LOG_JS} d.tsv propriedade a b c "não vale"`)], 'deny'],
+	['a falha do log escondida por ; true', () => [bash(`node ${LOG_JS} /dev/null/x/d.tsv propriedade a b c "não vale" ; true`)], 'deny'],
+	['um argumento a menos', () => [bash(`node ${LOG_JS} d.tsv propriedade a b "não vale" ; node ${LOG_JS} d.tsv mutacao a b c "não vale"`)], 'deny'],
+	['vale, mas não rodou', () => [avaliaNoLog('propriedade', 'vale'), avaliaNoLog('mutacao')], 'deny'],
+	['só citada em echo', () => [bash(`echo node ${LOG_JS} decisions.tsv propriedade a b c "não vale"`), avaliaNoLog('mutacao')], 'deny'],
+	['o log recusou', () => [bash(`node ${LOG_JS} decisions.tsv propriedade a b c "não vale"`, 'Exit code 1', true), avaliaNoLog('mutacao')], 'deny'],
+	['as duas no mesmo comando', () => [bash(`node ${LOG_JS} d.tsv propriedade a b c "não vale" && node ${LOG_JS} d.tsv mutacao a b c "não vale"`)], 'livre'],
+]) {
+	transcriptCru(editaNoRepo(), testa(), ...partes());
+	espera(`portão: feat com ${nome}`, v('git commit -m "feat: x"'), esperado);
+}
+transcriptCru(editaNoRepo(), testa());
+for (const comando of ["git commit -m 'feat: aceita `x`'", "git commit -m 'fix: troca $HOME'", "git commit -m \"$(cat <<'EOF'\nfeat: aceita `x`\nEOF\n)\""]) espera(`portão: sem avaliação, ${comando}`, v(comando), 'deny');
+fs.writeFileSync(path.join(base, 'velha.txt'), 'chore: velha\n');
+for (const [comando, esperado] of [
+	['git commit -m "$MSG"', 'deny'],
+	['git commit -m "$TIPO: x"', 'deny'],
+	['git commit -F nao-existe.txt', 'deny'],
+	['git commit', 'deny'],
+	['git commit --amend --no-edit', 'deny'],
+	['timeout 60 git commit -m "chore: x"', 'deny'],
+	['git commit -m "chore: x" && git commit -m "$MSG"', 'deny'],
+	['git commit -m "chore: x"', 'livre'],
+	['git commit -m "chore: $X"', 'livre'],
+	['git commit -m "Merge $B"', 'livre'],
+	['git commit -F ../velha.txt', 'livre'],
+	["printf 'feat: x' > ../velha.txt && git commit -F ../velha.txt", 'deny'],
+	["cat > ../velha.txt <<'EOF'\nfeat: x\nEOF\ngit commit -F ../velha.txt", 'deny'],
+	["echo x > ../outra.txt && git commit -F ../velha.txt", 'livre'],
+]) espera(`portão: assunto sem avaliação, ${comando}`, v(comando), esperado);
+espera('portão: motivo da avaliação dá o comando do log', String(/log\.js <logfile> propriedade/.test(portao('git commit -m "feat: x"').motivo)), 'true');
+for (const [nome, partes, esperado] of [
+	['sem avaliar a mutação', () => [], 'deny'],
+	['com a mutação avaliada', () => [avaliaNoLog('mutacao', 'rodou', { evidence: 'npx stryker -m hooks/a.js' })], 'livre'],
+]) {
+	transcriptCru(uso('Edit', { file_path: path.join(repo, 'hooks', 'a.js'), old_string: '1', new_string: '2' }), leitura(), testa(), avaliaNoLog('propriedade'), ...partes());
+	espera(`portão: feat em risco ${nome}`, v('git commit -m "feat: x"'), esperado);
+}
+git('reset', '-q', 'a.js');
+fs.mkdirSync(path.join(repo, 'docs'));
+fs.writeFileSync(path.join(repo, 'docs', 'a.md'), 'x\n');
+transcriptCru(uso('Write', { file_path: path.join(repo, 'docs', 'a.md'), content: 'x' }));
+for (const [comando, esperado] of [
+	['git add docs/a.md && git commit -m "docs: x"', 'livre'],
+	['cd docs && git add a.md && git commit -m "docs: x"', 'livre'],
+	['git add docs/a.md a.js && git commit -m "docs: x"', 'deny'],
+	['git add docs/../a.js && git commit -m "docs: x"', 'deny'],
+	['git add . && git commit -m "docs: x"', 'deny'],
+	['git commit --pathspec-from-file=l -m "docs: x"', 'deny'],
+]) espera(`portão: só docs mudou, ${comando}`, v(comando), esperado);
+fs.rmSync(path.join(repo, 'docs'), { recursive: true });
+git('add', 'a.js');
 fs.writeFileSync(path.join(base, 'msg.txt'), '\nfix: x\n\ncorpo\n');
 transcript(editaNoRepo(), testa());
 for (const opcao of ['-F ../msg.txt', '--file ../msg.txt', '--file=../msg.txt']) espera(`portão: fix lido do arquivo de ${opcao}`, v(`git commit ${opcao}`), 'deny');
@@ -749,7 +938,7 @@ git('reset', '-q', '--hard', 'HEAD~1');
 const outro = path.join(base, 'outro');
 fs.mkdirSync(path.join(outro, '.claude'), { recursive: true });
 spawnSync('git', ['init', '-q'], { cwd: outro });
-fs.writeFileSync(path.join(outro, '.claude', 'alicerce.json'), '{"teste":"make test"}');
+fs.writeFileSync(path.join(outro, '.claude', 'alicerce.json'), '{"semLint":"x","teste":"make test"}');
 const editaNoOutro = () => uso('Edit', { file_path: path.join(outro, 'x.js'), old_string: '1', new_string: '2' });
 const commitNoOutro = `cd ${outro.replace(/\\/g, '/')} && git commit -m "feat: x"`;
 for (const [nome, partes, esperado] of [
@@ -775,10 +964,6 @@ espera('portão: entrada que é número', v('', '5'), 'avisa');
 const edita = (arquivo, erro) => {
 	const u = uso('Edit', { file_path: path.join(repo, arquivo), old_string: '1', new_string: '2' });
 	return [u, resultado(u.message.content[0].id, erro ? 'String to replace not found in file.' : 'ok', erro)];
-};
-const bash = (comando, saida = 'ok', erro = false) => {
-	const u = uso('Bash', { command: comando });
-	return [u, resultado(u.message.content[0].id, saida, erro)];
 };
 function completo(comando, extra = {}) {
 	const r = spawnSync('node', [PORTAO], { input: JSON.stringify({ session_id: 's', transcript_path: tr, cwd: repo, hook_event_name: 'PreToolUse', tool_name: 'Bash', tool_input: { command: comando }, ...extra }), encoding: 'utf8' });

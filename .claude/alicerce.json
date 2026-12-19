@@ -1,4 +1,7 @@
 {
+	"semLint": "o plugin não tem package.json nem dependências; falta escolher um lint",
 	"teste": "node tests/run.js",
+	"focado": "node tests/run.js",
+	"semTeste": ["docs"],
 	"risco": ["hooks"]
 }
