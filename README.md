@@ -107,7 +107,7 @@ Auto-update is off by default for this marketplace. To update by hand, follow th
 
 To receive new versions without these commands, turn on auto-update for the `alicerce` marketplace under **Marketplaces** in `/plugin`.
 
-If you update from version 3 to version 4, run `/alicerce:setup` once in each project. Version 4 denies the agent's code commits until the project declares its test command in `.claude/alicerce.json`. The gate also denies them in a project whose `.claude/alicerce.json` has neither `lint` nor `semLint`, such as a file from an older version. Run `/alicerce:setup` again in that project. Other updates need no new run, because the read rule covers every version in the plugin cache.
+If you update from version 3 to version 4, run `/alicerce:setup` once in each project. Version 4 denies the agent's code commits until the project declares its test command in `.claude/alicerce.json`. If you update to version 5, run `/alicerce:setup` again in each project. Version 5 also denies them in a project whose `.claude/alicerce.json` has neither `lint` nor `semLint`. Other updates need no new run, because the read rule covers every version in the plugin cache.
 
 ## Daily use
 
