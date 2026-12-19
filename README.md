@@ -14,7 +14,7 @@ The hook denies the command and returns this reason, shortened:
 Portão do alicerce: falta o teste verde depois da última mudança. Rode `npm test` na raiz da worktree em que você publica, sozinho no comando: com pipe, cd ou outro comando junto ele não conta.
 ```
 
-The reason says that the green test run after the last change is missing. It tells the agent to run `npm test` alone, from the worktree root. The agent runs the test, and if the test passes, the same commit goes through. The reason is in Brazilian Portuguese, like all of the plugin's text. See [Requirements](#requirements).
+The reason says that the green test run after the last change is missing. It tells the agent to run `npm test` alone, from the worktree root. Because the commit is a `feat:`, the full reason also asks for a log line that says whether a property test is worth writing. The agent runs the test and writes the line, and if the test passes, the same commit goes through. The reason is in Brazilian Portuguese, like all of the plugin's text. See [Requirements](#requirements).
 
 ## How it works
 
@@ -68,10 +68,19 @@ alicerce was installed and measured on Windows 11, with Claude Code 2.1.332 and 
 5. Answer the questions that `/alicerce:setup` asks next. It asks which command proves your project, with lint and tests together, and which paths are high risk. Then it writes `.claude/alicerce.json`:
 
 	```json
-	{ "teste": "npm run lint && npm test", "risco": ["src/pagamento"] }
+	{
+		"lint": "npm run lint",
+		"teste": "npm run lint && npm test",
+		"focado": "npx vitest run",
+		"semTeste": ["docs"],
+		"risco": ["src/pagamento"]
+	}
 	```
 
+	- `lint` is the part of `teste` that runs the linter. Give it the same text it has in `teste`, joined to the tests by `&&`. Without it, the gate denies code commits. A project that has no linter gives the reason in `semLint`, in place of `lint`.
 	- `teste` is the command that proves the project. It must exit with 0 only when everything passes. Write it as one command. A pipe, a `;`, or a single `&` hides the exit code, so the commit gate rejects the command. `&&` is fine.
+	- `focado` is optional. It is the start of a command that runs one test, such as `npx vitest run`. Use a list when the project has more than one test runner, such as `["npx vitest run", "uv run pytest"]`. Write each one as one command, without `&&`. A red run and then a green run of the same focused command count as the red run of a fix. A green focused run never replaces the green `teste`.
+	- `semTeste` is optional. It lists paths that no test reads, such as `docs`. A change only in these paths needs no test, and it does not invalidate a green run. A path cannot overlap `risco`, the project root, or `.claude/alicerce.json`.
 	- `risco` lists the paths where a mistake costs a lot. A change under one of them needs a review read before the agent publishes. The list can be empty.
 
 	Run `/alicerce:setup` once in every project, and commit the file. Without it, the agent cannot commit code. In an empty project, the skill first asks for the language and the package manager, builds a test and lint base, and commits it.
@@ -98,7 +107,7 @@ Auto-update is off by default for this marketplace. To update by hand, follow th
 
 To receive new versions without these commands, turn on auto-update for the `alicerce` marketplace under **Marketplaces** in `/plugin`.
 
-If you update from version 3 to version 4, run `/alicerce:setup` once in each project. Version 4 denies the agent's code commits until the project declares its test command in `.claude/alicerce.json`. Other updates need no new run, because the read rule covers every version in the plugin cache.
+If you update from version 3 to version 4, run `/alicerce:setup` once in each project. Version 4 denies the agent's code commits until the project declares its test command in `.claude/alicerce.json`. The gate also denies them in a project whose `.claude/alicerce.json` has neither `lint` nor `semLint`, such as a file from an older version. Run `/alicerce:setup` again in that project. Other updates need no new run, because the read rule covers every version in the plugin cache.
 
 ## Daily use
 
@@ -209,23 +218,25 @@ Some examples of what the hook does:
 `portao.js` acts on publications. A publication is `git commit`, `merge`, `cherry-pick`, `revert`, `am`, or `push`, and also `gh pr create`, `gh pr merge`, or `origin pr create`. For the main agent, the gate requires these things:
 
 - **A test proof for code.** The `teste` command from `.claude/alicerce.json` must have exited with 0 after the last change. The last result counts. The command counts only when it runs alone, from the root of the worktree where the agent publishes. A trailing `2>&1` is fine. A test run in the background counts once its notification reports the exit code. A project without a valid `.claude/alicerce.json` cannot publish code. A push, a merge, or a PR needs the proof only when the window has a commit by a subagent.
-- **A red run before the green one, for a fix.** A fix is a `fix:` commit, or the work of a subagent with `Papel: correcao`. The agent must show the test failing for the defect, then passing after the fix.
+- **A red run before the green one, for a fix.** A fix is a `fix:` commit, or the work of a subagent with `Papel: correcao`. The agent must show the test failing for the defect, then passing after the fix. With `focado`, a red run and then a green run of the same focused command count as that red run. The green focused run does not replace the green `teste`.
 - **One review read for a change in a `risco` path.** The read is an `Agent` call on `opus` or `fable` with `Papel: revisao`, launched after the first risky change and finished. The gate reads the model and the effort that actually ran from the subagent transcript, not the ones the agent requested. One read per window is enough.
+- **An evaluation of the property test and the mutation test, for a `feat:` or `fix:` commit of code.** The agent decides whether the change has a rule that holds for every input, which a property test would check. When the change touches a `risco` path, the agent also decides on a mutation test, which runs only on the changed files. Each decision is a log line that `scripts/log.js` writes, with `phase` set to `propriedade` or `mutacao`. The `result` is `rodou`, with the evidence in `evidence`, or `não vale`, with the reason in `why`. The line counts only when the command calls nothing but the log script. One line for each test per window is enough. A `feat:` or `fix:` commit by a subagent in the window counts as well. The gate checks that the line exists. It does not judge the decision.
 - **A commit message that starts with `type(scope): subject`.** The types are `feat`, `fix`, `docs`, `style`, `refactor`, `perf`, `test`, `build`, `ci`, `chore`, and `revert`. The scope is optional. `fixup!`, `squash!`, `amend!`, `Merge `, and `Revert "` also pass. The gate reads the first `-m`, a heredoc, or a `-F` file.
 
-The window starts at the last accepted publication by the main agent that has a change after it. A change is an `Edit`, `Write`, or `NotebookEdit` that succeeded, by the main agent or by a subagent, on a file outside the logs. A commit by a subagent also counts as a change. Small commits in a row share one proof.
+The window starts at the last accepted publication by the main agent that has a change after it. A change is an `Edit`, `Write`, or `NotebookEdit` that succeeded, by the main agent or by a subagent, on a file outside the logs and outside the `semTeste` paths. A commit by a subagent also counts as a change. Small commits in a row share one proof.
 
-Three examples, with a test command of `npm test`:
+Four examples, with a test command of `npm test`:
 
 | Command | State | Result |
 | --- | --- | --- |
 | `git commit -m "feat(app): add greeting"` | The agent edited a file after the last green run. | Denied. The green test is missing. |
-| `git commit -m "feat(app): add greeting"` | `npm test` exited with 0 after the edit. | Allowed. |
+| `git commit -m "feat(app): add greeting"` | `npm test` exited with 0 after the edit. The log has no `propriedade` line. | Denied. The property-test evaluation is missing. |
+| `git commit -m "feat(app): add greeting"` | `npm test` exited with 0 after the edit. The log has a `propriedade` line. | Allowed. |
 | `git commit -m "add greeting"` | Any. | Denied. The message must start with `type(scope): subject`. |
 
 A subagent can commit, cherry-pick, revert, apply patches with `am`, and merge locally without the proof. The gate denies a subagent's push and PR. The main agent's next publication then proves the subagent's work. The gate also denies a command that publishes to different worktrees. Publish once per command.
 
-The gate proves that the test ran and passed. It does not judge whether the test is good, and it does not see changes that a shell command makes. To publish without the proof, run the command yourself with `!` in front. The gate checks only the commands that agents call.
+The gate proves that the test ran and passed. It does not judge whether the test is good, and it does not see changes that a shell command makes. It does not know whether a red focused run failed for the defect or for another reason, such as a missing test file. To publish without the proof, run the command yourself with `!` in front. The gate checks only the commands that agents call.
 
 #### What `stop.js` asks for
 
@@ -287,7 +298,7 @@ A playbook is a file with the steps for one kind of task. The rules list the pla
 | Feature | `playbooks/feature.md` | The plan lists the properties of the requirement and the test that proves each one, before any code. In a `risco` path, the list is required and goes into the brief of the risk read. A parallelism checkpoint comes before the work is split. Only a large, independent front goes to a subagent. |
 | Refactoring | `playbooks/refactoring.md` | A characterization test fixes the behavior before the structure changes. |
 | Prototype | `playbooks/prototype.md` | Throwaway code in an isolated folder. The output is a design decision. |
-| Before the commit | `playbooks/antes-do-commit.md` | The project test passes after the last change. A fix shows the failing test first. A `risco` path gets one read per window, which checks that each property of the plan has a test. `portao.js` enforces the proof. |
+| Before the commit | `playbooks/antes-do-commit.md` | The project test passes after the last change. The full `teste` runs once, when the change is ready. A fix shows the failing test first. A `risco` path gets one read per window, which checks that each property of the plan has a test. A `feat:` or `fix:` commit logs whether the property test, and for a `risco` path the mutation test, is worth running. `portao.js` enforces the proof. |
 | Opening a PR | `playbooks/opening-a-pr.md` | The title is `type(scope): subject`. The body has fewer than 40 lines. The PR opens ready for review. |
 | Session pickup | `playbooks/session-pickup.md` | The agent reads the previous trail and does not redo finished work. |
 | Pause safely | `playbooks/pause-safely.md` | It applies when you ask for a pause, ask whether you can type `/clear`, or mention a new session. A `chore(wip):` commit when the test passes, and a resume note at `.audit/<slug>-resume.md`. |
