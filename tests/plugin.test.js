@@ -99,7 +99,7 @@ esperado = esperado.replace(
 );
 esperado = esperado.replace(
 	'- Antes de revisão → skill **alicerce:no-comments**.',
-	'- Antes de toda publicação do agente principal (commit, merge, cherry-pick, revert, am, push ou PR) → playbook **Antes do commit**. Um hook nega código sem o teste do projeto verde depois da última mudança.\n- Escrever código → teste, código, resultado. A falha do teste decide a próxima ação, não uma rodada de análise.',
+	'- Antes de toda publicação do agente principal (commit, merge, cherry-pick, revert, am, push ou PR) → playbook **Antes do commit**. A suíte completa só roda aí: um hook nega código sem ela verde depois da última mudança.\n- Escrever código → teste focado, código, resultado. A falha do teste decide a próxima ação, não uma rodada de análise.',
 );
 esperado = esperado.replace('**Fable é exceção.** Roda fora de painel só quando', '**Fable é exceção.** Roda só quando');
 esperado = esperado.replace('| Abrir um PR | `opening-a-pr` |', '| Antes do commit | `antes-do-commit` |\n| Abrir um PR | `opening-a-pr` |');
