@@ -202,7 +202,6 @@ function junta(acao, s) {
 // Primeira linha não vazia: o git tira as linhas em branco do começo da mensagem.
 const assunto = (mensagem) => (mensagem.split('\n').find((l) => l.trim()) || '').trimEnd();
 const dinamica = (texto) => /\$[\w{(]|`/.test(texto);
-// O assunto, ou nada quando o type dele é montado na hora por variável ou substituição.
 function assuntoLegivel(mensagem) {
 	const linha = assunto(mensagem);
 	const comeco = linha.split(/(?<!\$)\(|:/)[0];
@@ -588,9 +587,6 @@ const raizDe = (raizes, pasta) => raizes.find((raiz) => path.relative(caminhoRea
 
 const semAcento = (texto) => texto.normalize('NFD').replace(/\p{M}/gu, '').trim().toLowerCase();
 
-// As linhas do log em que o agente diz se o teste de propriedade ou de mutação valeu a pena.
-// Vale a que rodou, com a evidência, e a que não vale, com o motivo. O comando só pode
-// chamar o log: outro comando junto pula a chamada ou esconde a falha dela.
 function avaliacoesDe(b, ts, r) {
 	const comando = String(b.input?.command || '');
 	if (!r || r.erro || !['Bash', 'PowerShell'].includes(b.name) || !/log\.js/i.test(comando)) return [];
@@ -693,8 +689,6 @@ const ultimo = (eventos, vale) => eventos.reduce((m, e) => (vale(e) ? Math.max(m
 const ehLeitura = (e) => e.tipo === 'revisao' && e.concluido && ehRevisor(e) && ['opus', 'fable'].includes(e.model.toLowerCase());
 const delegouCorrecao = (e) => e.tipo === 'revisao' && e.concluido && lePapel(e.prompt).papel === 'correcao';
 
-// O instante da primeira mudança de risco na janela, -Infinity quando só o git a mostra,
-// ou null quando nada toca um caminho de risco.
 function riscoDesde(janela, arquivos, risco) {
 	if (!risco.length) return null;
 	const mudanca = janela.filter((e) => e.tipo === 'mudanca' && emRisco(e.arquivo, risco)).reduce((m, e) => Math.min(m, e.ts), Infinity);
@@ -704,7 +698,6 @@ function riscoDesde(janela, arquivos, risco) {
 
 function faltaNaAvaliacao(janela, acao, emCaminhoDeRisco) {
 	const doSubagente = janela.filter((e) => e.tipo === 'commit-de-subagente').map((e) => analisa(e.comando));
-	// O arquivo da mensagem de um subagente pode não existir mais: o portão não o lê.
 	const ilegivel = acao.ilegivel || doSubagente.some((a) => a.ilegivel || a.arquivosDeMensagem.length);
 	const mensagens = [acao, ...doSubagente].flatMap((a) => a.mensagens);
 	if (!ilegivel && !mensagens.some((m) => COMPORTAMENTO.test(m))) return [];

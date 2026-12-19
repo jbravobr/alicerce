@@ -360,7 +360,6 @@ const DOCS = fatosCom({ prova: { teste: 'npm test', risco: ['hooks'], semTeste: 
 const docsCom = (mais) => ({ ...DOCS, ...mais });
 const DOC = analisa('git commit -m "docs: x"');
 for (const [nome, eventos, acao, fatos, esperado] of [
-	// O vermelho focado: um teste que falha e depois passa, com o mesmo comando.
 	['fix com vermelho e verde focados e o completo verde', [focado(1, false), mudanca(2), focado(3, true), verde(4)], FIX, SEM_FATOS, 'libera'],
 	['fix com vermelho focado sem o verde dele', [focado(1, false), mudanca(2), verde(4)], FIX, SEM_FATOS, 'nega: vermelho'],
 	['fix com o verde focado de outro comando', [focado(1, false), mudanca(2), focado(3, true, 'npx vitest run b.test.js'), verde(4)], FIX, SEM_FATOS, 'nega: vermelho'],
@@ -369,7 +368,6 @@ for (const [nome, eventos, acao, fatos, esperado] of [
 	['o verde focado não prova o projeto', [mudanca(1), focado(2, true)], COMMIT, SEM_FATOS, 'nega: verde'],
 	['o vermelho focado não derruba o verde completo', [mudanca(1), verde(2), focado(3, false)], COMMIT, SEM_FATOS, 'libera'],
 	['fix com o verde focado só em outra worktree', [focado(1, false, undefined, 'aqui'), mudanca(2), focado(3, true, undefined, 'outra'), { ...verde(4), raiz: 'aqui' }], FIX, fatosCom({ raiz: 'aqui' }), 'nega: vermelho'],
-	// Caminhos sem teste.
 	['só documentação sem teste', [mudanca(1, 'docs/a.md')], DOC, docsCom({ indice: ['docs/a.md'] }), 'libera'],
 	['documentação e log', [mudanca(1, 'README.md')], DOC, docsCom({ indice: ['README.md', 'decisions.tsv'] }), 'libera'],
 	['documentação depois do verde não o derruba', [mudanca(1), verde(2), mudanca(3, 'docs/a.md')], COMMIT, docsCom({ indice: ['src/a.js', 'docs/a.md'] }), 'libera'],
@@ -383,7 +381,6 @@ for (const [nome, eventos, acao, fatos, esperado] of [
 	['-a só com documentação', [], analisa('git commit -am "docs: x"'), docsCom({ arvore: ['docs/a.md'] }), 'libera'],
 	['commit de subagente conta, qualquer que seja o arquivo', [commitDeSubagente(1)], PUSH, DOCS, 'nega: verde'],
 ]) espera(`decide: ${nome}`, tenta(() => veredito(decide([...AVALIADO, ...eventos], acao, fatos))), esperado);
-// Propriedade e mutação: quem decide é o agente, e a decisão fica registrada.
 for (const [nome, eventos, acao, fatos, esperado] of [
 	['feat sem avaliação', [mudanca(1), verde(2)], COMMIT, SEM_FATOS, 'nega: propriedade'],
 	['feat com as duas avaliações', [mudanca(1), verde(2), avaliou(3, 'propriedade'), avaliou(4, 'mutacao')], COMMIT, SEM_FATOS, 'libera'],

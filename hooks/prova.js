@@ -16,7 +16,6 @@ function emRisco(arquivo, risco) {
 	return risco.some((r) => emPartes(r).every((p, i) => partes[i] === p));
 }
 
-// O teste roda o lint e mais alguma coisa, ou o projeto diz por que não tem lint.
 function provaOLint({ lint, semLint }, teste) {
 	if (lint === undefined) return ehTexto(semLint);
 	if (!ehTexto(lint)) return false;
@@ -57,7 +56,6 @@ const ehOTeste = (comando, teste) => Boolean(teste) && normaliza(comando) === te
 const ASPA_ESCAPADA = /\\['"]/;
 const TEXTO_ENTRE_ASPAS = /'[^']*'|"[^"$`\\]*"/g;
 
-// Um dos prefixos declarados seguido do que o teste focado roda, sozinho no comando.
 function ehFocado(comando, focado = []) {
 	const c = normaliza(comando);
 	return focado.some((f) => c.startsWith(`${f} `)) && !ASPA_ESCAPADA.test(c) && !MAIS_DE_UM_COMANDO.test(c.replace(TEXTO_ENTRE_ASPAS, ''));
