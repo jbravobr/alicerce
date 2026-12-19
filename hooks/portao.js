@@ -181,7 +181,8 @@ const ehRevisor = (e) => e.agente !== SICKO && temPapelDeRevisao(e.prompt) && te
 // um executor indica. todos: commit com -a. nomeiaCodigo: o comando põe código no
 // commit. nomeados: os caminhos que ele nomeia, relativos à cwd do hook, com null no
 // lugar do que o portão não sabe ler. mensagens: o assunto do primeiro -m de cada commit, ou do heredoc dele.
-const nenhuma = () => ({ verbos: new Set(), brutos: new Set(), todos: false, nomeiaCodigo: false, nomeados: [], mensagens: [], arquivosDeMensagem: [], pastas: new Set() });
+// ilegivel: algum commit tem um assunto que o portão não lê.
+const nenhuma = () => ({ verbos: new Set(), brutos: new Set(), todos: false, nomeiaCodigo: false, nomeados: [], mensagens: [], arquivosDeMensagem: [], ilegivel: false, pastas: new Set() });
 const tem = (acao, verbos) => verbos.some((v) => acao.verbos.has(v) || acao.brutos.has(v));
 const publica = (acao) => acao.verbos.size + acao.brutos.size > 0;
 
@@ -192,6 +193,7 @@ function junta(acao, s) {
 	acao.nomeiaCodigo ||= s.nomeiaCodigo;
 	acao.nomeados.push(...s.nomeados);
 	acao.mensagens.push(...s.mensagens);
+	acao.ilegivel ||= s.ilegivel;
 	acao.arquivosDeMensagem.push(...s.arquivosDeMensagem);
 	for (const p of s.pastas) acao.pastas.add(p);
 	return acao;
@@ -203,7 +205,8 @@ const dinamica = (texto) => /\$[\w{(]|`/.test(texto);
 // O assunto, ou nada quando o type dele é montado na hora por variável ou substituição.
 function assuntoLegivel(mensagem) {
 	const linha = assunto(mensagem);
-	return dinamica(linha.split(/[(:]/)[0]) ? [] : [linha];
+	const comeco = linha.split(/(?<!\$)\(|:/)[0];
+	return dinamica(comeco) && !/^(?:Merge |Revert ")/.test(linha) ? [] : [linha];
 }
 const CAT_DE_HEREDOC = /^\$\(\s*cat\s+<<-?\s*(['"]?)(\w+)\1\r?\n([\s\S]*?)\r?\n\s*\2\s*\)$/;
 
@@ -214,7 +217,7 @@ function mensagemDe(opcoes, corpos) {
 		return { mensagens: assuntoLegivel(texto) };
 	}
 	const arquivo = opcoes.find((o) => o.nome === '-F' || o.nome === '--file')?.valor;
-	if (arquivo === '-') return { mensagens: corpos.slice(-1).map(assunto) };
+	if (arquivo === '-') return { mensagens: corpos.slice(-1).flatMap(assuntoLegivel) };
 	return { arquivosDeMensagem: arquivo && !dinamica(arquivo) ? [arquivo] : [] };
 }
 
@@ -368,6 +371,7 @@ function bruta(texto) {
 	if (git >= 0) for (const [, verbo] of texto.slice(git).matchAll(VERBOS_DO_GIT)) acao.brutos.add(verbo);
 	if (pedePrNoTexto(texto)) acao.brutos.add('pr');
 	acao.todos = acao.brutos.has('commit');
+	acao.ilegivel = acao.todos;
 	return acao;
 }
 
@@ -438,12 +442,14 @@ function doSegmento(seg, profundidade, dir) {
 	acao.pastas.add(pasta ?? '.');
 	if (git.sub !== 'commit') return acao;
 	const deArquivo = opcoes.some((o) => o.nome === '--pathspec-from-file');
+	const mensagem = { mensagens: [], arquivosDeMensagem: [], ...mensagemDe(opcoes, seg.corpos) };
 	return {
 		...acao,
+		...mensagem,
+		ilegivel: !mensagem.mensagens.length && !mensagem.arquivosDeMensagem.length,
 		todos: opcoes.some((o) => o.nome === '-a' || o.nome === '--all'),
 		nomeiaCodigo: deArquivo || caminhos.some(naoLog),
 		nomeados: [...nomeiaCaminhos(caminhos, pasta), ...(deArquivo ? [null] : [])],
-		...mensagemDe(opcoes, seg.corpos),
 	};
 }
 
@@ -479,6 +485,7 @@ function analisa(comando, dialeto = 'bash', profundidade = 0, dir = undefined) {
 	const abertos = [];
 	let anterior = dir;
 	let escreveu = false;
+	const gravados = new Set();
 	for (const seg of lido.segmentos) {
 		// No bash, a pasta volta ao que era quando o subshell fecha. No PowerShell, ( ) não abre subshell.
 		if (dialeto === 'bash') {
@@ -500,7 +507,10 @@ function analisa(comando, dialeto = 'bash', profundidade = 0, dir = undefined) {
 			s.nomeiaCodigo = true;
 			s.nomeados.push(null);
 		}
+		// O portão lê o arquivo da mensagem antes de o comando rodar: se o comando o grava, o assunto lido é o velho.
+		s.ilegivel ||= s.arquivosDeMensagem.some((f) => gravados.has(path.normalize(f)));
 		junta(acao, s);
+		for (const alvo of seg.alvos) gravados.add(path.normalize(alvo));
 		escreveu ||= escreve(seg);
 	}
 	return acao;
@@ -693,8 +703,11 @@ function riscoDesde(janela, arquivos, risco) {
 }
 
 function faltaNaAvaliacao(janela, acao, emCaminhoDeRisco) {
-	const mensagens = [...acao.mensagens, ...janela.filter((e) => e.tipo === 'commit-de-subagente').flatMap((e) => analisa(e.comando).mensagens)];
-	if (!mensagens.some((m) => COMPORTAMENTO.test(m))) return [];
+	const doSubagente = janela.filter((e) => e.tipo === 'commit-de-subagente').map((e) => analisa(e.comando));
+	// O arquivo da mensagem de um subagente pode não existir mais: o portão não o lê.
+	const ilegivel = acao.ilegivel || doSubagente.some((a) => a.ilegivel || a.arquivosDeMensagem.length);
+	const mensagens = [acao, ...doSubagente].flatMap((a) => a.mensagens);
+	if (!ilegivel && !mensagens.some((m) => COMPORTAMENTO.test(m))) return [];
 	const pedidas = emCaminhoDeRisco ? AVALIADOS : ['propriedade'];
 	return pedidas.filter((avalia) => !janela.some((e) => e.tipo === 'avaliacao' && e.valida && e.avalia === avalia));
 }
@@ -742,7 +755,7 @@ function decide(todos, acao, fatos) {
 	else if (precisa) {
 		const desde = riscoDesde(janela, arquivos, risco);
 		const lida = desde === null || janela.some((e) => ehLeitura(e) && e.ts > desde);
-		falta.push(...faltaNaProva(eventos, { inicio, ultimaMudanca, corrige, raiz: fatos.raiz }), ...(lida ? [] : ['leitura']), ...faltaNaAvaliacao(janela, acao, desde !== null));
+		falta.push(...faltaNaProva(eventos, { inicio, ultimaMudanca, corrige, raiz: fatos.raiz }), ...(lida ? [] : ['leitura']), ...faltaNaAvaliacao(janela, { ...acao, ilegivel: acao.ilegivel && levaCodigo }, desde !== null));
 	}
 	if (acao.mensagens.some((m) => !FORMATO.test(m))) falta.push('mensagem');
 	return falta.length ? { libera: false, falta } : { libera: true };
@@ -906,7 +919,9 @@ function principal() {
 		const daRaiz = (caminho) => (dentroDe(raizes[0], caminho) ? path.relative(raizes[0], caminho) : null);
 		const nomeados = acao.nomeados.map((n) => (n === null ? null : daRaiz(path.resolve(cwd, n))));
 		const fatos = { indice: [], arvore: [], nomeados, subagentesIlegiveis: subagentes.ilegiveis.length, prova, raiz: existe ? raizes[0] : undefined };
-		acao.mensagens.push(...acao.arquivosDeMensagem.flatMap((f) => assuntoDoArquivo(path.resolve(pasta, caminhoLocal(f)))));
+		const deArquivos = acao.arquivosDeMensagem.map((f) => assuntoDoArquivo(path.resolve(pasta, caminhoLocal(f))));
+		acao.mensagens.push(...deArquivos.flat());
+		acao.ilegivel ||= deArquivos.some((lidas) => !lidas.length);
 		if (tem(acao, ['commit'])) {
 			fatos.indice = arquivosDoGit(pasta, [...DIFF, '--cached']);
 			if (acao.nomeiaCodigo) fatos.arvore = arvoreDe(pasta);

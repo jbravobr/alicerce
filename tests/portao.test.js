@@ -399,6 +399,13 @@ for (const [nome, eventos, acao, fatos, esperado] of [
 	['refactor não pede avaliação', [mudanca(1), verde(2)], analisa('git commit -m "refactor: x"'), SEM_FATOS, 'libera'],
 	['fix também pede avaliação', [vermelho(1), mudanca(2), verde(3)], FIX, SEM_FATOS, 'nega: propriedade'],
 	['push de feat de subagente pede avaliação', [commitDeSubagente(1), verde(2)], PUSH, SEM_FATOS, 'nega: propriedade'],
+	['push de commit de subagente com assunto ilegível', [evento.commitDeSubagente(T(1), 'git commit -m "$MSG"', 'subagente'), verde(2)], PUSH, SEM_FATOS, 'nega: propriedade'],
+	['push de commit de subagente com o assunto num arquivo', [evento.commitDeSubagente(T(1), 'git commit -F msg.txt', 'subagente'), verde(2)], PUSH, SEM_FATOS, 'nega: propriedade'],
+	['push de commit de subagente com assunto por substituição', [evento.commitDeSubagente(T(1), 'git commit -m "$(cat msg.txt)"', 'subagente'), verde(2)], PUSH, SEM_FATOS, 'nega: propriedade'],
+	['push de commit de subagente com variável no heredoc', [evento.commitDeSubagente(T(1), 'git commit -F - <<EOF\n$MSG\nEOF', 'subagente'), verde(2)], PUSH, SEM_FATOS, 'nega: propriedade'],
+	['só log com assunto ilegível depois de um chore de código', [mudanca(1), verde(2), publicacao(3)], analisa('git commit'), fatosCom({ indice: ['decisions.tsv'] }), 'libera'],
+	['só documentação com assunto ilegível depois de um chore de código', [mudanca(1), verde(2), publicacao(3)], analisa('git commit -m "$MSG"'), docsCom({ indice: ['docs/a.md'] }), 'libera'],
+	['push de chore de subagente não pede avaliação', [evento.commitDeSubagente(T(1), 'git commit -m "chore: b"', 'subagente'), verde(2)], PUSH, SEM_FATOS, 'libera'],
 	['feat só de documentação não pede avaliação', [mudanca(1, 'docs/a.md')], COMMIT, docsCom({ indice: ['docs/a.md'] }), 'libera'],
 ]) espera(`decide: ${nome}`, tenta(() => veredito(decide(eventos, acao, fatos))), esperado);
 for (const [comando, esperado] of [
@@ -685,6 +692,23 @@ for (const [nome, partes, esperado] of [
 }
 transcriptCru(editaNoRepo(), testa());
 for (const comando of ["git commit -m 'feat: aceita `x`'", "git commit -m 'fix: troca $HOME'", "git commit -m \"$(cat <<'EOF'\nfeat: aceita `x`\nEOF\n)\""]) espera(`portão: sem avaliação, ${comando}`, v(comando), 'deny');
+fs.writeFileSync(path.join(base, 'velha.txt'), 'chore: velha\n');
+for (const [comando, esperado] of [
+	['git commit -m "$MSG"', 'deny'],
+	['git commit -m "$TIPO: x"', 'deny'],
+	['git commit -F nao-existe.txt', 'deny'],
+	['git commit', 'deny'],
+	['git commit --amend --no-edit', 'deny'],
+	['timeout 60 git commit -m "chore: x"', 'deny'],
+	['git commit -m "chore: x" && git commit -m "$MSG"', 'deny'],
+	['git commit -m "chore: x"', 'livre'],
+	['git commit -m "chore: $X"', 'livre'],
+	['git commit -m "Merge $B"', 'livre'],
+	['git commit -F ../velha.txt', 'livre'],
+	["printf 'feat: x' > ../velha.txt && git commit -F ../velha.txt", 'deny'],
+	["cat > ../velha.txt <<'EOF'\nfeat: x\nEOF\ngit commit -F ../velha.txt", 'deny'],
+	["echo x > ../outra.txt && git commit -F ../velha.txt", 'livre'],
+]) espera(`portão: assunto sem avaliação, ${comando}`, v(comando), esperado);
 espera('portão: motivo da avaliação dá o comando do log', String(/log\.js <logfile> propriedade/.test(portao('git commit -m "feat: x"').motivo)), 'true');
 for (const [nome, partes, esperado] of [
 	['sem avaliar a mutação', () => [], 'deny'],

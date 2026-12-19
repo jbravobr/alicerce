@@ -41,7 +41,7 @@ A janela começa na última publicação aceita do agente principal que tem muda
    - Feche cada achado aceito de gravidade `alta` ou `média` pelo passo 3: um teste que falha, a correção e o teste verde. Não rode outra leitura.
    - Um achado `baixa` vira uma linha `open`.
    - Para delegar a correção, use o papel `correcao` e copie os achados no prompt, sem mudar os campos. O hook escolhe o modelo.
-5. Num `feat:` ou `fix:`, avalie os testes caros. A decisão é sua, e o hook exige que ela fique no log, uma vez por janela.
+5. Num `feat:` ou `fix:`, avalie os testes caros. Um commit cujo assunto o hook não lê, como o de uma variável ou o do editor, conta como um deles. A decisão é sua, e o hook exige que ela fique no log, uma vez por janela.
    - **Propriedade**, sempre. A mudança tem uma regra que vale para toda entrada, como ida e volta, ordem, limite ou invariante? Se tem, escreva o teste.
    - **Mutação**, só quando a mudança toca um caminho de `risco`. Rode-a só nos arquivos alterados, nunca no projeto inteiro, e uma vez por janela. Cada mutante que sobrevive ganha um teste ou um motivo.
    - Grave uma linha para cada uma, num comando que só chama o script do log, com `phase` igual a `propriedade` ou `mutacao`. O `result` é `rodou`, com o arquivo ou o comando em `evidence`, ou `não vale`, com o motivo em `why`. "Demora" sozinho não é motivo: reduza o alcance.
