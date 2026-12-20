@@ -243,7 +243,7 @@ Four examples, with a test command of `npm test`:
 
 A subagent can commit, cherry-pick, revert, apply patches with `am`, and merge locally without the proof. The gate denies a subagent's push and PR. The main agent's next publication then proves the subagent's work. The gate also denies a command that publishes to different worktrees. Publish once per command.
 
-The gate proves that the test ran and passed. It does not judge whether the test is good. It sees a change that a shell command makes, but it does not see what git ignores, such as installed dependencies, `.env`, or a database. A green run can be stale when one of those changed. The gate does not know whether a red focused run failed for the defect or for another reason, such as a missing test file. To publish without the proof, run the command yourself with `!` in front. The gate checks only the commands that agents call.
+The gate proves that the test ran and passed. It does not judge whether the test is good. It sees a change that a shell command makes, but it does not see what git ignores, such as installed dependencies, `.env`, or a database. A green run can be stale when one of those changed. In a command that commits and then pushes, the gate assumes that the commit succeeds, so join the two with `&&` and not with `;`. The gate does not know whether a red focused run failed for the defect or for another reason, such as a missing test file. To publish without the proof, run the command yourself with `!` in front. The gate checks only the commands that agents call.
 
 #### What `stop.js` asks for
 

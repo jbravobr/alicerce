@@ -10,8 +10,10 @@ const conteudo = require('./conteudo');
 const { EH_LOG, LEITURA, SCRIPT_DO_LOG, le, programa, chamaScriptDoLog, subcomandoGit } = require('./comando');
 
 const SEQUENCIA = ['--abort', '--quit', '--continue'];
-const ENVIA_OUTRAS_REFS = /^(?:-d|--(?:all|branches|mirror|delete|tags|prune))$/;
-const ESCOLHE_LADO = new Set(['-s', '-X', '--strategy', '--strategy-option']);
+// As opções que não mudam o conteúdo publicado. Fora delas, o portão não sabe o que sai:
+// o git aceita abreviação, e uma lista do que é perigoso não a veria.
+const PUSH_SO_DA_REF = new Set(['-u', '--set-upstream', '-f', '--force', '--force-with-lease', '--force-if-includes', '-q', '--quiet', '-v', '--verbose', '--progress', '--no-verify', '--porcelain']);
+const MERGE_DOS_DOIS_LADOS = new Set(['-m', '--message', '-F', '--file', '--ff', '--no-ff', '--ff-only', '--no-edit', '-e', '--edit', '--commit', '-q', '--quiet', '-v', '--verbose', '--stat', '-n', '--no-stat', '--signoff', '--no-verify', '--log', '--no-log', '--into-name', '--cleanup', '--progress', '--no-progress']);
 const ESTRATEGIA = ['--strategy', '--strategy-option', '--cleanup'];
 const SUBCOMANDOS = {
 	commit: { isentas: ['--dry-run'], curtasComValor: 'mFcCt', longasComValor: ['--message', '--file', '--reuse-message', '--reedit-message', '--template', '--author', '--date', '--fixup', '--squash', '--cleanup', '--trailer', '--pathspec-from-file'] },
@@ -129,7 +131,7 @@ const dialetoDa = (ferramenta) => (ferramenta === 'PowerShell' ? 'powershell' : 
 // CLIs de pull request e os verbos que publicam.
 const CLIS_DE_PR = { gh: ['create', 'merge'], origin: ['create'] };
 const MERGE_DO_PR_ATUAL = /^(?:-[smrd]+|--(?:squash|merge|rebase|auto|delete-branch))$/;
-const PR_DE_OUTRA_REF = /^(?:-[HR]|--(?:head|repo))/;
+const PR_DE_OUTRA_REF = /^(?:-[a-zA-Z]*[HR]|--(?:head|repo))/;
 const OPCOES_DO_GH = { curtasComValor: 'R', longasComValor: ['--repo', '--hostname'] };
 // Palavras do shell que abrem um comando e não são o programa.
 const PREFIXOS_DO_SHELL = new Set(['if', 'then', 'else', 'elif', 'do', 'while', 'until', '!']);
@@ -138,8 +140,8 @@ const NAVEGA = new Set(['cd', 'chdir', 'set-location', 'sl', 'pushd', 'push-loca
 // Subcomandos do git que não mudam a árvore de trabalho. add, stage, rm e mv entram
 // aqui porque o próprio segmento já diz se levam código.
 const GIT_SEM_ESCRITA = new Set(['status', 'diff', 'log', 'show', 'blame', 'ls-files', 'ls-tree', 'rev-parse', 'branch', 'remote', 'fetch', 'config', 'describe', 'shortlog', 'reflog', 'grep', 'cat-file', 'merge-base', 'tag', 'notes', 'worktree', 'help', 'version', 'var', 'check-ignore', 'check-attr', 'for-each-ref', 'show-ref', 'name-rev', 'count-objects', 'add', 'stage', 'rm', 'mv']);
-// Os que podem mudar uma branch sem mudar a árvore.
-const GIT_MUDA_REFS = new Set(['branch', 'fetch', 'remote', 'tag', 'worktree']);
+// Os que podem mudar uma branch, ou o que o push leva, sem mudar a árvore.
+const GIT_MUDA_REFS = new Set(['branch', 'config', 'fetch', 'remote', 'tag', 'worktree']);
 // Redirecionamento que não grava arquivo do projeto.
 const SEM_EFEITO = /^(\d+|&\d+|-|\/dev\/null|nul|\$null)$/i;
 const VERBOS_DO_GIT = /(?<![\w-])(commit|merge|cherry-pick|revert|am|push)(?![\w-])/g;
@@ -190,8 +192,10 @@ const ehRevisor = (e) => e.agente !== SICKO && temPapelDeRevisao(e.prompt) && te
 // lugar do que o portão não sabe ler. mensagens: o assunto do primeiro -m de cada commit, ou do heredoc dele.
 // ilegivel: algum commit tem um assunto que o portão não lê. mesclados: as refs de cada
 // merge, com null no merge que pode não juntar os dois lados. enviados: as refs que um
-// push ou PR leva, com null na que o portão não sabe ler. escreveAntes: o comando muda
-// arquivo ou ref antes de publicar, e o conteúdo que o hook vê não é o publicado.
+// push ou PR leva, com REF_PADRAO no push sem ref e null na que o portão não sabe
+// ler. escreveAntes: o comando muda arquivo ou ref antes de publicar, e o conteúdo que
+// o hook vê não é o publicado.
+const REF_PADRAO = Symbol('push sem ref');
 const nenhuma = () => ({ verbos: new Set(), brutos: new Set(), todos: false, nomeiaCodigo: false, nomeados: [], mensagens: [], arquivosDeMensagem: [], ilegivel: false, mesclados: [], enviados: [], escreveAntes: false, pastas: new Set() });
 const tem = (acao, verbos) => verbos.some((v) => acao.verbos.has(v) || acao.brutos.has(v));
 const publica = (acao) => acao.verbos.size + acao.brutos.size > 0;
@@ -456,8 +460,8 @@ function doSegmento(seg, profundidade, dir) {
 	if (opcoes.some((o) => regras.isentas.includes(o.nome))) return acao;
 	acao.verbos.add(git.sub);
 	acao.pastas.add(pasta ?? '.');
-	if (git.sub === 'merge') acao.mesclados = opcoes.some((o) => ESCOLHE_LADO.has(o.nome)) || caminhos.length !== 1 || dinamica(caminhos[0]) ? [null] : caminhos;
-	if (git.sub === 'push') acao.enviados = opcoes.some((o) => ENVIA_OUTRAS_REFS.test(o.nome)) ? [null] : caminhos.slice(1).map((ref) => ref.replace(/^\+/, '').split(':')[0] || null);
+	if (git.sub === 'merge') acao.mesclados = git.configurado || !opcoes.every((o) => MERGE_DOS_DOIS_LADOS.has(o.nome)) || caminhos.length !== 1 || dinamica(caminhos[0]) ? [null] : caminhos;
+	if (git.sub === 'push') acao.enviados = git.configurado || dinamica(caminhos[0] ?? '') || !opcoes.every((o) => PUSH_SO_DA_REF.has(o.nome)) ? [null] : caminhos.length > 1 ? caminhos.slice(1).map((ref) => ref.replace(/^\+/, '').split(':')[0] || null) : [REF_PADRAO];
 	if (git.sub !== 'commit') return acao;
 	const deArquivo = opcoes.some((o) => o.nome === '--pathspec-from-file');
 	const mensagem = { mensagens: [], arquivosDeMensagem: [], ...mensagemDe(opcoes, seg.corpos) };
@@ -532,7 +536,7 @@ function analisa(comando, dialeto = 'bash', profundidade = 0, dir = undefined) {
 		junta(acao, s);
 		for (const alvo of seg.alvos) gravados.add(path.normalize(alvo));
 		escreveu ||= escreve(seg);
-		mudouRefs ||= prog === 'git' && GIT_MUDA_REFS.has(subcomandoGit(p)?.sub);
+		mudouRefs ||= prog === 'git' ? GIT_MUDA_REFS.has(subcomandoGit(p)?.sub) : prog === 'gh' && p.some((w) => w === 'checkout' || w === 'co');
 	}
 	return acao;
 }
@@ -928,14 +932,17 @@ function leitorDeResultados(raizes, teste, pedeTeste) {
 }
 
 const CURINGA = /[*?[]/;
+const enviaOHead = (raiz) => (ref) => ref === 'HEAD' || (ref === REF_PADRAO ? !conteudo.pushConfigurado(raiz) : ref !== null && ref === conteudo.branchAtual(raiz));
 
 // A tree que a ação publica, ou null quando o portão não sabe qual é. Num commit, é a
 // árvore de trabalho, se nada do índice difere dela.
 function arvorePublicada(raiz, acao, arvore, nomeado, pedeTeste) {
 	const so = (...verbos) => [...acao.verbos].every((v) => verbos.includes(v));
-	if (acao.escreveAntes || acao.brutos.size || acao.enviados.some((ref) => ref !== 'HEAD' && (ref === null || ref !== conteudo.branchAtual(raiz)))) return null;
+	if (acao.escreveAntes || acao.brutos.size || !acao.enviados.every(enviaOHead(raiz))) return null;
 	if (so(...REMOTO)) return conteudo.arvoreDoHead(raiz);
-	if (so('merge', ...REMOTO)) return acao.mesclados.length === 1 && acao.mesclados[0] ? conteudo.arvoreDoMerge(raiz, acao.mesclados[0]) : null;
+	// O push antes do commit ou do merge leva o HEAD, e não a tree deles.
+	if (REMOTO.includes([...acao.verbos][0])) return null;
+	if (so('merge', ...REMOTO)) return acao.mesclados.length === 1 && acao.mesclados[0] && !conteudo.mergeConfigurado(raiz) ? conteudo.arvoreDoMerge(raiz, acao.mesclados[0]) : null;
 	if (!so('commit', ...REMOTO)) return null;
 	if (acao.todos) return arvore;
 	const naArvore = arquivosDoGit(raiz, DIFF);

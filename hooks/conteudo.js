@@ -77,6 +77,11 @@ function arvoreDoMerge(raiz, ref) {
 
 const branchAtual = (raiz) => git(raiz, ['symbolic-ref', '--short', 'HEAD'])?.trim();
 
+// O push sem ref leva a branch atual, salvo com uma destas configurações.
+const pushConfigurado = (raiz) => /^(?:push\.default (?:matching|nothing)|remote\..*\.(?:push|mirror)(?: |$))/m.test(git(raiz, ['config', '--get-regexp', '^(push\\.default|remote\\..*\\.(push|mirror))$']) ?? '');
+
+const mergeConfigurado = (raiz) => git(raiz, ['config', '--get-regexp', '^branch\\..*\\.mergeoptions$']) !== null;
+
 // Os arquivos que diferem entre duas trees, ou null quando o git já apagou uma delas.
 const diferencas = (raiz, a, b) => (a === b ? [] : lista(git(raiz, ['diff-tree', '-r', '-z', '--name-only', '--no-renames', a, b])));
 
@@ -105,4 +110,4 @@ function leProvas(raiz, comando) {
 	}).sort((a, b) => b.ts - a.ts).slice(0, PROVAS_COMPARADAS);
 }
 
-module.exports = { arvoreDeTrabalho, arvoreDoMerge, arvoreDoHead, branchAtual, diferencas, semRastreio, registra, leProvas };
+module.exports = { arvoreDeTrabalho, arvoreDoMerge, arvoreDoHead, branchAtual, pushConfigurado, mergeConfigurado, diferencas, semRastreio, registra, leProvas };

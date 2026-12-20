@@ -1084,6 +1084,7 @@ grava('a.js', '1\n');
 grava('.gitignore', 'ignorado\n');
 naCasa('add', '.');
 naCasa('commit', '-q', '-m', 'chore: base');
+const CONFIG_DA_CASA = fs.readFileSync(path.join(casa, '.git', 'config'), 'utf8');
 const MARCO = naCasa('rev-parse', 'HEAD').stdout.trim();
 const galho = path.join(base, 'galho');
 let sessoes = 0;
@@ -1092,6 +1093,7 @@ function recomeca() {
 	naCasa('checkout', '-q', '-f', '-B', 'main', MARCO);
 	naCasa('clean', '-q', '-ffdx');
 	naCasa('branch', '-D', 'galho');
+	fs.writeFileSync(path.join(casa, '.git', 'config'), CONFIG_DA_CASA);
 	fs.rmSync(path.join(casa, '.git', 'alicerce'), { recursive: true, force: true });
 	novaSessao();
 }
@@ -1131,6 +1133,16 @@ const novoNoGalho = () => {
 	grava('b.js', 'x\n', galho);
 	commitaEm(galho, 'feat: b');
 };
+// A main tem um commit não testado, e o galho, criado dela, tem o conteúdo testado.
+function headNaoTestado() {
+	grava('a.js', 'ruim\n');
+	commitaEm(casa, 'chore: ruim');
+	naWorktree();
+	grava('a.js', '2\n', galho);
+	suite({ cwd: galho });
+	commitaEm(galho, 'chore: b');
+	commitDoSubagente();
+}
 function repositorioAninhado() {
 	const solto = path.join(casa, 'solto [1]');
 	grava('solto [1]/x.js', '1\n');
@@ -1253,6 +1265,28 @@ for (const [nome, prepara, comando, esperado, extra] of [
 	['suíte numa worktree já removida', () => { naWorktree(); grava('a.js', '2\n', galho); suite({ cwd: galho }); commitaEm(galho, 'chore: b'); naCasa('worktree', 'remove', '--force', galho); commitDoSubagente(); }, 'git merge galho', 'livre'],
 	['push de outra branch escondido num script', () => { suite(); novoNoGalho(); commitDoSubagente(); }, 'python -c "import os; os.system(\'git push origin galho\')"', 'deny'],
 	['suíte que grava arquivo no último milissegundo', () => { editaNaCasa('a.js', '2\n'); const fim = suiteDeAgora(() => grava('.gitignore', 'ignorado\ngerado\n')); fs.utimesSync(path.join(casa, '.gitignore'), fim / 1000, (fim + 0.7) / 1000); }, COMMITA, 'livre'],
+	['push com --all abreviado', () => { suite(); novoNoGalho(); commitDoSubagente(); }, 'git push --al origin', 'deny'],
+	['push com --mirror abreviado', () => { suite(); novoNoGalho(); commitDoSubagente(); }, 'git push --mirr origin', 'deny'],
+	['push com opção curta agrupada', () => { suite(); novoNoGalho(); commitDoSubagente(); }, 'git push -fd origin galho', 'deny'],
+	['push com configuração na linha', () => { suite(); novoNoGalho(); commitDoSubagente(); }, 'git -c push.default=matching push', 'deny'],
+	['push sem ref com push.default matching', () => { suite(); novoNoGalho(); commitDoSubagente(); naCasa('config', 'push.default', 'matching'); }, 'git push', 'deny'],
+	['push sem ref com refspec no remoto', () => { suite(); novoNoGalho(); commitDoSubagente(); naCasa('config', 'remote.origin.push', 'refs/heads/galho'); }, 'git push origin', 'deny'],
+	['push sem ref na configuração padrão', () => { suite(); commitDoSubagente(); }, 'git push --force-with-lease -u origin', 'livre'],
+	['merge com --strategy abreviado', () => { naWorktree(); grava('a.js', '2\n', galho); suite({ cwd: galho }); commitaEm(galho, 'chore: b'); commitDoSubagente(); }, 'git merge --strat=ours galho', 'deny'],
+	['merge com configuração na linha', () => { naWorktree(); grava('a.js', '2\n', galho); suite({ cwd: galho }); commitaEm(galho, 'chore: b'); commitDoSubagente(); }, 'git -c branch.main.mergeOptions=-sours merge galho', 'deny'],
+	['PR de outra branch com opções agrupadas', () => { suite(); novoNoGalho(); commitDoSubagente(); }, 'gh pr create -fH galho', 'deny'],
+	['push antes do merge', () => { headNaoTestado(); }, "git push origin main && git merge galho", 'deny'],
+	['PR antes do merge', () => { headNaoTestado(); }, "gh pr create --fill && git merge galho", 'deny'],
+	['push antes do commit', () => { headNaoTestado(); grava('a.js', '2\n'); }, "git push && git commit -am \"feat: x\"", 'deny'],
+	['merge --squash e push', () => { headNaoTestado(); }, "git merge --squash galho && git push", 'deny'],
+	['merge --no-commit e push', () => { headNaoTestado(); }, "git merge --no-commit --no-ff galho && git push", 'deny'],
+	['gh pr checkout e merge do PR', () => { suite(); novoNoGalho(); commitDoSubagente(); }, "gh pr checkout 12 && gh pr merge --squash", 'deny'],
+	['gh co e push', () => { suite(); novoNoGalho(); commitDoSubagente(); }, "gh co 12 && git push", 'deny'],
+	['git config e push', () => { suite(); novoNoGalho(); commitDoSubagente(); }, "git config push.default matching && git push", 'deny'],
+	['variável no lugar do remoto', () => { suite(); novoNoGalho(); commitDoSubagente(); }, "A=\"origin galho\"; git push $A", 'deny'],
+	['PR com lista no corpo', () => { suite(); commitDoSubagente(); }, "gh pr create --title \"feat: x\" --body \"- Refatora o README\"", 'livre'],
+	['merge com mergeoptions na configuração', () => { naCasa('config', 'branch.main.mergeoptions', '-s ours'); naWorktree(); grava('a.js', '2\n', galho); suite({ cwd: galho }); commitaEm(galho, 'chore: b'); commitDoSubagente(); }, "git merge --no-ff galho", 'deny'],
+	['remoto mirror sem valor', () => { suite(); novoNoGalho(); commitDoSubagente(); fs.appendFileSync(path.join(casa, '.git', 'config'), '[remote "x"]\n\tmirror\n'); }, "git push x", 'deny'],
 	['registro de prova ilegível', () => { editaNaCasa('a.js', '2\n'); suite(); for (const p of fs.readdirSync(path.join(casa, '.git', 'alicerce', 'provas'))) fs.writeFileSync(path.join(casa, '.git', 'alicerce', 'provas', p), '{'); }, COMMITA, 'livre'],
 ]) {
 	recomeca();
