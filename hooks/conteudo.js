@@ -1,6 +1,3 @@
-// A prova por conteúdo. Quando a suíte começa, a árvore de trabalho vira uma tree do
-// git, e o registro dela fica em .git/alicerce/provas, comum a todas as worktrees.
-
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
@@ -37,9 +34,6 @@ function tamanho(arquivo) {
 	}
 }
 
-// A tree dos arquivos de trabalho, rastreados ou não, sem os ignorados e sem os
-// repositórios aninhados. O índice do usuário fica intacto: o git add roda numa cópia
-// dele. null quando o git falha ou quando os não rastreados passam do teto.
 function arvoreDeTrabalho(raiz) {
 	const indice = git(raiz, ['rev-parse', '--git-path', 'index']);
 	if (!indice) return null;
@@ -68,8 +62,7 @@ const arvoreDe = (raiz, ref) => git(raiz, ['rev-parse', '--verify', '--quiet', `
 
 const arvoreDoHead = (raiz) => arvoreDe(raiz, 'HEAD');
 
-// A tree que o merge de uma branch criaria, ou null com conflito. O merge-tree com
-// --write-tree só existe desde o git 2.38; o merge que só avança a branch não precisa dele.
+// O merge-tree com --write-tree só existe desde o git 2.38; o merge que só avança a branch não precisa dele.
 function arvoreDoMerge(raiz, ref) {
 	if (git(raiz, ['merge-base', '--is-ancestor', 'HEAD', ref]) !== null) return arvoreDe(raiz, ref);
 	return git(raiz, ['merge-tree', '--write-tree', 'HEAD', ref])?.split('\n')[0].trim() || null;
@@ -82,7 +75,6 @@ const pushConfigurado = (raiz) => /^(?:push\.default (?:matching|nothing)|remote
 
 const mergeConfigurado = (raiz) => git(raiz, ['config', '--get-regexp', '^branch\\..*\\.mergeoptions$']) !== null;
 
-// Os arquivos que diferem entre duas trees, ou null quando o git já apagou uma delas.
 const diferencas = (raiz, a, b) => (a === b ? [] : lista(git(raiz, ['diff-tree', '-r', '-z', '--name-only', '--no-renames', a, b])));
 
 function registra(raiz, prova) {

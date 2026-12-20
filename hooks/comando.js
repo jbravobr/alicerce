@@ -261,8 +261,7 @@ function chamaScriptDoLog(p) {
 
 const GIT_GLOBAL_COM_VALOR = new Set(['-C', '-c', '--config-env', '--git-dir', '--work-tree', '--namespace', '--super-prefix', '--attr-source']);
 
-// `pasta` é o -C, com vários -C somados como o git soma. `configurado`: outra opção
-// global pode mudar o que o comando faz.
+// `pasta` é o -C, com vários -C somados como o git soma.
 function subcomandoGit(palavras) {
 	if (programa(palavras[0]) !== 'git') return null;
 	let pasta;

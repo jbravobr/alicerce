@@ -10,8 +10,7 @@ const conteudo = require('./conteudo');
 const { EH_LOG, LEITURA, SCRIPT_DO_LOG, le, programa, chamaScriptDoLog, subcomandoGit } = require('./comando');
 
 const SEQUENCIA = ['--abort', '--quit', '--continue'];
-// As opções que não mudam o conteúdo publicado. Fora delas, o portão não sabe o que sai:
-// o git aceita abreviação, e uma lista do que é perigoso não a veria.
+// O git aceita abreviação de opção, e uma lista das perigosas não a veria.
 const PUSH_SO_DA_REF = new Set(['-u', '--set-upstream', '-f', '--force', '--force-with-lease', '--force-if-includes', '-q', '--quiet', '-v', '--verbose', '--progress', '--no-verify', '--porcelain']);
 const MERGE_DOS_DOIS_LADOS = new Set(['-m', '--message', '-F', '--file', '--ff', '--no-ff', '--ff-only', '--no-edit', '-e', '--edit', '--commit', '-q', '--quiet', '-v', '--verbose', '--stat', '-n', '--no-stat', '--signoff', '--no-verify', '--log', '--no-log', '--into-name', '--cleanup', '--progress', '--no-progress']);
 const ESTRATEGIA = ['--strategy', '--strategy-option', '--cleanup'];
@@ -140,8 +139,7 @@ const NAVEGA = new Set(['cd', 'chdir', 'set-location', 'sl', 'pushd', 'push-loca
 // Subcomandos do git que não mudam a árvore de trabalho. add, stage, rm e mv entram
 // aqui porque o próprio segmento já diz se levam código.
 const GIT_SEM_ESCRITA = new Set(['status', 'diff', 'log', 'show', 'blame', 'ls-files', 'ls-tree', 'rev-parse', 'branch', 'remote', 'fetch', 'config', 'describe', 'shortlog', 'reflog', 'grep', 'cat-file', 'merge-base', 'tag', 'notes', 'worktree', 'help', 'version', 'var', 'check-ignore', 'check-attr', 'for-each-ref', 'show-ref', 'name-rev', 'count-objects', 'add', 'stage', 'rm', 'mv']);
-// Os que podem mudar uma branch, ou o que o push leva, sem mudar a árvore.
-const GIT_MUDA_REFS = new Set(['branch', 'config', 'fetch', 'remote', 'tag', 'worktree']);
+const GIT_MUDA_O_QUE_SAI = new Set(['branch', 'config', 'fetch', 'remote', 'tag', 'worktree']);
 // Redirecionamento que não grava arquivo do projeto.
 const SEM_EFEITO = /^(\d+|&\d+|-|\/dev\/null|nul|\$null)$/i;
 const VERBOS_DO_GIT = /(?<![\w-])(commit|merge|cherry-pick|revert|am|push)(?![\w-])/g;
@@ -190,11 +188,7 @@ const ehRevisor = (e) => e.agente !== SICKO && temPapelDeRevisao(e.prompt) && te
 // um executor indica. todos: commit com -a. nomeiaCodigo: o comando põe código no
 // commit. nomeados: os caminhos que ele nomeia, relativos à cwd do hook, com null no
 // lugar do que o portão não sabe ler. mensagens: o assunto do primeiro -m de cada commit, ou do heredoc dele.
-// ilegivel: algum commit tem um assunto que o portão não lê. mesclados: as refs de cada
-// merge, com null no merge que pode não juntar os dois lados. enviados: as refs que um
-// push ou PR leva, com REF_PADRAO no push sem ref e null na que o portão não sabe
-// ler. escreveAntes: o comando muda arquivo ou ref antes de publicar, e o conteúdo que
-// o hook vê não é o publicado.
+// ilegivel: algum commit tem um assunto que o portão não lê.
 const REF_PADRAO = Symbol('push sem ref');
 const nenhuma = () => ({ verbos: new Set(), brutos: new Set(), todos: false, nomeiaCodigo: false, nomeados: [], mensagens: [], arquivosDeMensagem: [], ilegivel: false, mesclados: [], enviados: [], escreveAntes: false, pastas: new Set() });
 const tem = (acao, verbos) => verbos.some((v) => acao.verbos.has(v) || acao.brutos.has(v));
@@ -507,7 +501,7 @@ function analisa(comando, dialeto = 'bash', profundidade = 0, dir = undefined) {
 	const abertos = [];
 	let anterior = dir;
 	let escreveu = false;
-	let mudouRefs = false;
+	let mudouOQueSai = false;
 	const gravados = new Set();
 	for (const seg of lido.segmentos) {
 		// No bash, a pasta volta ao que era quando o subshell fecha. No PowerShell, ( ) não abre subshell.
@@ -526,7 +520,7 @@ function analisa(comando, dialeto = 'bash', profundidade = 0, dir = undefined) {
 		}
 		const s = doSegmento(seg, profundidade, dir);
 		if (publica(s) && !s.pastas.size) s.pastas.add(dir ?? '.');
-		s.escreveAntes ||= publica(s) && (escreveu || mudouRefs);
+		s.escreveAntes ||= publica(s) && (escreveu || mudouOQueSai);
 		if (tem(s, ['commit']) && escreveu) {
 			s.nomeiaCodigo = true;
 			s.nomeados.push(null);
@@ -536,7 +530,7 @@ function analisa(comando, dialeto = 'bash', profundidade = 0, dir = undefined) {
 		junta(acao, s);
 		for (const alvo of seg.alvos) gravados.add(path.normalize(alvo));
 		escreveu ||= escreve(seg);
-		mudouRefs ||= prog === 'git' ? GIT_MUDA_REFS.has(subcomandoGit(p)?.sub) : prog === 'gh' && p.some((w) => w === 'checkout' || w === 'co');
+		mudouOQueSai ||= prog === 'git' ? GIT_MUDA_O_QUE_SAI.has(subcomandoGit(p)?.sub) : prog === 'gh' && p.some((w) => w === 'checkout' || w === 'co');
 	}
 	return acao;
 }
@@ -731,9 +725,7 @@ function faltaNaAvaliacao(janela, acao, emCaminhoDeRisco) {
 	return pedidas.filter((avalia) => !janela.some((e) => e.tipo === 'avaliacao' && e.valida && e.avalia === avalia));
 }
 
-// O conteúdo decide quando a suíte já rodou nele (provado) ou quando ele mudou desde o
-// último verde (mudou). Sem registro, vale a ordem dos eventos: o último resultado na
-// worktree da publicação. O vermelho de uma correção pode
+// Em relação à worktree da publicação, o vermelho de uma correção pode
 // ter rodado em outra, antes do verde. Ele conta desde a última mudança já publicada,
 // porque descreve o estado que a janela corrige. O vermelho focado conta quando o mesmo
 // comando passa depois, na worktree da publicação ou na que provou o conteúdo.
@@ -750,7 +742,7 @@ function faltaNaProva(eventos, { inicio, ultimaMudanca, corrige, raiz, provado, 
 	return [...(verde ? [] : ['verde']), ...(corrige && !vermelho ? ['vermelho'] : [])];
 }
 
-// A decisão, pura. fatos: { indice, arvore, nomeados, subagentesIlegiveis, prova, raiz, provado, mudou }.
+// A decisão, pura. Em fatos:
 // indice são os arquivos de git diff --cached. arvore são os de git diff e os não
 // rastreados. Cada um é null quando o git falhou. nomeados são os de acao, relativos à raiz,
 // com null no que fica fora dela. prova é o que leProva devolve. raiz
@@ -909,8 +901,6 @@ function registraSuite(entrada) {
 	conteudo.registra(raiz, { id: String(entrada.tool_use_id), ts: Date.now(), comando: prova.teste, transcript: path.resolve(String(entrada.transcript_path)) });
 }
 
-// O resultado de uma suíte registrada, lido do transcript da sessão que a rodou. null
-// sem resultado, ou com edição durante a rodada: a suíte pode ter lido os dois conteúdos.
 function leitorDeResultados(raizes, teste, pedeTeste) {
 	const lidos = new Map();
 	return ({ id, transcript, raiz }) => {
@@ -934,14 +924,13 @@ function leitorDeResultados(raizes, teste, pedeTeste) {
 const CURINGA = /[*?[]/;
 const enviaOHead = (raiz) => (ref) => ref === 'HEAD' || (ref === REF_PADRAO ? !conteudo.pushConfigurado(raiz) : ref !== null && ref === conteudo.branchAtual(raiz));
 
-// A tree que a ação publica, ou null quando o portão não sabe qual é. Num commit, é a
-// árvore de trabalho, se nada do índice difere dela.
 function arvorePublicada(raiz, acao, arvore, nomeado, pedeTeste) {
 	const so = (...verbos) => [...acao.verbos].every((v) => verbos.includes(v));
 	if (acao.escreveAntes || acao.brutos.size || !acao.enviados.every(enviaOHead(raiz))) return null;
 	if (so(...REMOTO)) return conteudo.arvoreDoHead(raiz);
-	// O push antes do commit ou do merge leva o HEAD, e não a tree deles.
-	if (REMOTO.includes([...acao.verbos][0])) return null;
+	const [primeiro] = acao.verbos;
+	const enviaAntesDeMudarOHead = REMOTO.includes(primeiro);
+	if (enviaAntesDeMudarOHead) return null;
 	if (so('merge', ...REMOTO)) return acao.mesclados.length === 1 && acao.mesclados[0] && !conteudo.mergeConfigurado(raiz) ? conteudo.arvoreDoMerge(raiz, acao.mesclados[0]) : null;
 	if (!so('commit', ...REMOTO)) return null;
 	if (acao.todos) return arvore;
@@ -950,9 +939,6 @@ function arvorePublicada(raiz, acao, arvore, nomeado, pedeTeste) {
 	return naArvore && noIndice?.every((a) => !naArvore.includes(a) || !pedeTeste(a) || nomeado(a)) ? arvore : null;
 }
 
-// Compara o conteúdo com as árvores que a suíte já leu. provado: o último resultado no
-// conteúdo que a ação publica, primeiro o desta worktree. mudou: por suíte registrada, os
-// arquivos de trabalho que diferem, sem os que a própria suíte gravou.
 function comparaConteudo(raiz, raizes, acao, nomeados, eventos, { teste, semTeste = [] }) {
 	const provas = teste ? conteudo.leProvas(raiz, teste) : [];
 	if (!provas.length) return {};
@@ -961,7 +947,6 @@ function comparaConteudo(raiz, raizes, acao, nomeados, eventos, { teste, semTest
 	const nomeado = (arquivo) => emRisco(arquivo, legiveis);
 	const levaSoltos = acao.nomeiaCodigo ? (a) => legiveis.length < nomeados.length || nomeado(a) : () => false;
 	const soltos = new Set(conteudo.semRastreio(raiz).filter((a) => !levaSoltos(a)));
-	// null no lugar do arquivo: o git já apagou a tree, e não há o que comparar.
 	const difere = (prova, arvore, ignora) => (conteudo.diferencas(raiz, prova.arvore, arvore) ?? [null]).filter((a) => a === null || (pedeTeste(a) && !ignora(a)));
 
 	const arvore = conteudo.arvoreDeTrabalho(raiz);
@@ -984,6 +969,14 @@ function comparaConteudo(raiz, raizes, acao, nomeados, eventos, { teste, semTest
 		if (arquivos.length && !arquivos.includes(null)) mudou[p.id] = arquivos;
 	}
 	return { provado, mudou };
+}
+
+function comparaOuSegueAOrdem(...args) {
+	try {
+		return comparaConteudo(...args);
+	} catch {
+		return {};
+	}
 }
 
 function sai(objeto) {
@@ -1041,10 +1034,7 @@ function principal() {
 			if (acao.nomeiaCodigo) fatos.arvore = arvoreDe(pasta);
 			else if (acao.todos) fatos.arvore = arquivosDoGit(pasta, DIFF);
 		}
-		// Sem a comparação, vale a ordem dos eventos: a falha dela não pode liberar a publicação.
-		try {
-			if (existe) Object.assign(fatos, comparaConteudo(raizes[0], raizes, acao, nomeados, eventos, prova));
-		} catch {}
+		if (existe) Object.assign(fatos, comparaOuSegueAOrdem(raizes[0], raizes, acao, nomeados, eventos, prova));
 		const r = decide(eventos, acao, fatos);
 		if (r.libera) sai(aviso && { systemMessage: aviso });
 		const ultimoVerde = eventos.filter((e) => e.tipo === 'teste' && e.passou).sort((a, b) => b.ts - a.ts)[0];

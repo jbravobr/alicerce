@@ -1066,7 +1066,6 @@ espera('portão: pasta de subagentes ilegível nega e avisa', completo('git push
 fs.rmSync(path.join(base, 'sessao'), { recursive: true, force: true });
 espera('portão: sem pasta de subagentes, sem aviso', completo('git push origin main'), 'livre');
 
-// A prova por conteúdo: o verde vale para os arquivos que a suíte leu, em qualquer sessão, worktree ou ordem.
 const casa = path.join(base, 'conteudo');
 fs.mkdirSync(path.join(casa, '.claude'), { recursive: true });
 const naCasa = (...args) => spawnSync('git', args, { cwd: casa, encoding: 'utf8' });
@@ -1133,7 +1132,6 @@ const novoNoGalho = () => {
 	grava('b.js', 'x\n', galho);
 	commitaEm(galho, 'feat: b');
 };
-// A main tem um commit não testado, e o galho, criado dela, tem o conteúdo testado.
 function headNaoTestado() {
 	grava('a.js', 'ruim\n');
 	commitaEm(casa, 'chore: ruim');
@@ -1151,7 +1149,6 @@ function repositorioAninhado() {
 	grava('solto [1]/x.js', '2\n');
 }
 const espera1s = () => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 1100);
-// A suíte com o relógio de verdade, para comparar com a hora dos arquivos.
 function suiteDeAgora(durante) {
 	const guardado = relogio;
 	relogio = Date.now() - 1000;
