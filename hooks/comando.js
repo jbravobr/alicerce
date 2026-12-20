@@ -265,9 +265,11 @@ const GIT_GLOBAL_COM_VALOR = new Set(['-C', '-c', '--config-env', '--git-dir', '
 function subcomandoGit(palavras) {
 	if (programa(palavras[0]) !== 'git') return null;
 	let pasta;
+	let configurado = false;
 	let i = 1;
 	while (i < palavras.length && palavras[i].startsWith('-')) {
 		const opcao = palavras[i];
+		configurado ||= !['-C', '-P', '--no-pager'].includes(opcao);
 		if (GIT_GLOBAL_COM_VALOR.has(opcao)) {
 			const valor = palavras[i + 1] || '';
 			if (opcao === '-C') pasta = pasta === undefined || path.isAbsolute(valor) ? valor : path.join(pasta, valor);
@@ -275,7 +277,7 @@ function subcomandoGit(palavras) {
 		} else i++;
 	}
 	if (i >= palavras.length) return null;
-	return { sub: palavras[i].toLowerCase(), args: palavras.slice(i + 1), pasta };
+	return { sub: palavras[i].toLowerCase(), args: palavras.slice(i + 1), pasta, configurado };
 }
 
 module.exports = { SUBSTITUICAO_DE_COMANDO_OU_PROCESSO, NOME_LOG, EH_LOG, LEITURA, SCRIPT_DO_LOG, le, programa, chamaScriptDoLog, subcomandoGit };

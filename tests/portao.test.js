@@ -1,4 +1,5 @@
 const { spawnSync } = require('child_process');
+const { arvoreDeTrabalho } = require('../hooks/conteudo.js');
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
@@ -1064,6 +1065,261 @@ fs.writeFileSync(pastaSub, 'não é pasta');
 espera('portão: pasta de subagentes ilegível nega e avisa', completo('git push origin main'), 'deny com aviso');
 fs.rmSync(path.join(base, 'sessao'), { recursive: true, force: true });
 espera('portão: sem pasta de subagentes, sem aviso', completo('git push origin main'), 'livre');
+
+const casa = path.join(base, 'conteudo');
+fs.mkdirSync(path.join(casa, '.claude'), { recursive: true });
+const naCasa = (...args) => spawnSync('git', args, { cwd: casa, encoding: 'utf8' });
+const grava = (arquivo, texto, pasta = casa) => {
+	fs.mkdirSync(path.dirname(path.join(pasta, arquivo)), { recursive: true });
+	fs.writeFileSync(path.join(pasta, arquivo), texto);
+};
+naCasa('init', '-q', '-b', 'main');
+naCasa('config', 'user.email', 't@t');
+naCasa('config', 'user.name', 't');
+naCasa('config', 'core.autocrlf', 'false');
+const PROVA_DA_CASA = { semLint: 'x', teste: 'npm test', focado: 'npx vitest run', semTeste: ['docs'] };
+grava('.claude/alicerce.json', JSON.stringify(PROVA_DA_CASA));
+grava('a.js', '1\n');
+grava('.gitignore', 'ignorado\n');
+naCasa('add', '.');
+naCasa('commit', '-q', '-m', 'chore: base');
+const CONFIG_DA_CASA = fs.readFileSync(path.join(casa, '.git', 'config'), 'utf8');
+const MARCO = naCasa('rev-parse', 'HEAD').stdout.trim();
+const galho = path.join(base, 'galho');
+let sessoes = 0;
+function recomeca() {
+	for (const w of [galho, path.join(casa, '.claude', 'worktrees', 'w')]) if (fs.existsSync(w)) naCasa('worktree', 'remove', '--force', w);
+	naCasa('checkout', '-q', '-f', '-B', 'main', MARCO);
+	naCasa('clean', '-q', '-ffdx');
+	naCasa('branch', '-D', 'galho');
+	fs.writeFileSync(path.join(casa, '.git', 'config'), CONFIG_DA_CASA);
+	fs.rmSync(path.join(casa, '.git', 'alicerce'), { recursive: true, force: true });
+	novaSessao();
+}
+let linhasDaSessao;
+let transcriptDaSessao;
+function novaSessao() {
+	transcriptDaSessao = path.join(base, `conteudo-${++sessoes}.jsonl`);
+	linhasDaSessao = [];
+	anota(usuario('oi'), avaliaNoLog('propriedade'));
+}
+function anota(...partes) {
+	linhasDaSessao.push(...partes.flat());
+	fs.writeFileSync(transcriptDaSessao, linhasDaSessao.map((l) => JSON.stringify(l)).join('\n') + '\n');
+}
+const chama = (comando, { id = 'toolu_x', cwd = casa, transcript_path = transcriptDaSessao, ...resto } = {}) => portao(comando, { cwd, transcript_path, tool_use_id: id, ...resto });
+// A suíte como o Claude Code a roda: o hook antes, e o resultado no transcript depois.
+function suite({ passou = true, cwd = casa, durante, comando = 'npm test', noFundo = false } = {}) {
+	const partes = testa({ comando, cwd, ...(passou ? (noFundo ? PASSOU_NO_FUNDO : {}) : noFundo ? FALHOU_NO_FUNDO : { saida: 'Exit code 1\n1 falha', erro: true }) });
+	const id = partes[0].message.content[0].id;
+	anota(partes[0]);
+	chama(comando, { id, cwd });
+	durante?.();
+	anota(partes.slice(1).map((l) => ({ ...l, timestamp: ts() })));
+	return id;
+}
+const editaNaCasa = (arquivo, texto, pasta = casa) => {
+	grava(arquivo, texto, pasta);
+	const u = uso('Edit', { file_path: path.join(pasta, arquivo), old_string: '1', new_string: '2' });
+	anota(u, resultado(u.message.content[0].id, 'ok'));
+};
+const COMMITA = 'git commit -am "feat: x"';
+// O git anterior ao 2.38 não calcula o merge de branches que divergiram.
+const MERGE_TREE_GRAVA = naCasa('merge-tree', '--write-tree', 'HEAD', 'HEAD').status === 0;
+const aninhada = path.join(casa, '.claude', 'worktrees', 'w');
+const novoNoGalho = () => {
+	naWorktree();
+	grava('b.js', 'x\n', galho);
+	commitaEm(galho, 'feat: b');
+};
+function headNaoTestado() {
+	grava('a.js', 'ruim\n');
+	commitaEm(casa, 'chore: ruim');
+	naWorktree();
+	grava('a.js', '2\n', galho);
+	suite({ cwd: galho });
+	commitaEm(galho, 'chore: b');
+	commitDoSubagente();
+}
+function repositorioAninhado() {
+	const solto = path.join(casa, 'solto [1]');
+	grava('solto [1]/x.js', '1\n');
+	for (const args of [['init', '-q'], ['config', 'user.email', 't@t'], ['config', 'user.name', 't']]) spawnSync('git', args, { cwd: solto });
+	commitaEm(solto, 'chore: x');
+	grava('solto [1]/x.js', '2\n');
+}
+const espera1s = () => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 1100);
+function suiteDeAgora(durante) {
+	const guardado = relogio;
+	relogio = Date.now() - 1000;
+	const [chamada, fim] = testa({ cwd: casa });
+	anota(chamada);
+	chama('npm test', { id: chamada.message.content[0].id });
+	durante();
+	const agora = Date.now();
+	anota({ ...fim, timestamp: new Date(agora).toISOString() });
+	relogio = guardado;
+	return agora;
+}
+const naWorktree = () => naCasa('worktree', 'add', '-q', '-b', 'galho', galho);
+const commitaEm = (pasta, mensagem) => {
+	spawnSync('git', ['add', '-A'], { cwd: pasta });
+	return spawnSync('git', ['commit', '-q', '-m', mensagem], { cwd: pasta, encoding: 'utf8' });
+};
+function suiteDoSubagente(transcriptDoHook) {
+	const partes = testa({ cwd: casa });
+	const pasta = path.join(transcriptDaSessao.replace(/\.jsonl$/, ''), 'subagents');
+	fs.mkdirSync(pasta, { recursive: true });
+	chama('npm test', { id: partes[0].message.content[0].id, transcript_path: transcriptDoHook(transcriptDaSessao), agent_id: 'a9' });
+	fs.writeFileSync(path.join(pasta, 'agent-9.jsonl'), partes.map((l) => JSON.stringify(l)).join('\n') + '\n');
+}
+function commitDoSubagente() {
+	const pasta = path.join(transcriptDaSessao.replace(/\.jsonl$/, ''), 'subagents');
+	fs.mkdirSync(pasta, { recursive: true });
+	fs.writeFileSync(path.join(pasta, 'agent-1.jsonl'), bash('git add a.js && git commit -m "chore: b"', '[x] chore: b').map((l) => JSON.stringify(l)).join('\n') + '\n');
+}
+for (const [nome, prepara, comando, esperado, extra] of [
+	['verde e nada mudou', () => { editaNaCasa('a.js', '2\n'); suite(); }, COMMITA, 'livre'],
+	['verde em segundo plano e nada mudou', () => { editaNaCasa('a.js', '2\n'); suite({ noFundo: true }); }, COMMITA, 'livre'],
+	['verde de outra sessão com o mesmo conteúdo', () => { editaNaCasa('a.js', '2\n'); suite(); novaSessao(); }, COMMITA, 'livre'],
+	['verde de outra sessão com o conteúdo diferente', () => { editaNaCasa('a.js', '2\n'); suite(); novaSessao(); grava('a.js', '3\n'); }, COMMITA, 'deny'],
+	['vermelho de outra sessão com o mesmo conteúdo', () => { editaNaCasa('a.js', '2\n'); suite({ passou: false }); novaSessao(); }, COMMITA, 'deny'],
+	['verde sem resultado ainda', () => { editaNaCasa('a.js', '2\n'); const partes = testa(); anota(partes[0]); chama('npm test', { id: partes[0].message.content[0].id }); }, COMMITA, 'deny'],
+	['edição desfeita depois do verde', () => { editaNaCasa('a.js', '2\n'); suite(); editaNaCasa('a.js', '3\n'); editaNaCasa('a.js', '2\n'); }, COMMITA, 'livre'],
+	['edição de shell depois do verde', () => { editaNaCasa('a.js', '2\n'); suite(); grava('a.js', '3\n'); }, COMMITA, 'deny'],
+	['edição durante a suíte', () => { editaNaCasa('a.js', '2\n'); suite({ durante: () => editaNaCasa('a.js', '3\n') }); }, COMMITA, 'deny'],
+	['arquivo criado durante a suíte e retirado depois', () => { editaNaCasa('a.js', '2\n'); suite({ durante: () => editaNaCasa('b.test.js', 'x\n') }); fs.rmSync(path.join(casa, 'b.test.js')); }, COMMITA, 'deny'],
+	['arquivo apagado depois do verde', () => { grava('b.js', '1\n'); naCasa('add', '.'); editaNaCasa('a.js', '2\n'); suite(); naCasa('rm', '-q', '-f', 'b.js'); }, COMMITA, 'deny'],
+	['novo sem rastreio, fora do commit', () => { editaNaCasa('a.js', '2\n'); suite(); grava('rascunho.txt', 'x\n'); }, COMMITA, 'livre'],
+	['novo no índice depois do verde', () => { editaNaCasa('a.js', '2\n'); suite(); grava('b.js', 'x\n'); naCasa('add', 'b.js'); }, COMMITA, 'deny'],
+	['novo que o próprio comando adiciona', () => { editaNaCasa('a.js', '2\n'); suite(); grava('b.js', 'x\n'); }, 'git add b.js && git commit -m "feat: x"', 'deny'],
+	['novo que o comando adiciona por curinga', () => { editaNaCasa('a.js', '2\n'); suite(); grava('b.js', 'x\n'); }, 'git add *.js && git commit -m "feat: x"', 'deny'],
+	['novo sem rastreio, com outro arquivo no git add', () => { editaNaCasa('a.js', '2\n'); suite(); grava('rascunho.txt', 'x\n'); }, 'git add a.js && git commit -m "feat: x"', 'livre'],
+	['documentação e log depois do verde', () => { editaNaCasa('a.js', '2\n'); suite(); grava('docs/a.md', 'x\n'); grava('decisions.tsv', 'x\n'); naCasa('add', '.'); }, COMMITA, 'livre'],
+	['arquivo ignorado não conta', () => { editaNaCasa('a.js', '2\n'); suite(); grava('ignorado', 'x\n'); }, COMMITA, 'livre'],
+	['verde e depois vermelho no mesmo conteúdo', () => { editaNaCasa('a.js', '2\n'); suite(); suite({ passou: false }); }, COMMITA, 'deny'],
+	['vermelho e depois verde no mesmo conteúdo', () => { editaNaCasa('a.js', '2\n'); suite({ passou: false }); suite(); }, COMMITA, 'livre'],
+	['dois commits seguidos com um verde', () => { editaNaCasa('a.js', '2\n'); suite(); naCasa('commit', '-qam', 'feat: x'); anota(commitAceito(COMMITA)); grava('docs/a.md', 'x\n'); naCasa('add', '.'); }, 'git commit -m "feat: y"', 'livre'],
+	['comando de teste trocado na configuração', () => { editaNaCasa('a.js', '2\n'); suite(); grava('.claude/alicerce.json', JSON.stringify({ ...PROVA_DA_CASA, teste: 'npm run outro' })); }, COMMITA, 'deny'],
+	['suíte com pipe não grava prova', () => { editaNaCasa('a.js', '2\n'); suite({ comando: 'npm test | tail' }); }, COMMITA, 'deny'],
+	['escrita no mesmo comando do commit, só com verde de outra sessão', () => { editaNaCasa('a.js', '2\n'); suite(); novaSessao(); }, 'sed -i s/2/3/ a.js && git commit -am "feat: x"', 'deny'],
+	['commit de subagente do conteúdo já testado, push', () => { editaNaCasa('a.js', '2\n'); suite(); naCasa('commit', '-qam', 'chore: b'); commitDoSubagente(); }, 'git push origin main', 'livre'],
+	['commit de subagente com conteúdo novo, push', () => { editaNaCasa('a.js', '2\n'); suite(); grava('a.js', '3\n'); naCasa('commit', '-qam', 'chore: b'); commitDoSubagente(); }, 'git push origin main', 'deny'],
+	['suíte na worktree e merge dela na main', () => { naWorktree(); grava('a.js', '2\n', galho); suite({ cwd: galho }); commitaEm(galho, 'chore: b'); commitDoSubagente(); }, 'git merge --no-ff galho -m "Merge galho"', 'livre'],
+	['merge e push no mesmo comando', () => { naWorktree(); grava('a.js', '2\n', galho); suite({ cwd: galho }); commitaEm(galho, 'chore: b'); commitDoSubagente(); }, 'git merge galho && git push', 'livre'],
+	['merge que junta código novo da main', () => { naWorktree(); grava('a.js', '2\n', galho); suite({ cwd: galho }); commitaEm(galho, 'chore: b'); grava('c.js', 'x\n'); commitaEm(casa, 'feat: c'); commitDoSubagente(); }, 'git merge galho', 'deny'],
+	['merge que só junta documentação da main', () => { naWorktree(); grava('a.js', '2\n', galho); suite({ cwd: galho }); commitaEm(galho, 'chore: b'); grava('docs/c.md', 'x\n'); commitaEm(casa, 'docs: c'); commitDoSubagente(); }, 'git merge galho', MERGE_TREE_GRAVA ? 'livre' : 'deny'],
+	['merge que escolhe um lado', () => { naWorktree(); grava('a.js', '2\n', galho); suite({ cwd: galho }); commitaEm(galho, 'chore: b'); commitDoSubagente(); }, 'git merge -s ours galho', 'deny'],
+	['troca de branch no mesmo comando do merge', () => { naWorktree(); grava('a.js', '2\n', galho); suite({ cwd: galho }); commitaEm(galho, 'chore: b'); commitDoSubagente(); }, 'git checkout main && git merge galho', 'deny'],
+	['merge já feito, push com o conteúdo testado na worktree', () => { naWorktree(); grava('a.js', '2\n', galho); suite({ cwd: galho }); commitaEm(galho, 'chore: b'); naCasa('merge', '-q', 'galho'); commitDoSubagente(); }, 'git push origin main', 'livre'],
+	['fix com vermelho focado na worktree e commit nela', () => { naWorktree(); anota(testa({ comando: 'npx vitest run a.test.js', cwd: galho, saida: 'Exit code 1\nx', erro: true })); editaNaCasa('a.js', '2\n', galho); anota(testa({ comando: 'npx vitest run a.test.js', cwd: galho })); suite({ cwd: galho }); }, 'git commit -am "fix: x"', 'livre', () => ({ cwd: galho })],
+	['fix verde, vermelho sem a correção e correção refeita', () => { editaNaCasa('a.js', '2\n'); suite(); editaNaCasa('a.js', '1\n'); suite({ passou: false }); editaNaCasa('a.js', '2\n'); }, 'git commit -am "fix: x"', 'livre'],
+	['fix sem vermelho', () => { editaNaCasa('a.js', '2\n'); suite(); }, 'git commit -am "fix: x"', 'deny'],
+	['suíte do subagente, hook com o transcript do principal', () => { grava('a.js', '2\n'); suiteDoSubagente((principal) => principal); naCasa('commit', '-qam', 'chore: b'); novaSessao(); grava('c.txt', ''); }, 'git commit --allow-empty -am "feat: x"', 'livre'],
+	['suíte do subagente, hook com o transcript dele', () => { grava('a.js', '2\n'); suiteDoSubagente((principal) => path.join(principal.replace(/\.jsonl$/, ''), 'subagents', 'agent-9.jsonl')); novaSessao(); }, COMMITA, 'livre'],
+	['transcript da outra sessão apagado', () => { editaNaCasa('a.js', '2\n'); suite(); const velho = transcriptDaSessao; novaSessao(); fs.rmSync(velho); }, COMMITA, 'deny'],
+	['segunda rodada ainda sem resultado não esconde o verde', () => { editaNaCasa('a.js', '2\n'); suite(); novaSessao(); const partes = testa(); anota(partes[0]); chama('npm test', { id: partes[0].message.content[0].id }); }, COMMITA, 'livre'],
+	['verde aqui e vermelho depois em outra worktree, mesmo conteúdo', () => { naWorktree(); grava('a.js', '2\n', galho); editaNaCasa('a.js', '2\n'); suite(); suite({ passou: false, cwd: galho }); novaSessao(); }, COMMITA, 'livre'],
+	['vermelho aqui e verde depois em outra worktree, mesmo conteúdo', () => { naWorktree(); grava('a.js', '2\n', galho); editaNaCasa('a.js', '2\n'); suite({ passou: false }); suite({ cwd: galho }); novaSessao(); }, COMMITA, 'deny'],
+	['fix provado numa worktree, commit do mesmo conteúdo em outra', () => { naWorktree(); anota(testa({ comando: 'npx vitest run a.test.js', cwd: galho, saida: 'Exit code 1\nx', erro: true })); editaNaCasa('a.js', '2\n', galho); anota(testa({ comando: 'npx vitest run a.test.js', cwd: galho })); suite({ cwd: galho }); grava('a.js', '2\n'); }, 'git commit -am "fix: x"', 'livre'],
+	['merge sem ref', () => { editaNaCasa('a.js', '2\n'); suite(); naCasa('commit', '-qam', 'chore: b'); commitDoSubagente(); }, 'git merge', 'deny'],
+	['merge de código não testado sobre conteúdo testado', () => { suite(); naWorktree(); grava('a.js', '2\n', galho); commitaEm(galho, 'chore: b'); commitDoSubagente(); }, 'git merge galho', 'deny'],
+	['árvore da prova já apagada pelo git', () => { editaNaCasa('a.js', '2\n'); const id = suite(); const f = path.join(casa, '.git', 'alicerce', 'provas', id + '.json'); fs.writeFileSync(f, JSON.stringify({ ...JSON.parse(fs.readFileSync(f, 'utf8')), arvore: 'a'.repeat(40) })); novaSessao(); }, COMMITA, 'deny'],
+	['suíte fora da raiz não grava prova', () => { grava('sub/a.txt', 'x\n'); editaNaCasa('a.js', '2\n'); suite({ cwd: path.join(casa, 'sub') }); novaSessao(); }, COMMITA, 'deny'],
+	['comando trocado numa configuração que o git ignora', () => { grava('.gitignore', '.claude\n'); naCasa('rm', '-q', '--cached', '.claude/alicerce.json'); editaNaCasa('a.js', '2\n'); suite(); novaSessao(); grava('.claude/alicerce.json', JSON.stringify({ ...PROVA_DA_CASA, teste: 'npm run outro' })); }, COMMITA, 'deny'],
+	['pasta de provas ilegível não libera', () => { fs.mkdirSync(path.join(casa, '.git', 'alicerce')); fs.writeFileSync(path.join(casa, '.git', 'alicerce', 'provas'), 'x'); editaNaCasa('a.js', '2\n'); }, COMMITA, 'deny'],
+	['cherry-pick de commit não testado de subagente', () => { suite(); novoNoGalho(); commitDoSubagente(); }, 'git cherry-pick galho', 'deny'],
+	['revert depois de commit de subagente', () => { suite(); naCasa('commit', '-q', '--allow-empty', '-m', 'chore: b'); commitDoSubagente(); }, 'git revert --no-edit HEAD', 'deny'],
+	['am depois de commit de subagente', () => { suite(); commitDoSubagente(); }, 'git am p.patch', 'deny'],
+	['push de outra branch não testada', () => { suite(); novoNoGalho(); commitDoSubagente(); }, 'git push origin galho', 'deny'],
+	['push de outra branch para a main', () => { suite(); novoNoGalho(); commitDoSubagente(); }, 'git push origin galho:main', 'deny'],
+	['push de todas as branches', () => { suite(); novoNoGalho(); commitDoSubagente(); }, 'git push --all origin', 'deny'],
+	['push do HEAD pelo nome', () => { suite(); commitDoSubagente(); }, 'git push -u origin HEAD', 'livre'],
+	['push da branch atual por refspec', () => { suite(); commitDoSubagente(); }, 'git push origin main:main', 'livre'],
+	['PR da branch atual', () => { suite(); commitDoSubagente(); }, 'gh pr create --fill --base main', 'livre'],
+	['PR de outra branch', () => { suite(); novoNoGalho(); commitDoSubagente(); }, 'gh pr create --fill --head galho', 'deny'],
+	['merge do PR da branch atual', () => { suite(); commitDoSubagente(); }, 'gh pr merge --squash --delete-branch', 'livre'],
+	['merge de PR por número', () => { suite(); commitDoSubagente(); }, 'gh pr merge 12 --squash', 'deny'],
+	['merge de PR por branch', () => { suite(); commitDoSubagente(); }, 'gh pr merge --squash galho', 'deny'],
+	['push com arquivo testado e esquecido fora do commit', () => { grava('a.js', '2\n'); grava('b.js', 'x\n'); suite(); naCasa('commit', '-qam', 'chore: b'); commitDoSubagente(); }, 'git push origin main', 'deny'],
+	['push do HEAD testado com a árvore editada depois', () => { grava('a.js', '2\n'); naCasa('commit', '-qam', 'chore: b'); suite(); commitDoSubagente(); grava('a.js', '3\n'); }, 'git push origin main', 'livre'],
+	['índice com conteúdo não testado e árvore testada', () => { editaNaCasa('a.js', '2\n'); suite(); grava('a.js', '3\n'); naCasa('add', 'a.js'); grava('a.js', '2\n'); novaSessao(); }, 'git commit -m "feat: x"', 'deny'],
+	['índice não testado que o -a atualiza', () => { editaNaCasa('a.js', '2\n'); suite(); grava('a.js', '3\n'); naCasa('add', 'a.js'); grava('a.js', '2\n'); novaSessao(); }, COMMITA, 'livre'],
+	['índice não testado que o git add atualiza', () => { editaNaCasa('a.js', '2\n'); suite(); grava('a.js', '3\n'); naCasa('add', 'a.js'); grava('a.js', '2\n'); novaSessao(); }, 'git add a.js && git commit -m "feat: x"', 'livre'],
+	['commit parcial do conteúdo testado, em outra sessão', () => { editaNaCasa('a.js', '2\n'); grava('.gitignore', 'ignorado\nx\n'); suite(); naCasa('add', 'a.js'); novaSessao(); }, 'git commit -m "feat: x"', 'livre'],
+	['fetch e merge no mesmo comando', () => { suite(); naCasa('branch', 'alvo'); commitDoSubagente(); }, 'git fetch origin && git merge alvo', 'deny'],
+	['branch -f e merge no mesmo comando', () => { suite(); naCasa('branch', 'alvo'); novoNoGalho(); commitDoSubagente(); }, 'git branch -f alvo galho && git merge alvo', 'deny'],
+	['worktree aninhada removida depois do verde', () => { naCasa('worktree', 'add', '-q', '--detach', aninhada); editaNaCasa('a.js', '2\n'); suite(); naCasa('worktree', 'remove', '--force', aninhada); }, COMMITA, 'livre'],
+	['repositório aninhado que ganha commit', () => { repositorioAninhado(); editaNaCasa('a.js', '2\n'); suite(); commitaEm(path.join(casa, 'solto [1]'), 'chore: y'); }, 'git add . && git commit -m "feat: x"', 'livre'],
+	['suíte que grava arquivo rastreado', () => { editaNaCasa('a.js', '2\n'); suiteDeAgora(() => grava('.gitignore', 'ignorado\ngerado\n')); }, COMMITA, 'livre'],
+	['arquivo mudado pelo shell depois do fim da suíte', () => { editaNaCasa('a.js', '2\n'); suiteDeAgora(() => {}); espera1s(); grava('.gitignore', 'ignorado\ngerado\n'); }, COMMITA, 'deny'],
+	['worktree sem a configuração ignorada, suíte lá e merge', () => { grava('.gitignore', '.claude\n'); naCasa('rm', '-q', '-r', '--cached', '.claude'); naCasa('commit', '-qam', 'chore: ignora'); naWorktree(); grava('a.js', '2\n', galho); suite({ cwd: galho }); commitaEm(galho, 'chore: b'); commitDoSubagente(); }, 'git merge galho', 'livre'],
+	['fix com verde registrado aqui e vermelho só depois, na outra', () => { naWorktree(); editaNaCasa('a.js', '2\n'); suite(); suite({ passou: false, cwd: galho }); }, 'git commit -am "fix: x"', 'deny'],
+	['correção durante a suíte, desfeita depois', () => { editaNaCasa('a.js', '2\n'); suite({ durante: () => editaNaCasa('a.js', '3\n') }); editaNaCasa('a.js', '2\n'); }, COMMITA, 'deny'],
+	['correção durante a suíte, desfeita depois, em outra sessão', () => { editaNaCasa('a.js', '2\n'); suite({ durante: () => editaNaCasa('a.js', '3\n') }); grava('a.js', '2\n'); novaSessao(); }, COMMITA, 'deny'],
+	['edição em worktree aninhada durante a suíte', () => { naCasa('worktree', 'add', '-q', '--detach', aninhada); editaNaCasa('a.js', '2\n'); suite({ durante: () => editaNaCasa('a.js', '9\n', aninhada) }); novaSessao(); }, COMMITA, 'livre'],
+	['documentação editada durante a suíte', () => { editaNaCasa('a.js', '2\n'); suite({ durante: () => editaNaCasa('docs/a.md', 'x\n') }); novaSessao(); }, COMMITA, 'livre'],
+	['suíte numa worktree já removida', () => { naWorktree(); grava('a.js', '2\n', galho); suite({ cwd: galho }); commitaEm(galho, 'chore: b'); naCasa('worktree', 'remove', '--force', galho); commitDoSubagente(); }, 'git merge galho', 'livre'],
+	['push de outra branch escondido num script', () => { suite(); novoNoGalho(); commitDoSubagente(); }, 'python -c "import os; os.system(\'git push origin galho\')"', 'deny'],
+	['suíte que grava arquivo no último milissegundo', () => { editaNaCasa('a.js', '2\n'); const fim = suiteDeAgora(() => grava('.gitignore', 'ignorado\ngerado\n')); fs.utimesSync(path.join(casa, '.gitignore'), fim / 1000, (fim + 0.7) / 1000); }, COMMITA, 'livre'],
+	['push com --all abreviado', () => { suite(); novoNoGalho(); commitDoSubagente(); }, 'git push --al origin', 'deny'],
+	['push com --mirror abreviado', () => { suite(); novoNoGalho(); commitDoSubagente(); }, 'git push --mirr origin', 'deny'],
+	['push com opção curta agrupada', () => { suite(); novoNoGalho(); commitDoSubagente(); }, 'git push -fd origin galho', 'deny'],
+	['push com configuração na linha', () => { suite(); novoNoGalho(); commitDoSubagente(); }, 'git -c push.default=matching push', 'deny'],
+	['push sem ref com push.default matching', () => { suite(); novoNoGalho(); commitDoSubagente(); naCasa('config', 'push.default', 'matching'); }, 'git push', 'deny'],
+	['push sem ref com refspec no remoto', () => { suite(); novoNoGalho(); commitDoSubagente(); naCasa('config', 'remote.origin.push', 'refs/heads/galho'); }, 'git push origin', 'deny'],
+	['push sem ref na configuração padrão', () => { suite(); commitDoSubagente(); }, 'git push --force-with-lease -u origin', 'livre'],
+	['merge com --strategy abreviado', () => { naWorktree(); grava('a.js', '2\n', galho); suite({ cwd: galho }); commitaEm(galho, 'chore: b'); commitDoSubagente(); }, 'git merge --strat=ours galho', 'deny'],
+	['merge com configuração na linha', () => { naWorktree(); grava('a.js', '2\n', galho); suite({ cwd: galho }); commitaEm(galho, 'chore: b'); commitDoSubagente(); }, 'git -c branch.main.mergeOptions=-sours merge galho', 'deny'],
+	['PR de outra branch com opções agrupadas', () => { suite(); novoNoGalho(); commitDoSubagente(); }, 'gh pr create -fH galho', 'deny'],
+	['push antes do merge', () => { headNaoTestado(); }, "git push origin main && git merge galho", 'deny'],
+	['PR antes do merge', () => { headNaoTestado(); }, "gh pr create --fill && git merge galho", 'deny'],
+	['push antes do commit', () => { headNaoTestado(); grava('a.js', '2\n'); }, "git push && git commit -am \"feat: x\"", 'deny'],
+	['merge --squash e push', () => { headNaoTestado(); }, "git merge --squash galho && git push", 'deny'],
+	['merge --no-commit e push', () => { headNaoTestado(); }, "git merge --no-commit --no-ff galho && git push", 'deny'],
+	['gh pr checkout e merge do PR', () => { suite(); novoNoGalho(); commitDoSubagente(); }, "gh pr checkout 12 && gh pr merge --squash", 'deny'],
+	['gh co e push', () => { suite(); novoNoGalho(); commitDoSubagente(); }, "gh co 12 && git push", 'deny'],
+	['git config e push', () => { suite(); novoNoGalho(); commitDoSubagente(); }, "git config push.default matching && git push", 'deny'],
+	['variável no lugar do remoto', () => { suite(); novoNoGalho(); commitDoSubagente(); }, "A=\"origin galho\"; git push $A", 'deny'],
+	['PR com lista no corpo', () => { suite(); commitDoSubagente(); }, "gh pr create --title \"feat: x\" --body \"- Refatora o README\"", 'livre'],
+	['merge com mergeoptions na configuração', () => { naCasa('config', 'branch.main.mergeoptions', '-s ours'); naWorktree(); grava('a.js', '2\n', galho); suite({ cwd: galho }); commitaEm(galho, 'chore: b'); commitDoSubagente(); }, "git merge --no-ff galho", 'deny'],
+	['remoto mirror sem valor', () => { suite(); novoNoGalho(); commitDoSubagente(); fs.appendFileSync(path.join(casa, '.git', 'config'), '[remote "x"]\n\tmirror\n'); }, "git push x", 'deny'],
+	['registro de prova ilegível', () => { editaNaCasa('a.js', '2\n'); suite(); for (const p of fs.readdirSync(path.join(casa, '.git', 'alicerce', 'provas'))) fs.writeFileSync(path.join(casa, '.git', 'alicerce', 'provas', p), '{'); }, COMMITA, 'livre'],
+]) {
+	recomeca();
+	prepara();
+	espera(`portão, conteúdo: ${nome}`, chama(comando, extra?.()).veredito, esperado);
+}
+recomeca();
+editaNaCasa('a.js', '2\n');
+naCasa('add', 'a.js');
+const indiceAntes = naCasa('ls-files', '-s').stdout;
+suite();
+espera('portão, conteúdo: a suíte não muda o índice', naCasa('ls-files', '-s').stdout, indiceAntes);
+espera('portão, conteúdo: a suíte não muda a árvore', naCasa('status', '--short').stdout.trim(), 'M  a.js');
+grava('a.js', '3\n');
+espera('portão, conteúdo: o motivo nomeia o arquivo que mudou', String(/Mudou depois do verde: a\.js/.test(chama(COMMITA).motivo)), 'true');
+recomeca();
+editaNaCasa('a.js', '2\n');
+naCasa('worktree', 'add', '-q', '--detach', aninhada);
+suite();
+grava('b.js', 'x\n', aninhada);
+commitaEm(aninhada, 'feat: b');
+espera('portão, conteúdo: commit em worktree aninhada não derruba o verde', chama('git add . && git commit -m "feat: x"').veredito, 'livre');
+
+recomeca();
+grava('a.js', 'A0\n');
+naCasa('add', 'a.js');
+grava('a.js', 'B0\n');
+espera1s();
+const daArvore = () => naCasa('cat-file', '-p', `${arvoreDeTrabalho(casa)}:a.js`).stdout;
+espera('conteúdo: edição do mesmo tamanho no mesmo segundo do git add', daArvore(), 'B0\n');
+const objetos = () => naCasa('count-objects', '-v').stdout;
+fs.writeFileSync(path.join(casa, 'dump.bin'), '');
+fs.truncateSync(path.join(casa, 'dump.bin'), 60 * 1024 * 1024);
+const objetosAntes = objetos();
+espera('conteúdo: não rastreado grande demais não vira prova', String(arvoreDeTrabalho(casa)), 'null');
+espera('conteúdo: não rastreado grande demais não enche o .git', objetos(), objetosAntes);
 
 const REAL = path.join(os.homedir(), '.claude', 'projects', 'C--Users-jbrav-source-pm-interview', '7f37361e-f11a-4a36-be16-a6e27f9f1682.jsonl');
 if (!fs.existsSync(REAL)) {

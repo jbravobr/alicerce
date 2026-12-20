@@ -239,12 +239,12 @@ espera('bash: aspa sem fechar citando o log', guard(B('cat "x; rm decisions.tsv'
 
 const { subcomandoGit } = require(path.join(HOOKS, 'comando.js'));
 for (const [palavras, esperado] of [
-	[['git', 'commit', '-m', 'x'], { sub: 'commit', args: ['-m', 'x'] }],
-	[['git', '-C', 'a', '-C', 'b', 'push'], { sub: 'push', args: [], pasta: 'a/b' }],
-	[['git', '-C', 'C:/r', 'status'], { sub: 'status', args: [], pasta: 'C:/r' }],
-	[['/usr/bin/git', '--git-dir', '.git', '--work-tree=.', '-c', 'a=b', '--no-pager', 'log', '-1'], { sub: 'log', args: ['-1'] }],
-	[['C:\\Git\\bin\\GIT.EXE', '-P', '--namespace=x', 'merge', 'y'], { sub: 'merge', args: ['y'] }],
-	[['git', '--exec-path', 'add', '.'], { sub: 'add', args: ['.'] }],
+	[['git', 'commit', '-m', 'x'], { sub: 'commit', args: ['-m', 'x'], configurado: false }],
+	[['git', '-C', 'a', '-C', 'b', 'push'], { sub: 'push', args: [], pasta: 'a/b', configurado: false }],
+	[['git', '-C', 'C:/r', 'status'], { sub: 'status', args: [], pasta: 'C:/r', configurado: false }],
+	[['/usr/bin/git', '--git-dir', '.git', '--work-tree=.', '-c', 'a=b', '--no-pager', 'log', '-1'], { sub: 'log', args: ['-1'], configurado: true }],
+	[['C:\\Git\\bin\\GIT.EXE', '-P', '--namespace=x', 'merge', 'y'], { sub: 'merge', args: ['y'], configurado: true }],
+	[['git', '--exec-path', 'add', '.'], { sub: 'add', args: ['.'], configurado: true }],
 	[['git'], null],
 	[['gitk', 'commit'], null],
 	[['echo', 'git', 'commit'], null],

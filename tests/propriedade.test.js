@@ -193,6 +193,24 @@ const PROPRIEDADES = {
 		const r = decide(eventos, analisa(`git commit -m "${um(['feat: x', 'fix(a)!: x', 'fixup! feat: x'])}"`), { indice: ['src/a.js'], arvore: [], prova: PROVA });
 		return [`${tipo}: ${nomes.join(' ')}`, falta(r, tipo)];
 	},
+	'o conteúdo provado dispensa a suíte, e o reprovado a exige, em qualquer ordem de eventos': () => {
+		const nomes = [...passos(8), um(MUDAM), ...passos(6)];
+		const passou = sorteia(2) === 1;
+		const r = decide(sequencia(nomes), analisa('git commit -m "feat: x"'), { indice: ['src/a.js'], arvore: [], prova: PROVA, provado: { passou, raiz: 'outra', ts: T(0) } });
+		return [`${passou}: ${nomes.join(' ')}`, falta(r, 'verde') === !passou];
+	},
+	'um conteúdo que mudou desde o último verde nunca publica': () => {
+		const nomes = [...passos(8), 'verde', ...passos(4, sem('verde'))];
+		const eventos = sequencia(nomes).map((e) => (e.tipo === 'teste' ? { ...e, id: `t${e.ts}` } : e));
+		const verdes = eventos.filter((e) => e.tipo === 'teste' && e.passou);
+		const r = decide(eventos, analisa('git commit -m "feat: x"'), { indice: ['src/a.js'], arvore: [], prova: PROVA, mudou: { [verdes.at(-1).id]: ['src/a.js'] } });
+		return [nomes.join(' '), falta(r, 'verde')];
+	},
+	'o conteúdo provado não dispensa o vermelho de uma correção': () => {
+		const nomes = [...passos(6, sem('vermelho')), 'mudanca', ...passos(4, sem('vermelho'))];
+		const r = decide(sequencia(nomes), analisa('git commit -m "fix: x"'), { indice: ['src/a.js'], arvore: [], prova: PROVA, provado: { passou: true, raiz: undefined, ts: T(0) } });
+		return [nomes.join(' '), falta(r, 'vermelho')];
+	},
 	'um projeto sem comando de teste válido nunca publica código': () => {
 		const problema = um(['ausente', 'ilegivel', 'comando', 'lint', 'risco', 'semTeste', 'focado']);
 		const nomes = [...passos(8), 'verde'];
