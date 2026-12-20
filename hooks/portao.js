@@ -6,9 +6,12 @@ const { raizDoProjeto } = require('./logs');
 const { lePapel, temEsforcoDoPapel } = require('./papeis');
 const { ehLeve, relatorioDe } = require('./achado');
 const { CONFIG, leProva, emRisco, ehOTeste, ehFocado, normaliza } = require('./prova');
+const conteudo = require('./conteudo');
 const { EH_LOG, LEITURA, SCRIPT_DO_LOG, le, programa, chamaScriptDoLog, subcomandoGit } = require('./comando');
 
 const SEQUENCIA = ['--abort', '--quit', '--continue'];
+const ENVIA_OUTRAS_REFS = /^(?:-d|--(?:all|branches|mirror|delete|tags|prune))$/;
+const ESCOLHE_LADO = new Set(['-s', '-X', '--strategy', '--strategy-option']);
 const ESTRATEGIA = ['--strategy', '--strategy-option', '--cleanup'];
 const SUBCOMANDOS = {
 	commit: { isentas: ['--dry-run'], curtasComValor: 'mFcCt', longasComValor: ['--message', '--file', '--reuse-message', '--reedit-message', '--template', '--author', '--date', '--fixup', '--squash', '--cleanup', '--trailer', '--pathspec-from-file'] },
@@ -125,6 +128,8 @@ const ESCREVE_COM = {
 const dialetoDa = (ferramenta) => (ferramenta === 'PowerShell' ? 'powershell' : 'bash');
 // CLIs de pull request e os verbos que publicam.
 const CLIS_DE_PR = { gh: ['create', 'merge'], origin: ['create'] };
+const MERGE_DO_PR_ATUAL = /^(?:-[smrd]+|--(?:squash|merge|rebase|auto|delete-branch))$/;
+const PR_DE_OUTRA_REF = /^(?:-[HR]|--(?:head|repo))/;
 const OPCOES_DO_GH = { curtasComValor: 'R', longasComValor: ['--repo', '--hostname'] };
 // Palavras do shell que abrem um comando e não são o programa.
 const PREFIXOS_DO_SHELL = new Set(['if', 'then', 'else', 'elif', 'do', 'while', 'until', '!']);
@@ -133,6 +138,8 @@ const NAVEGA = new Set(['cd', 'chdir', 'set-location', 'sl', 'pushd', 'push-loca
 // Subcomandos do git que não mudam a árvore de trabalho. add, stage, rm e mv entram
 // aqui porque o próprio segmento já diz se levam código.
 const GIT_SEM_ESCRITA = new Set(['status', 'diff', 'log', 'show', 'blame', 'ls-files', 'ls-tree', 'rev-parse', 'branch', 'remote', 'fetch', 'config', 'describe', 'shortlog', 'reflog', 'grep', 'cat-file', 'merge-base', 'tag', 'notes', 'worktree', 'help', 'version', 'var', 'check-ignore', 'check-attr', 'for-each-ref', 'show-ref', 'name-rev', 'count-objects', 'add', 'stage', 'rm', 'mv']);
+// Os que podem mudar uma branch sem mudar a árvore.
+const GIT_MUDA_REFS = new Set(['branch', 'fetch', 'remote', 'tag', 'worktree']);
 // Redirecionamento que não grava arquivo do projeto.
 const SEM_EFEITO = /^(\d+|&\d+|-|\/dev\/null|nul|\$null)$/i;
 const VERBOS_DO_GIT = /(?<![\w-])(commit|merge|cherry-pick|revert|am|push)(?![\w-])/g;
@@ -167,7 +174,7 @@ const evento = {
 	publicacao: (ts, comando) => ({ tipo: 'publicacao', ts, comando }),
 	commitDeSubagente: (ts, comando, origem) => ({ tipo: 'commit-de-subagente', ts, comando, origem }),
 	revisao: (ts, { id, agente, prompt, model, effort, concluido, leve = false }) => ({ tipo: 'revisao', ts, id, agente, prompt, model, effort, concluido, leve }),
-	teste: (ts, passou, raiz) => ({ tipo: 'teste', ts, passou, raiz }),
+	teste: (ts, passou, raiz, id, fim) => ({ tipo: 'teste', ts, passou, raiz, id, fim }),
 	focado: (ts, passou, raiz, comando) => ({ tipo: 'focado', ts, passou, raiz, comando }),
 	avaliacao: (ts, avalia, valida) => ({ tipo: 'avaliacao', ts, avalia, valida }),
 };
@@ -181,8 +188,11 @@ const ehRevisor = (e) => e.agente !== SICKO && temPapelDeRevisao(e.prompt) && te
 // um executor indica. todos: commit com -a. nomeiaCodigo: o comando põe código no
 // commit. nomeados: os caminhos que ele nomeia, relativos à cwd do hook, com null no
 // lugar do que o portão não sabe ler. mensagens: o assunto do primeiro -m de cada commit, ou do heredoc dele.
-// ilegivel: algum commit tem um assunto que o portão não lê.
-const nenhuma = () => ({ verbos: new Set(), brutos: new Set(), todos: false, nomeiaCodigo: false, nomeados: [], mensagens: [], arquivosDeMensagem: [], ilegivel: false, pastas: new Set() });
+// ilegivel: algum commit tem um assunto que o portão não lê. mesclados: as refs de cada
+// merge, com null no merge que pode não juntar os dois lados. enviados: as refs que um
+// push ou PR leva, com null na que o portão não sabe ler. escreveAntes: o comando muda
+// arquivo ou ref antes de publicar, e o conteúdo que o hook vê não é o publicado.
+const nenhuma = () => ({ verbos: new Set(), brutos: new Set(), todos: false, nomeiaCodigo: false, nomeados: [], mensagens: [], arquivosDeMensagem: [], ilegivel: false, mesclados: [], enviados: [], escreveAntes: false, pastas: new Set() });
 const tem = (acao, verbos) => verbos.some((v) => acao.verbos.has(v) || acao.brutos.has(v));
 const publica = (acao) => acao.verbos.size + acao.brutos.size > 0;
 
@@ -195,6 +205,9 @@ function junta(acao, s) {
 	acao.mensagens.push(...s.mensagens);
 	acao.ilegivel ||= s.ilegivel;
 	acao.arquivosDeMensagem.push(...s.arquivosDeMensagem);
+	acao.mesclados.push(...s.mesclados);
+	acao.enviados.push(...s.enviados);
+	acao.escreveAntes ||= s.escreveAntes;
 	for (const p of s.pastas) acao.pastas.add(p);
 	return acao;
 }
@@ -380,7 +393,11 @@ function pedePr(prog, args) {
 	const acao = nenhuma();
 	const depois = leAteOComando(args, OPCOES_DO_GH).resto;
 	if (depois[0] !== 'pr') return acao;
-	if (CLIS_DE_PR[prog].includes(leAteOComando(depois.slice(1), OPCOES_DO_GH).resto[0])) acao.verbos.add('pr');
+	const [verbo, ...opcoes] = leAteOComando(depois.slice(1), OPCOES_DO_GH).resto;
+	if (!CLIS_DE_PR[prog].includes(verbo)) return acao;
+	acao.verbos.add('pr');
+	const daBranchAtual = verbo === 'merge' ? opcoes.every((a) => MERGE_DO_PR_ATUAL.test(a)) : !opcoes.some((a) => PR_DE_OUTRA_REF.test(a));
+	acao.enviados = [prog === 'gh' && args[0] === 'pr' && depois[1] === verbo && daBranchAtual ? 'HEAD' : null];
 	return acao;
 }
 
@@ -439,6 +456,8 @@ function doSegmento(seg, profundidade, dir) {
 	if (opcoes.some((o) => regras.isentas.includes(o.nome))) return acao;
 	acao.verbos.add(git.sub);
 	acao.pastas.add(pasta ?? '.');
+	if (git.sub === 'merge') acao.mesclados = opcoes.some((o) => ESCOLHE_LADO.has(o.nome)) || caminhos.length !== 1 || dinamica(caminhos[0]) ? [null] : caminhos;
+	if (git.sub === 'push') acao.enviados = opcoes.some((o) => ENVIA_OUTRAS_REFS.test(o.nome)) ? [null] : caminhos.slice(1).map((ref) => ref.replace(/^\+/, '').split(':')[0] || null);
 	if (git.sub !== 'commit') return acao;
 	const deArquivo = opcoes.some((o) => o.nome === '--pathspec-from-file');
 	const mensagem = { mensagens: [], arquivosDeMensagem: [], ...mensagemDe(opcoes, seg.corpos) };
@@ -484,6 +503,7 @@ function analisa(comando, dialeto = 'bash', profundidade = 0, dir = undefined) {
 	const abertos = [];
 	let anterior = dir;
 	let escreveu = false;
+	let mudouRefs = false;
 	const gravados = new Set();
 	for (const seg of lido.segmentos) {
 		// No bash, a pasta volta ao que era quando o subshell fecha. No PowerShell, ( ) não abre subshell.
@@ -502,6 +522,7 @@ function analisa(comando, dialeto = 'bash', profundidade = 0, dir = undefined) {
 		}
 		const s = doSegmento(seg, profundidade, dir);
 		if (publica(s) && !s.pastas.size) s.pastas.add(dir ?? '.');
+		s.escreveAntes ||= publica(s) && (escreveu || mudouRefs);
 		if (tem(s, ['commit']) && escreveu) {
 			s.nomeiaCodigo = true;
 			s.nomeados.push(null);
@@ -511,6 +532,7 @@ function analisa(comando, dialeto = 'bash', profundidade = 0, dir = undefined) {
 		junta(acao, s);
 		for (const alvo of seg.alvos) gravados.add(path.normalize(alvo));
 		escreveu ||= escreve(seg);
+		mudouRefs ||= prog === 'git' && GIT_MUDA_REFS.has(subcomandoGit(p)?.sub);
 	}
 	return acao;
 }
@@ -557,7 +579,7 @@ function saidasNoFundo(entradas) {
 	const saidas = new Map();
 	for (const aviso of avisosDe(entradas)) {
 		const saida = SAIDA_DO_AVISO.exec(aviso.texto);
-		if (aviso.id && saida && !saidas.has(aviso.id)) saidas.set(aviso.id, Number(saida[1]));
+		if (aviso.id && saida && !saidas.has(aviso.id)) saidas.set(aviso.id, { codigo: Number(saida[1]), ts: aviso.ts });
 	}
 	return saidas;
 }
@@ -567,7 +589,7 @@ const daSaida = (codigo) => (codigo === 0 ? true : codigo > 0 && codigo < 126 ? 
 
 function passouNoTeste(r, saidaNoFundo) {
 	if (!r) return null;
-	if (r.noFundo) return saidaNoFundo === undefined ? null : daSaida(saidaNoFundo);
+	if (r.noFundo) return saidaNoFundo === undefined ? null : daSaida(saidaNoFundo.codigo);
 	if (!r.erro) return true;
 	const saida = /^(?:Error: )?Exit code (\d+)/.exec(r.texto.trimStart());
 	return saida ? daSaida(Number(saida[1])) : null;
@@ -639,7 +661,7 @@ function linhaDoTempo(principal, subagentes, raizes, teste, focado) {
 				const raiz = raizDe(raizes, e.cwd || raizes[0]);
 				const passou = passouNoTeste(r, noFundo.get(b.id));
 				if (!raiz || passou === null) return null;
-				return completo ? evento.teste(ts, passou, raiz) : evento.focado(ts, passou, raiz, normaliza(comando));
+				return completo ? evento.teste(ts, passou, raiz, b.id, r.noFundo ? noFundo.get(b.id).ts : r.ts) : evento.focado(ts, passou, raiz, normaliza(comando));
 			}
 			if (!analisa(comando, dialetoDa(b.name)).verbos.size) return null;
 			if (origem !== 'principal') return r?.erro || revisor(origem) ? null : evento.commitDeSubagente(ts, comando, origem);
@@ -705,23 +727,26 @@ function faltaNaAvaliacao(janela, acao, emCaminhoDeRisco) {
 	return pedidas.filter((avalia) => !janela.some((e) => e.tipo === 'avaliacao' && e.valida && e.avalia === avalia));
 }
 
-// Vale o último resultado na worktree da publicação. O vermelho de uma correção pode
+// O conteúdo decide quando a suíte já rodou nele (provado) ou quando ele mudou desde o
+// último verde (mudou). Sem registro, vale a ordem dos eventos: o último resultado na
+// worktree da publicação. O vermelho de uma correção pode
 // ter rodado em outra, antes do verde. Ele conta desde a última mudança já publicada,
 // porque descreve o estado que a janela corrige. O vermelho focado conta quando o mesmo
-// comando passa depois, na worktree da publicação.
-function faltaNaProva(eventos, { inicio, ultimaMudanca, corrige, raiz }) {
+// comando passa depois, na worktree da publicação ou na que provou o conteúdo.
+function faltaNaProva(eventos, { inicio, ultimaMudanca, corrige, raiz, provado, mudou = {} }) {
 	const testes = eventos.filter((e) => e.tipo === 'teste');
 	const daqui = testes.filter((e) => e.raiz === raiz);
 	const ultimoVerde = ultimo(daqui, (e) => e.passou);
-	const verde = ultimoVerde > Math.max(ultimaMudanca, ultimo(daqui, (e) => !e.passou));
+	const emOrdem = ultimoVerde > Math.max(ultimaMudanca, ultimo(daqui, (e) => !e.passou));
+	const verde = provado ? provado.passou : emOrdem && !daqui.some((e) => e.ts === ultimoVerde && Object.hasOwn(mudou, e.id));
 	const publicada = ultimo(eventos, (e) => mudaOProjeto(e) && e.ts <= inicio);
 	const focados = eventos.filter((e) => e.tipo === 'focado' && e.ts > publicada);
-	const passouDepois = (v) => focados.some((e) => e.passou && e.raiz === raiz && e.comando === v.comando && e.ts > v.ts);
-	const vermelho = testes.some((e) => !e.passou && e.ts > publicada && (!verde || e.ts < ultimoVerde)) || focados.some((e) => !e.passou && passouDepois(e));
+	const passouDepois = (v) => focados.some((e) => e.passou && [raiz, provado?.raiz].includes(e.raiz) && e.comando === v.comando && e.ts > v.ts);
+	const vermelho = testes.some((e) => !e.passou && e.ts > publicada && (!verde || (provado && [raiz, provado.raiz].includes(e.raiz)) || e.ts < ultimoVerde)) || focados.some((e) => !e.passou && passouDepois(e));
 	return [...(verde ? [] : ['verde']), ...(corrige && !vermelho ? ['vermelho'] : [])];
 }
 
-// A decisão, pura. fatos: { indice, arvore, nomeados, subagentesIlegiveis, prova, raiz }.
+// A decisão, pura. fatos: { indice, arvore, nomeados, subagentesIlegiveis, prova, raiz, provado, mudou }.
 // indice são os arquivos de git diff --cached. arvore são os de git diff e os não
 // rastreados. Cada um é null quando o git falhou. nomeados são os de acao, relativos à raiz,
 // com null no que fica fora dela. prova é o que leProva devolve. raiz
@@ -748,7 +773,7 @@ function decide(todos, acao, fatos) {
 	else if (precisa) {
 		const desde = riscoDesde(janela, arquivos, risco);
 		const lida = desde === null || janela.some((e) => ehLeitura(e) && e.ts > desde);
-		falta.push(...faltaNaProva(eventos, { inicio, ultimaMudanca, corrige, raiz: fatos.raiz }), ...(lida ? [] : ['leitura']), ...faltaNaAvaliacao(janela, { ...acao, ilegivel: acao.ilegivel && levaCodigo }, desde !== null));
+		falta.push(...faltaNaProva(eventos, { inicio, ultimaMudanca, corrige, raiz: fatos.raiz, provado: fatos.provado, mudou: fatos.mudou }), ...(lida ? [] : ['leitura']), ...faltaNaAvaliacao(janela, { ...acao, ilegivel: acao.ilegivel && levaCodigo }, desde !== null));
 	}
 	if (acao.mensagens.some((m) => !FORMATO.test(m))) falta.push('mensagem');
 	return falta.length ? { libera: false, falta } : { libera: true };
@@ -764,7 +789,7 @@ const PROVA = {
 	semTeste: () => `o "semTeste" do ${CONFIG} não é uma lista de caminhos do projeto, ou cruza com o "risco", com a raiz ou com a própria configuração. ${SETUP}`,
 	focado: () => `o "focado" do ${CONFIG} não é o prefixo de um comando só. ${SETUP}`,
 	risco: () => `o "risco" do ${CONFIG} não é uma lista de caminhos. ${SETUP}`,
-	verde: ({ teste }) => `falta o teste verde depois da última mudança. Rode \`${teste}\` na raiz da worktree em que você publica, sozinho no comando: com pipe, cd ou outro comando junto ele não conta`,
+	verde: ({ teste, mudados = [] }) => `falta o teste verde depois da última mudança. ${mudados.length ? `Mudou depois do verde: ${mudados.slice(0, 5).join(', ')}${mudados.length > 5 ? ` e mais ${mudados.length - 5}` : ''}. Se a mudança não devia estar aí, desfaça-a, e o verde volta a valer. ` : ''}Rode \`${teste}\` na raiz da worktree em que você publica, sozinho no comando: com pipe, cd ou outro comando junto ele não conta`,
 	vermelho: ({ teste, focado }) => `falta o teste vermelho da correção. Um commit fix: ou um subagente com Papel: correcao pede uma execução que falha pelo defeito e, depois da correção, uma que passa. ${focado.length ? `Use o teste focado, ${focado.map((f) => `\`${f} <teste>\``).join(' ou ')}, sozinho no comando e com o mesmo comando nas duas vezes` : `Use \`${teste}\``}. Se a correção já está no código, desfaça-a, rode o teste, refaça-a e rode de novo. Se a mudança não corrige comportamento, use outro type`,
 	leitura: ({ risco }) => `a mudança toca um caminho de risco (${risco.join(', ')}), e falta a leitura: uma chamada Agent em opus com Papel: revisao, lançada depois da mudança e concluída. É uma só por janela: o achado aceito fecha com teste vermelho e depois verde, sem leitura nova`,
 	propriedade: () => `falta avaliar o teste de propriedade. Decida se a mudança tem uma regra que vale para toda entrada. Se tem, escreva o teste, rode-o e grave "rodou" com o arquivo na evidência. Se não tem, grave "não vale" com o motivo: ${LINHA_DO_LOG('propriedade')}`,
@@ -870,6 +895,90 @@ function reprovouACorrecao(transcript, cwd) {
 	return correcaoReprovada(linhaDoTempo(linhasJson(transcript), leSubagentes(transcript).transcripts, raizesDoRepositorio(cwd)));
 }
 
+function registraSuite(entrada) {
+	const cwd = entrada.cwd || process.cwd();
+	const raiz = raizDoProjeto(cwd);
+	let prova = leProva([raiz]);
+	// Numa worktree, a configuração que o git ignora só existe na principal.
+	if (prova.problema === 'ausente' && fs.statSync(path.join(raiz, '.git'), { throwIfNoEntry: false })?.isFile()) prova = leProva(raizesDoRepositorio(cwd));
+	if (!entrada.tool_use_id || !entrada.transcript_path || !ehOTeste(String(entrada.tool_input?.command || ''), prova.teste) || caminhoReal(raiz) !== caminhoReal(cwd)) return;
+	conteudo.registra(raiz, { id: String(entrada.tool_use_id), ts: Date.now(), comando: prova.teste, transcript: path.resolve(String(entrada.transcript_path)) });
+}
+
+// O resultado de uma suíte registrada, lido do transcript da sessão que a rodou. null
+// sem resultado, ou com edição durante a rodada: a suíte pode ter lido os dois conteúdos.
+function leitorDeResultados(raizes, teste, pedeTeste) {
+	const lidos = new Map();
+	return ({ id, transcript, raiz }) => {
+		const chave = `${transcript}\n${raiz}`;
+		if (!lidos.has(chave)) {
+			try {
+				lidos.set(chave, linhaDoTempo(linhasJson(transcript), leSubagentes(transcript).transcripts, [raiz], teste));
+			} catch {
+				lidos.set(chave, []);
+			}
+		}
+		const eventos = lidos.get(chave);
+		const suite = eventos.find((e) => e.tipo === 'teste' && e.id === id);
+		if (!suite) return null;
+		const aninhadas = raizes.filter((r) => dentroDe(raiz, r)).map((r) => path.relative(raiz, r));
+		const mexeu = eventos.some((e) => e.tipo === 'mudanca' && e.ts >= suite.ts && e.ts <= suite.fim && pedeTeste(e.arquivo) && !emRisco(e.arquivo, aninhadas));
+		return mexeu ? null : suite.passou;
+	};
+}
+
+const CURINGA = /[*?[]/;
+
+// A tree que a ação publica, ou null quando o portão não sabe qual é. Num commit, é a
+// árvore de trabalho, se nada do índice difere dela.
+function arvorePublicada(raiz, acao, arvore, nomeado, pedeTeste) {
+	const so = (...verbos) => [...acao.verbos].every((v) => verbos.includes(v));
+	if (acao.escreveAntes || acao.brutos.size || acao.enviados.some((ref) => ref !== 'HEAD' && (ref === null || ref !== conteudo.branchAtual(raiz)))) return null;
+	if (so(...REMOTO)) return conteudo.arvoreDoHead(raiz);
+	if (so('merge', ...REMOTO)) return acao.mesclados.length === 1 && acao.mesclados[0] ? conteudo.arvoreDoMerge(raiz, acao.mesclados[0]) : null;
+	if (!so('commit', ...REMOTO)) return null;
+	if (acao.todos) return arvore;
+	const naArvore = arquivosDoGit(raiz, DIFF);
+	const noIndice = arquivosDoGit(raiz, [...DIFF, '--cached']);
+	return naArvore && noIndice?.every((a) => !naArvore.includes(a) || !pedeTeste(a) || nomeado(a)) ? arvore : null;
+}
+
+// Compara o conteúdo com as árvores que a suíte já leu. provado: o último resultado no
+// conteúdo que a ação publica, primeiro o desta worktree. mudou: por suíte registrada, os
+// arquivos de trabalho que diferem, sem os que a própria suíte gravou.
+function comparaConteudo(raiz, raizes, acao, nomeados, eventos, { teste, semTeste = [] }) {
+	const provas = teste ? conteudo.leProvas(raiz, teste) : [];
+	if (!provas.length) return {};
+	const pedeTeste = (arquivo) => naoLog(arquivo) && !emRisco(arquivo, semTeste);
+	const legiveis = nomeados.filter((n) => n !== null && !CURINGA.test(n));
+	const nomeado = (arquivo) => emRisco(arquivo, legiveis);
+	const levaSoltos = acao.nomeiaCodigo ? (a) => legiveis.length < nomeados.length || nomeado(a) : () => false;
+	const soltos = new Set(conteudo.semRastreio(raiz).filter((a) => !levaSoltos(a)));
+	// null no lugar do arquivo: o git já apagou a tree, e não há o que comparar.
+	const difere = (prova, arvore, ignora) => (conteudo.diferencas(raiz, prova.arvore, arvore) ?? [null]).filter((a) => a === null || (pedeTeste(a) && !ignora(a)));
+
+	const arvore = conteudo.arvoreDeTrabalho(raiz);
+	const publicada = arvorePublicada(raiz, acao, arvore, nomeado, pedeTeste);
+	const ignora = tem(acao, ['commit']) ? (a) => soltos.has(a) : () => false;
+	const resultado = leitorDeResultados(raizes, teste, pedeTeste);
+	const decididas = (publicada ? provas.filter((p) => !difere(p, publicada, ignora).length) : []).map((p) => ({ raiz: p.raiz, ts: p.ts, passou: resultado(p) })).filter((p) => p.passou !== null);
+	const provado = decididas.find((p) => caminhoReal(p.raiz) === caminhoReal(raiz)) ?? decididas[0];
+
+	const gravadoNa = (suite) => (arquivo) => {
+		const hora = Math.floor(fs.statSync(path.join(raiz, arquivo), { throwIfNoEntry: false })?.mtimeMs);
+		return hora >= suite.ts && hora <= suite.fim;
+	};
+	const mudou = {};
+	for (const p of arvore ? provas : []) {
+		const suite = eventos.find((e) => e.tipo === 'teste' && e.id === p.id);
+		if (!suite) continue;
+		const gravado = gravadoNa(suite);
+		const arquivos = difere(p, arvore, (a) => soltos.has(a) || gravado(a));
+		if (arquivos.length && !arquivos.includes(null)) mudou[p.id] = arquivos;
+	}
+	return { provado, mudou };
+}
+
 function sai(objeto) {
 	if (objeto) process.stdout.write(JSON.stringify(objeto));
 	process.exit(0);
@@ -888,7 +997,12 @@ function principal() {
 	try {
 		const transcript = entrada.transcript_path;
 		const acao = analisa(String(entrada.tool_input?.command || ''), dialetoDa(entrada.tool_name));
-		if (!publica(acao)) sai();
+		if (!publica(acao)) {
+			try {
+				registraSuite(entrada);
+			} catch {}
+			sai();
+		}
 		if (entrada.agent_id || (transcript && path.basename(path.dirname(String(transcript))) === 'subagents')) {
 			if (tem(acao, REMOTO)) sai(nega(MOTIVO_DO_SUBAGENTE));
 			sai();
@@ -920,9 +1034,14 @@ function principal() {
 			if (acao.nomeiaCodigo) fatos.arvore = arvoreDe(pasta);
 			else if (acao.todos) fatos.arvore = arquivosDoGit(pasta, DIFF);
 		}
+		// Sem a comparação, vale a ordem dos eventos: a falha dela não pode liberar a publicação.
+		try {
+			if (existe) Object.assign(fatos, comparaConteudo(raizes[0], raizes, acao, nomeados, eventos, prova));
+		} catch {}
 		const r = decide(eventos, acao, fatos);
 		if (r.libera) sai(aviso && { systemMessage: aviso });
-		sai(nega(motivo(r.falta, prova), aviso));
+		const ultimoVerde = eventos.filter((e) => e.tipo === 'teste' && e.passou).sort((a, b) => b.ts - a.ts)[0];
+		sai(nega(motivo(r.falta, { ...prova, mudados: fatos.mudou?.[ultimoVerde?.id] }), aviso));
 	} catch (erro) {
 		sai({ systemMessage: `alicerce portão: a prova desta publicação não foi conferida (${erro.message})` });
 	}

@@ -11,7 +11,7 @@ A seção Princípios fundamenta cada gatilho. Na resposta, nomeie cada princíp
 - Bifurcação que dá para resolver rodando algo → faça um protótipo conforme o playbook **Protótipo**, em vez de perguntar.
 - Código → dê nome ao formato dos dados primeiro.
 - Documentação → agente `alicerce:technical-writer`. Descrição de PR e mensagem de commit → skill **alicerce:technical-writing**.
-- Antes de toda publicação do agente principal (commit, merge, cherry-pick, revert, am, push ou PR) → playbook **Antes do commit**. A suíte completa só roda aí: um hook nega código sem ela verde depois da última mudança.
+- Antes de toda publicação do agente principal (commit, merge, cherry-pick, revert, am, push ou PR) → playbook **Antes do commit**. A suíte completa só roda aí, uma vez por conteúdo: um hook nega código sem ela verde.
 - Escrever código → teste focado, código, resultado. A falha do teste decide a próxima ação, não uma rodada de análise.
 - Comentário de bot de revisão → julgue cada um pelo mérito.
 - Trabalho longo ou desassistido → skill **alicerce:show-me-your-work**.
