@@ -52,9 +52,10 @@ function leProva(raizes) {
 	return { teste, risco, semTeste, focado: focado.map((f) => f.trim()), aceite: lido.aceite };
 }
 
-// Os testes de aceite ficam no projeto, fora do semTeste, e rodam pelo focado. Ou o projeto diz por que não os tem.
+const declaraSoUm = (a, b) => (a === undefined) !== (b === undefined);
+
 function provaOAceite({ aceite, semAceite }, semTeste, focado) {
-	if ((aceite === undefined) === (semAceite === undefined)) return false;
+	if (!declaraSoUm(aceite, semAceite)) return false;
 	if (aceite === undefined) return ehTexto(semAceite);
 	const noProjeto = (c) => emPartes(c).length > 0 && emPartes(c)[0] !== '..';
 	const foraDoSemTeste = (c) => !semTeste.some((s) => emRisco(c, [s]) || emRisco(s, [c]));

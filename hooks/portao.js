@@ -728,22 +728,20 @@ function riscoDesde(janela, arquivos, risco) {
 	return arquivos.some((a) => a === null || emRisco(a, risco)) ? -Infinity : null;
 }
 
-// A janela publica um commit deste tipo? Um assunto que o portão não lê conta como sim.
-function publicaOTipo(janela, acao, tipo) {
+function podePublicarOTipo(janela, acao, tipo) {
 	const doSubagente = janela.filter((e) => e.tipo === 'commit-de-subagente').map((e) => analisa(e.comando));
 	const ilegivel = acao.ilegivel || doSubagente.some((a) => a.ilegivel || a.arquivosDeMensagem.length);
 	return ilegivel || [acao, ...doSubagente].flatMap((a) => a.mensagens).some((m) => tipo.test(m));
 }
 
 function faltaNaAvaliacao(janela, acao, emCaminhoDeRisco) {
-	if (!publicaOTipo(janela, acao, COMPORTAMENTO)) return [];
+	if (!podePublicarOTipo(janela, acao, COMPORTAMENTO)) return [];
 	const pedidas = emCaminhoDeRisco ? AVALIADOS : ['propriedade'];
 	return pedidas.filter((avalia) => !janela.some((e) => e.tipo === 'avaliacao' && e.valida && e.avalia === avalia));
 }
 
-// Um feat pede o teste de aceite mudado na janela, vermelho e depois verde no mesmo comando focado que o cita.
 function faltaNoAceite(janela, acao, { aceite, focado = [] }, arquivos) {
-	if (!aceite || !publicaOTipo(janela, acao, FEAT)) return [];
+	if (!aceite || !podePublicarOTipo(janela, acao, FEAT)) return [];
 	if (janela.some((e) => e.tipo === 'avaliacao' && e.valida && e.avalia === 'aceite')) return [];
 	const ehAceite = (a) => a !== null && emRisco(a, aceite);
 	const mudou = arquivos.some(ehAceite) || janela.some((e) => e.tipo === 'mudanca' && ehAceite(e.arquivo));
