@@ -161,6 +161,7 @@ const REMOTO = ['push', 'pr'];
 const FORMATO = /^(?:(?:fixup|squash|amend)! |Merge |Revert ")|^(feat|fix|docs|style|refactor|perf|test|build|ci|chore|revert)(\([^()]+\))?!?: \S/;
 const CORRECAO = /^(?:(?:fixup|squash|amend)! )*fix(?:\([^()]+\))?!?: /;
 const COMPORTAMENTO = /^(?:(?:fixup|squash|amend)! )*(?:feat|fix)(?:\([^()]+\))?!?: /;
+const FEAT = /^(?:(?:fixup|squash|amend)! )*feat(?:\([^()]+\))?!?: /;
 const PLAYBOOK = path.join(__dirname, '..', 'playbooks', 'antes-do-commit.md');
 const SICKO = 'alicerce:comment-sicko';
 const MARCA = 'Portão do alicerce';
@@ -181,7 +182,7 @@ const evento = {
 };
 const AVALIADOS = ['propriedade', 'mutacao'];
 const DESLIGADO = 'teste-desligado';
-const VALIDA_PELO = { propriedade: { rodou: 'evidencia', 'nao vale': 'motivo' }, mutacao: { rodou: 'evidencia', 'nao vale': 'motivo' }, [DESLIGADO]: { justificado: 'motivo' } };
+const VALIDA_PELO = { propriedade: { rodou: 'evidencia', 'nao vale': 'motivo' }, mutacao: { rodou: 'evidencia', 'nao vale': 'motivo' }, [DESLIGADO]: { justificado: 'motivo' }, aceite: { 'nao vale': 'motivo' } };
 const justificou = (e) => e.tipo === 'avaliacao' && e.valida && e.avalia === DESLIGADO;
 const mudaOProjeto = (e) => e.tipo === 'mudanca' || e.tipo === 'commit-de-subagente';
 const temPapelDeRevisao = (prompt) => lePapel(prompt).papel === 'revisao';
@@ -727,13 +728,31 @@ function riscoDesde(janela, arquivos, risco) {
 	return arquivos.some((a) => a === null || emRisco(a, risco)) ? -Infinity : null;
 }
 
-function faltaNaAvaliacao(janela, acao, emCaminhoDeRisco) {
+function podePublicarOTipo(janela, acao, tipo) {
 	const doSubagente = janela.filter((e) => e.tipo === 'commit-de-subagente').map((e) => analisa(e.comando));
 	const ilegivel = acao.ilegivel || doSubagente.some((a) => a.ilegivel || a.arquivosDeMensagem.length);
-	const mensagens = [acao, ...doSubagente].flatMap((a) => a.mensagens);
-	if (!ilegivel && !mensagens.some((m) => COMPORTAMENTO.test(m))) return [];
+	return ilegivel || [acao, ...doSubagente].flatMap((a) => a.mensagens).some((m) => tipo.test(m));
+}
+
+function faltaNaAvaliacao(janela, acao, emCaminhoDeRisco) {
+	if (!podePublicarOTipo(janela, acao, COMPORTAMENTO)) return [];
 	const pedidas = emCaminhoDeRisco ? AVALIADOS : ['propriedade'];
 	return pedidas.filter((avalia) => !janela.some((e) => e.tipo === 'avaliacao' && e.valida && e.avalia === avalia));
+}
+
+function faltaNoAceite(janela, acao, { aceite, focado = [] }, arquivos, raizes) {
+	if (!aceite || !podePublicarOTipo(janela, acao, FEAT)) return [];
+	if (janela.some((e) => e.tipo === 'avaliacao' && e.valida && e.avalia === 'aceite')) return [];
+	const ehAceite = (a) => a !== null && emRisco(a, aceite);
+	const mudou = arquivos.some(ehAceite) || janela.some((e) => e.tipo === 'mudanca' && ehAceite(e.arquivo));
+	const focados = janela.filter((e) => e.tipo === 'focado');
+	const daqui = focados.filter((e) => raizes.includes(e.raiz));
+	const ultimaPassou = (comando) => daqui.filter((e) => e.comando === comando).reduce((a, e) => (e.ts > a.ts ? e : a)).passou;
+	const argumentos = (comando) => comando.slice((focado.find((f) => comando.startsWith(`${f} `)) ?? '').length);
+	const relativo = (p, raiz) => (raiz && path.isAbsolute(p) ? path.relative(raiz, p) : p).replace(/(?:::.*|:\d+)$/, '');
+	const citaAceite = (v) => argumentos(v.comando).split(/\s+/).some((p) => ehAceite(relativo(p.replace(/^['"]|['"]$/g, ''), v.raiz)));
+	const vermelhoEVerde = focados.some((v) => !v.passou && citaAceite(v) && daqui.some((g) => g.passou && g.comando === v.comando && g.ts > v.ts) && ultimaPassou(v.comando));
+	return mudou && vermelhoEVerde ? [] : ['testeDeAceite'];
 }
 
 // Em relação à worktree da publicação, o vermelho de uma correção pode
@@ -779,8 +798,9 @@ function decide(todos, acao, fatos) {
 	if (precisa && !teste) falta.push(problema);
 	else if (precisa) {
 		const desde = riscoDesde(janela, arquivos, risco);
+		const legivel = { ...acao, ilegivel: acao.ilegivel && levaCodigo };
 		const lida = desde === null || janela.some((e) => ehLeitura(e) && e.ts > desde);
-		falta.push(...faltaNaProva(eventos, { inicio, ultimaMudanca, corrige, raiz: fatos.raiz, provado: fatos.provado, mudou: fatos.mudou }), ...(lida ? [] : ['leitura']), ...faltaNaAvaliacao(janela, { ...acao, ilegivel: acao.ilegivel && levaCodigo }, desde !== null));
+		falta.push(...faltaNaProva(eventos, { inicio, ultimaMudanca, corrige, raiz: fatos.raiz, provado: fatos.provado, mudou: fatos.mudou }), ...(lida ? [] : ['leitura']), ...faltaNaAvaliacao(janela, legivel, desde !== null), ...faltaNoAceite(janela, legivel, fatos.prova, arquivos, [fatos.raiz, fatos.provado?.raiz]));
 	}
 	if (fatos.escreveNoCommit) falta.push('escritaNoCommit');
 	if (fatos.desligados?.length && !janela.some(justificou)) falta.push('desligado');
@@ -788,13 +808,15 @@ function decide(todos, acao, fatos) {
 	return falta.length ? { libera: false, falta } : { libera: true };
 }
 
-const SETUP = `Peça ao usuário que rode /alicerce:setup. O arquivo ${CONFIG.replace(/\\/g, '/')} na raiz do projeto tem o formato {"lint": "<comando>", "teste": "<lint> && <testes>", "focado": "<prefixo do teste focado>", "semTeste": ["<caminho>"], "risco": ["<caminho>"]}`;
+const SETUP = `Peça ao usuário que rode /alicerce:setup. O arquivo ${CONFIG.replace(/\\/g, '/')} na raiz do projeto tem o formato {"lint": "<comando>", "teste": "<lint> && <testes>", "focado": "<prefixo do teste focado>", "semTeste": ["<caminho>"], "risco": ["<caminho>"], "aceite": ["<caminho dos testes de aceite>"]}`;
 const LINHA_DO_LOG = (fase, resultado = '<rodou ou não vale>') => `num comando que só chama o log, node ${SCRIPT_DO_LOG.replace(/\\/g, '/')} <logfile> ${fase} "<decisão>" "<motivo>" "<evidência>" "${resultado}"`;
 const PROVA = {
 	ausente: () => `o projeto não declara o comando de teste. ${SETUP}`,
 	ilegivel: () => `o ${CONFIG} não é um JSON válido. ${SETUP}`,
 	comando: () => `o "teste" do ${CONFIG} está vazio ou usa |, ; ou &, que escondem o código de saída. ${SETUP}`,
 	lint: () => `o ${CONFIG} não prova o lint. Declare em "lint" o comando do lint e rode-o dentro do "teste", junto dos testes, com &&. Num projeto que não tem lint, declare o motivo em "semLint". ${SETUP}`,
+	aceite: () => `o ${CONFIG} não declara os testes de aceite. Declare em "aceite" os caminhos dos testes que verificam os critérios de aceite do requisito, em qualquer camada, dentro do projeto e fora do "semTeste", com um "focado" que os rode. Num projeto sem testes de aceite, declare o motivo em "semAceite". ${SETUP}`,
+	testeDeAceite: ({ aceite, focado }) => `num feat:, falta o teste de aceite. Escreva ou mude um teste sob ${aceite.join(', ')} que verifica um critério de aceite do requisito, na linguagem de quem pediu. Ele não precisa passar pela interface. Rode-o com \`${focado[0]} <teste>\` antes do código e veja-o falhar. Depois do código, rode o mesmo comando na worktree em que você publica, ou na que rodou a suíte, e veja-o passar. A última execução dele ali tem de passar. Se nenhum critério de aceite cobre a mudança, grave o motivo: ${LINHA_DO_LOG('aceite', 'não vale')}`,
 	semTeste: () => `o "semTeste" do ${CONFIG} não é uma lista de caminhos do projeto, ou cruza com o "risco", com a raiz ou com a própria configuração. ${SETUP}`,
 	focado: () => `o "focado" do ${CONFIG} não é o prefixo de um comando só. ${SETUP}`,
 	risco: () => `o "risco" do ${CONFIG} não é uma lista de caminhos. ${SETUP}`,

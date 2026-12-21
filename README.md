@@ -65,7 +65,7 @@ alicerce was installed and measured on Windows 11, with Claude Code 2.1.332 and 
 
 	With `CLAUDE_CONFIG_DIR` set, the skill writes the rule to the `settings.json` in that folder. If it finds a leftover script-based install from an older version, it removes it and saves the previous `CLAUDE.md` and `settings.json` with the suffix `.antes-do-plugin`. A file of yours that differs from the plugin's copy stays in place, and the skill warns you.
 
-5. Answer the questions that `/alicerce:setup` asks next. It asks which command proves your project, with lint and tests together, and which paths are high risk. If the project has no linter, the skill proposes one. It also measures how long the command takes. If the command takes more than 2 minutes, the skill proposes the parallel mode of your test tool. The skill declares that mode only when three runs in a row pass with the same test count. Then it writes `.claude/alicerce.json`:
+5. Answer the questions that `/alicerce:setup` asks next. It asks which command proves your project, with lint and tests together, which paths are high risk, and where the acceptance tests live. If the project has no linter, the skill proposes one. If the project has no acceptance tests, the skill proposes the folder and a first test. It also measures how long the command takes. If the command takes more than 2 minutes, the skill proposes the parallel mode of your test tool. The skill declares that mode only when three runs in a row pass with the same test count. Then it writes `.claude/alicerce.json`:
 
 	```json
 	{
@@ -73,7 +73,8 @@ alicerce was installed and measured on Windows 11, with Claude Code 2.1.332 and 
 		"teste": "npm run lint && npm test",
 		"focado": "npx vitest run",
 		"semTeste": ["docs"],
-		"risco": ["src/pagamento"]
+		"risco": ["src/pagamento"],
+		"aceite": ["features"]
 	}
 	```
 
@@ -82,8 +83,9 @@ alicerce was installed and measured on Windows 11, with Claude Code 2.1.332 and 
 	- `focado` is optional. It is the start of a command that runs one test, such as `npx vitest run`. Use a list when the project has more than one test runner, such as `["npx vitest run", "uv run pytest"]`. Write each one as one command, without `&&`. A red run and then a green run of the same focused command count as the red run of a fix. A green focused run never replaces the green `teste`.
 	- `semTeste` is optional. It lists paths that no test reads, such as `docs`. A change only in these paths needs no test, and it does not invalidate a green run. A path cannot overlap `risco`, the project root, or `.claude/alicerce.json`.
 	- `risco` lists the paths where a mistake costs a lot. A change under one of them needs a review read before the agent publishes. The list can be empty.
+	- `aceite` lists the paths of the acceptance tests. An acceptance test checks one acceptance criterion of a requirement. The criterion is written in the words of whoever asked: given this, when that, then that other thing. The test can run at any layer, and it does not need to go through the interface. Each path must be inside the project and outside `semTeste`, and the project must declare `focado`. Without `aceite`, the gate denies code commits. A project that has no acceptance tests gives the reason in `semAceite`, in place of `aceite`. Declaring both, or neither, is a configuration error, and the gate denies code commits.
 
-	Run `/alicerce:setup` once in every project, and commit the file. Without it, the agent cannot commit code. In an empty project, the skill first asks for the language and the package manager, builds a test and lint base, and commits it.
+	Run `/alicerce:setup` once in every project, and commit the file. Without it, the agent cannot commit code. In an empty project, the skill first asks for the language and the package manager, builds a test and lint base with a first acceptance test, and commits it.
 
 6. Start a new session. The read rule applies from the next session on.
 
@@ -107,7 +109,7 @@ Auto-update is off by default for this marketplace. To update by hand, follow th
 
 To receive new versions without these commands, turn on auto-update for the `alicerce` marketplace under **Marketplaces** in `/plugin`.
 
-If you update from version 3 to version 4, run `/alicerce:setup` once in each project. Version 4 denies the agent's code commits until the project declares its test command in `.claude/alicerce.json`. If you update to version 5, run `/alicerce:setup` again in each project. Version 5 also denies them in a project whose `.claude/alicerce.json` has neither `lint` nor `semLint`. Other updates need no new run, because the read rule covers every version in the plugin cache.
+If you update from version 3 to version 4, run `/alicerce:setup` once in each project. Version 4 denies the agent's code commits until the project declares its test command in `.claude/alicerce.json`. If you update to version 5, run `/alicerce:setup` again in each project. Version 5 also denies them in a project whose `.claude/alicerce.json` has neither `lint` nor `semLint`. If you update to version 6, run `/alicerce:setup` again in each project. Version 6 also denies them in a project whose `.claude/alicerce.json` has neither `aceite` nor `semAceite`. Other updates need no new run, because the read rule covers every version in the plugin cache.
 
 ## Daily use
 
@@ -182,7 +184,7 @@ The file `hooks/hooks.json` registers these hooks:
 | `session-start.js` | `SessionStart` | The agent learns the session id, the transcript path, and the log path. In a new session, opened at start or by `/clear`, the hook also writes a `start` line when the log already has lines. It reports the path and the date of the newest resume note, not its content, and says that you can resume with `/alicerce:retomar`. |
 | `pre-compact.js` | `PreCompact`, manual and automatic | The compaction summary keeps the goal, the exit condition, each edited file with how it was verified, the open items, and the next step. The instructions point to the decision logs and the transcript by path. The hook never blocks the compaction. |
 | `guard.js` | `PreToolUse` on `Read`, `Grep`, `Edit`, `Write`, `Bash`, `PowerShell`, and `Agent` | The decision log stays append-only, you confirm what cannot be undone, and every `Agent` call follows the subagent policy. See [What `guard.js` does](#what-guardjs-does). |
-| `portao.js` | `PreToolUse` on `Bash` and `PowerShell` | Every publication by the main agent has a test proof, and no commit adds a disabled test without a logged reason. Before the `teste` command runs, the hook also records the content of the working files. See [The commit gate](#the-commit-gate). |
+| `portao.js` | `PreToolUse` on `Bash` and `PowerShell` | Every publication by the main agent has a test proof, a `feat:` commit has an acceptance test when the project declares `aceite`, and no commit adds a disabled test without a logged reason. Before the `teste` command runs, the hook also records the content of the working files. See [The commit gate](#the-commit-gate). |
 | `relatorio.js` | `PreToolUse` on the tool `SubagentHandback`, and `SubagentStop` | The report of a subagent with `Papel: revisao` follows the format of `regras/achado.md`. Otherwise, the hook refuses the handoff and asks for the whole report again. It refuses at most twice per subagent. After the second refusal, it lets the report through and warns you. It does not apply to `alicerce:comment-sicko` or to a `fork` agent. |
 | `integrity.js` | `PostToolUse` on `Bash` and `PowerShell` | The log still starts with the copy that `guard.js` saved before the command. If it does not, the hook restores the copy, tells the agent why, and warns you. |
 | `stop.js` | `Stop` | A session that edited the project leaves a line in the log, closes its open items, and keeps its resume note current. See [What `stop.js` asks for](#what-stopjs-asks-for). |
@@ -221,6 +223,7 @@ Some examples of what the hook does:
 - **A red run before the green one, for a fix.** A fix is a `fix:` commit, or the work of a subagent with `Papel: correcao`. The agent must show the test failing for the defect, then passing after the fix. With `focado`, a red run and then a green run of the same focused command count as that red run. The green focused run does not replace the green `teste`.
 - **One review read for a change in a `risco` path.** The read is an `Agent` call on `opus` or `fable` with `Papel: revisao`, launched after the first risky change and finished. The gate reads the model and the effort that actually ran from the subagent transcript, not the ones the agent requested. One read per window is enough.
 - **An evaluation of the property test and the mutation test, for a `feat:` or `fix:` commit of code.** The agent decides whether the change has a rule that holds for every input, which a property test would check. When the change touches a `risco` path, the agent also decides on a mutation test, which runs only on the changed files. Each decision is a log line that `scripts/log.js` writes, with `phase` set to `propriedade` or `mutacao`. The `result` is `rodou`, with the evidence in `evidence`, or `não vale`, with the reason in `why`. The line counts only when the command calls nothing but the log script. One line for each test per window is enough. A `feat:` or `fix:` commit by a subagent in the window counts as well. A commit whose subject the gate cannot read, such as `git commit -m "$MSG"`, counts as a `feat:`. The gate checks that the line exists. It does not judge the decision.
+- **An acceptance test, for a `feat:` commit of code.** A unit test that the agent writes tends to confirm the agent's own design. An acceptance test ties the work to a criterion of the requirement, and a red run first proves that the behavior did not exist. The idea comes from the acceptance tests of AgNesse, by Robert C. Martin. An acceptance test is not an end-to-end test. Acceptance says what the test checks: a criterion of the requirement. End-to-end says how much the test runs: the whole stack. One test can be both, only one, or neither. The tests of FitNesse call the domain directly, and they are still acceptance tests. The window must hold two things. First, the commit, or an edit in the window, changes a file under `aceite`. Second, a focused command that names a path under `aceite` ran red, and then the same command ran green. A `fix:` commit and the other types do not need this. A `feat:` commit by a subagent in the window counts as well, and a commit whose subject the gate cannot read counts as a `feat:`. For a change that no acceptance criterion covers, the agent writes a log line with `phase` set to `aceite`, `result` set to `não vale`, and the reason in `why`. The line counts only when the command calls nothing but the log script. One line per window is enough. The gate checks that the runs happened. It does not judge whether the test describes the right behavior. A project that declares `semAceite` is not asked for this.
 - **No disabled test in the commit.** A test that is skipped, or the only one that runs, turns the suite green without proving the behavior. Unlike the other items, this one holds for every `git commit`, of any type, by the main agent or by a subagent. The gate reads what the commit adds, from `git diff --cached`. With `-a`, or with `git add` in the same command, it also reads the working-tree changes and the untracked files that the command names. It checks only test files: a file in a `test`, `tests`, `spec`, `specs`, `__tests__`, or `e2e` folder, or a file named like `*.test.js`, `*.spec.ts`, `test_*.py`, `*_test.go`, `*_spec.rb`, `*Test.java`, or `*.feature`. In those files, the gate looks for a marker at the start of a line. The markers include `it.skip`, `it.only`, `test.fixme`, `test.skipIf`, `test.describe.skip`, `describe.todo`, `xit`, `fit`, `{ skip: true }`, `@pytest.mark.skip`, `@unittest.skip`, `self.skipTest`, `t.Skip`, `@Disabled`, `@Ignore`, `[Ignore]`, `#[ignore]`, `markTestSkipped`, and the Gherkin tags `@wip`, `@ignore`, `@skip`, and `@pending`. The gate counts per file. It denies only when the diff adds more markers than it removes, so a change to a line that already had a skip passes. The diff detects renames, so moving a test file that already had a skip does not deny. To turn a test off for a good reason, such as a test that depends on a service that is down, the agent writes a log line with `phase` set to `teste-desligado`, `result` set to `justificado`, and the reason in `why`. The line counts only when the command calls nothing but the log script. One line per window is enough, and a subagent writes it in its own session. If git fails, the gate does not deny for a disabled test. The gate also denies a commit when the same command writes a project file before it, as in `sed -i ... && git commit -am "..."`. The gate runs before the command and cannot see what the commit would take, so the reason asks for the write in one command and the commit in another. This holds for the main agent and for a subagent. A redirect outside the repository, a redirect to `/dev/null`, and `git add` do not count as a write. No log line lifts this denial.
 - **A commit message that starts with `type(scope): subject`.** The types are `feat`, `fix`, `docs`, `style`, `refactor`, `perf`, `test`, `build`, `ci`, `chore`, and `revert`. The scope is optional. `fixup!`, `squash!`, `amend!`, `Merge `, and `Revert "` also pass. The gate reads the first `-m`, a heredoc, or a `-F` file.
 
@@ -233,13 +236,14 @@ A green run holds for the content that the test read. Before the `teste` command
 - **Files that do not count.** A new untracked file that the commit does not take does not count. Logs and `semTeste` paths do not count either.
 - **No record, or a command the gate cannot compare.** This covers a cherry-pick, a revert, another branch or a PR number, and a command that changes files or branches before it publishes. The order of events decides. The last result counts, and it must come from the worktree where the agent publishes, after the last change.
 
-Five examples, with a test command of `npm test`:
+Six examples, with a test command of `npm test`. The project declares `semAceite`, unless the State says otherwise:
 
 | Command | State | Result |
 | --- | --- | --- |
 | `git commit -m "feat(app): add greeting"` | The agent edited a file after the last green run. | Denied. The green test is missing. |
 | `git commit -m "feat(app): add greeting"` | `npm test` exited with 0 after the edit. The log has no `propriedade` line. | Denied. The property-test evaluation is missing. |
 | `git commit -m "feat(app): add greeting"` | `npm test` exited with 0 after the edit. The log has a `propriedade` line. | Allowed. |
+| `git commit -m "feat(app): add greeting"` | The project declares `"aceite": ["features"]`. `npm test` exited with 0 after the edit. The log has a `propriedade` line. No file under `features` changed. | Denied. The acceptance test is missing. |
 | `git commit -m "chore(app): skip a flaky test"` | `npm test` exited with 0 after the edit. The commit adds `it.skip(...)` to a test file. The log has no `teste-desligado` line. | Denied. The reason for the disabled test is missing. |
 | `git commit -m "add greeting"` | Any. | Denied. The message must start with `type(scope): subject`. |
 
@@ -321,7 +325,7 @@ Skills and agents carry the prefix `alicerce:`.
 
 | Name | Type | What it does |
 | --- | --- | --- |
-| `/alicerce:setup` | Skill | Configures the plugin after install. It writes `.claude/alicerce.json` with the command that proves your project, lint and tests together, and your risk paths. The file also holds `lint` or `semLint`, `focado`, and `semTeste`. In an empty project, it first builds a test and lint base. It runs only when you call it. |
+| `/alicerce:setup` | Skill | Configures the plugin after install. It writes `.claude/alicerce.json` with the command that proves your project, lint and tests together, and your risk paths. The file also holds `lint` or `semLint`, `aceite` or `semAceite`, `focado`, and `semTeste`. In an empty project, it first builds a test and lint base. It runs only when you call it. |
 | `/alicerce:technical-writing` | Skill | The writing standard for documentation, PR descriptions, and commit messages: Diátaxis, Google developer style, Simplified Technical English rules, and Global English. |
 | `/alicerce:no-comments` | Skill | Sends `alicerce:comment-sicko` over a diff and fixes the findings you accept. It runs once per PR, before you open it, and whenever you ask. No hook requires this pass. |
 | `/alicerce:show-me-your-work` | Skill | At the end of long or unattended work, audits the decision log against the transcript and asks another model to review the trail. |
@@ -419,11 +423,13 @@ To merge branches that add items without a conflict, add the line `.audit/*.json
 	node tests/run.js
 	```
 
-	The command prints the count for each of the nine suites and exits with 1 if a case fails. The last line has the form `total: <n> ok, <m> falha(s)`.
+	The command prints the count for each suite and exits with 1 if a case fails. The last line has the form `total: <n> ok, <m> falha(s)`.
 
 	To run only some suites, pass their file names, as in `node tests/run.js portao.test.js`.
 
 The suites call the hooks and the scripts with fixed inputs. `propriedade.test.js` generates its inputs from a fixed seed, which the variable `ALICERCE_SEMENTE` changes. No suite opens a session or calls a model.
+
+The repository declares `"aceite": ["tests/aceite"]` for its own gate. The scenarios in `tests/aceite/portao.aceite.js` run the real `portao.js` against a temporary git repository, in seconds and without tokens. Run them alone with `node tests/run.js tests/aceite/portao.aceite.js`. They are acceptance tests, not end-to-end tests. `tests/e2e.js` is the end-to-end suite.
 
 > **Warning.** `tests/e2e.js` costs tokens. It runs real Claude Code sessions with `claude -p --model sonnet` on your machine. Each session runs in the permission mode `default` and allows only the tools of its case.
 

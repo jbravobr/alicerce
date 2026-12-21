@@ -48,7 +48,18 @@ function leProva(raizes) {
 	if (!ehListaDeTextos(semTeste) || !semTeste.every((c) => podeFicarSemTeste(c, risco))) return { problema: 'semTeste' };
 	const focado = [lido.focado ?? []].flat();
 	if (!ehListaDeTextos(focado) || focado.some((f) => MAIS_DE_UM_COMANDO.test(f))) return { problema: 'focado' };
-	return { teste, risco, semTeste, focado: focado.map((f) => f.trim()) };
+	if (!provaOAceite(lido, semTeste, focado)) return { problema: 'aceite' };
+	return { teste, risco, semTeste, focado: focado.map((f) => f.trim()), aceite: lido.aceite };
+}
+
+const declaraSoUm = (a, b) => (a === undefined) !== (b === undefined);
+
+function provaOAceite({ aceite, semAceite }, semTeste, focado) {
+	if (!declaraSoUm(aceite, semAceite)) return false;
+	if (aceite === undefined) return ehTexto(semAceite);
+	const noProjeto = (c) => emPartes(c).length > 0 && emPartes(c)[0] !== '..';
+	const foraDoSemTeste = (c) => !semTeste.some((s) => emRisco(c, [s]) || emRisco(s, [c]));
+	return ehListaDeTextos(aceite) && aceite.length > 0 && focado.length > 0 && aceite.every((c) => noProjeto(c) && foraDoSemTeste(c));
 }
 
 const ehOTeste = (comando, teste) => Boolean(teste) && normaliza(comando) === teste;
