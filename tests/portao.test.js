@@ -378,6 +378,37 @@ for (const [comando, esperado] of [
 	['git commit -m "feat: x" && npm test && git push', '[]'],
 	['npm test && git push', '[]'],
 ]) espera(`analisa: escritas antes do commit em ${comando}`, JSON.stringify(analisa(comando).escritasAntesDoCommit.map((p) => p && p.replace(/\\/g, '/'))), esperado);
+const ACEITE = fatosCom({ indice: ['src/a.js'], prova: { teste: 'npm test', risco: ['hooks'], focado: ['npx vitest run'], aceite: ['features'] } });
+const SEM_ACEITE = fatosCom({ indice: ['src/a.js'], prova: { teste: 'npm test', risco: ['hooks'], semAceite: 'biblioteca sem usuário de fora' } });
+const comAceite = (focadoDaProva, aceite) => fatosCom({ indice: ['src/a.js'], prova: { teste: 'npm test', risco: ['hooks'], focado: focadoDaProva, aceite } });
+const RAIZ_ABS = path.join(os.tmpdir(), 'proj');
+const ABSOLUTO = path.join(RAIZ_ABS, 'features', 'login.test.js');
+const naoVale = (min, valida = true) => evento.avaliacao(T(min), 'aceite', valida);
+const doAceite = (min, passou, comando = 'npx vitest run features/login.test.js') => evento.focado(T(min), passou, undefined, comando);
+const mudaAceite = (min) => mudanca(min, 'features/login.test.js');
+for (const [nome, eventos, acao, fatos, esperado] of [
+	['feat sem teste de aceite', [mudanca(1), verde(2)], COMMIT, ACEITE, 'nega: testeDeAceite'],
+	['feat com aceite vermelho e depois verde', [mudaAceite(1), doAceite(2, false), mudanca(3), doAceite(4, true), verde(5)], COMMIT, ACEITE, 'libera'],
+	['aceite verde antes do vermelho', [mudaAceite(1), doAceite(2, true), mudanca(3), doAceite(4, false), verde(5)], COMMIT, ACEITE, 'nega: testeDeAceite'],
+	['aceite mudado sem rodar vermelho', [mudaAceite(1), mudanca(3), doAceite(4, true), verde(5)], COMMIT, ACEITE, 'nega: testeDeAceite'],
+	['aceite vermelho sem o verde do mesmo comando', [mudaAceite(1), doAceite(2, false), mudanca(3), doAceite(4, true, 'npx vitest run features'), verde(5)], COMMIT, ACEITE, 'nega: testeDeAceite'],
+	['vermelho focado fora dos caminhos de aceite', [mudaAceite(1), doAceite(2, false, 'npx vitest run src/a.test.js'), mudanca(3), doAceite(4, true, 'npx vitest run src/a.test.js'), verde(5)], COMMIT, ACEITE, 'nega: testeDeAceite'],
+	['aceite rodado sem mudar o teste de aceite', [mudanca(1), doAceite(2, false), mudanca(3), doAceite(4, true), verde(5)], COMMIT, ACEITE, 'nega: testeDeAceite'],
+	['teste de aceite já no índice', [doAceite(2, false), mudanca(3), doAceite(4, true), verde(5)], COMMIT, fatosCom({ ...ACEITE, indice: ['src/a.js', 'features/login.test.js'] }), 'libera'],
+	['vermelho de uma janela já publicada', [mudaAceite(1), doAceite(2, false), verde(2.5), publicacao(2.6), mudanca(3), doAceite(4, true), verde(5)], COMMIT, ACEITE, 'nega: testeDeAceite'],
+	['não vale com motivo', [mudanca(1), verde(2), naoVale(3)], COMMIT, ACEITE, 'libera'],
+	['não vale sem motivo', [mudanca(1), verde(2), naoVale(3, false)], COMMIT, ACEITE, 'nega: testeDeAceite'],
+	['fix não pede aceite', [vermelho(1), mudanca(2), verde(3)], FIX, ACEITE, 'libera'],
+	['chore não pede aceite', [mudanca(1), verde(2)], analisa('git commit -m "chore: x"'), ACEITE, 'libera'],
+	['assunto ilegível pede aceite', [mudanca(1), verde(2)], analisa('git commit -m "$MSG"'), ACEITE, 'nega: testeDeAceite'],
+	['feat só de log não pede aceite', [], COMMIT, fatosCom({ ...ACEITE, indice: ['decisions.tsv'] }), 'libera'],
+	['push com feat de subagente pede aceite', [commitDeSubagente(1), verde(2)], PUSH, ACEITE, 'nega: testeDeAceite'],
+	['projeto com semAceite', [mudanca(1), verde(2)], COMMIT, SEM_ACEITE, 'libera'],
+	['aceite citado por caminho absoluto', [mudaAceite(1), focado(2, false, `npx vitest run ${ABSOLUTO}`, RAIZ_ABS), mudanca(3), focado(4, true, `npx vitest run ${ABSOLUTO}`, RAIZ_ABS), verde(5)], COMMIT, ACEITE, 'libera'],
+	['aceite citado com ::nodeid do pytest', [mudanca(1, 'features/t.py'), focado(2, false, 'uv run pytest features/t.py::test_ok'), mudanca(3), focado(4, true, 'uv run pytest features/t.py::test_ok'), verde(5)], COMMIT, comAceite(['uv run pytest'], ['features/t.py']), 'libera'],
+	['aceite citado com :linha', [mudanca(1, 'features/login.feature'), focado(2, false, 'npx cucumber-js features/login.feature:12'), mudanca(3), focado(4, true, 'npx cucumber-js features/login.feature:12'), verde(5)], COMMIT, comAceite(['npx cucumber-js'], ['features/login.feature']), 'libera'],
+	['o prefixo do focado não cita o aceite', [mudanca(1, 'e2e/login.test.js'), focado(2, false, 'node e2e/run.js src/a.test.js'), mudanca(3), focado(4, true, 'node e2e/run.js src/a.test.js'), verde(5)], COMMIT, comAceite(['node e2e/run.js'], ['e2e']), 'nega: testeDeAceite'],
+]) espera(`decide: ${nome}`, tenta(() => veredito(decide([...AVALIADO, ...eventos], acao, fatos))), esperado);
 const DOCS = fatosCom({ prova: { teste: 'npm test', risco: ['hooks'], semTeste: ['docs', 'README.md'] } });
 const docsCom = (mais) => ({ ...DOCS, ...mais });
 const DOC = analisa('git commit -m "docs: x"');
@@ -548,9 +579,9 @@ for (const [nome, conteudo, esperado] of [
 	['lint vazio', { lint: '', teste: 'npm test' }, 'lint'],
 	['semLint sem motivo', { semLint: ' ', teste: 'npm test' }, 'lint'],
 	['semLint que não é texto', { semLint: true, teste: 'npm test' }, 'lint'],
-	['semLint com motivo', { semLint: 'a linguagem não tem lint', teste: 'npm test' }, 'npm test []'],
-	['lint no fim do teste', { lint: 'npm run lint', teste: 'npm test && npm run lint' }, 'npm test && npm run lint []'],
-	['lint com dois comandos', { lint: 'ruff check && mypy .', teste: 'ruff check && mypy . && pytest' }, 'ruff check && mypy . && pytest []'],
+	['semLint com motivo', { semLint: 'a linguagem não tem lint', teste: 'npm test', semAceite: 'x' }, 'npm test []'],
+	['lint no fim do teste', { lint: 'npm run lint', teste: 'npm test && npm run lint', semAceite: 'x' }, 'npm test && npm run lint []'],
+	['lint com dois comandos', { lint: 'ruff check && mypy .', teste: 'ruff check && mypy . && pytest', semAceite: 'x' }, 'ruff check && mypy . && pytest []'],
 	['lint só como parte de outro comando', { lint: 'ruff check', teste: 'echo ruff check && pytest' }, 'lint'],
 	['semTeste que não é lista', { semLint: 'x', teste: 'npm test', semTeste: 'docs' }, 'semTeste'],
 	['semTeste com a raiz', { semLint: 'x', teste: 'npm test', semTeste: ['.'] }, 'semTeste'],
@@ -559,19 +590,31 @@ for (const [nome, conteudo, esperado] of [
 	['semTeste que contém o risco', { semLint: 'x', teste: 'npm test', risco: ['docs/legal'], semTeste: ['docs'] }, 'semTeste'],
 	['semTeste que contém a própria configuração', { semLint: 'x', teste: 'npm test', semTeste: ['.claude'] }, 'semTeste'],
 	['focado com &&', { semLint: 'x', teste: 'npm test', focado: 'true && npm test' }, 'focado'],
-	['focado em lista vazia', { semLint: 'x', teste: 'npm test', focado: [] }, 'npm test []'],
+	['focado em lista vazia', { semLint: 'x', teste: 'npm test', focado: [], semAceite: 'x' }, 'npm test []'],
 	['focado em lista com item vazio', { semLint: 'x', teste: 'npm test', focado: ['npx vitest run', ''] }, 'focado'],
 	['focado vazio', { semLint: 'x', teste: 'npm test', focado: '' }, 'focado'],
 	['risco que não é lista', { semLint: 'x', teste: 'npm test', risco: 'hooks' }, 'risco'],
 	['risco com item vazio', { semLint: 'x', teste: 'npm test', risco: [''] }, 'risco'],
-	['lint e teste', { lint: 'npm run lint', teste: ' npm run lint && npm test 2>&1 ' }, 'npm run lint && npm test []'],
-	['teste e risco, com BOM', '\uFEFF{"semLint":"x","teste":"npm test","risco":["hooks"]}', 'npm test ["hooks"]'],
+	['lint e teste', { lint: 'npm run lint', teste: ' npm run lint && npm test 2>&1 ', semAceite: 'x' }, 'npm run lint && npm test []'],
+	['sem aceite nem semAceite', { semLint: 'x', teste: 'npm test' }, 'aceite'],
+	['semAceite sem motivo', { semLint: 'x', teste: 'npm test', focado: 'npx vitest run', semAceite: ' ' }, 'aceite'],
+	['aceite vazio', { semLint: 'x', teste: 'npm test', focado: 'npx vitest run', aceite: [] }, 'aceite'],
+	['aceite com item vazio', { semLint: 'x', teste: 'npm test', focado: 'npx vitest run', aceite: [''] }, 'aceite'],
+	['aceite que não é lista', { semLint: 'x', teste: 'npm test', focado: 'npx vitest run', aceite: 'features' }, 'aceite'],
+	['aceite e semAceite juntos', { semLint: 'x', teste: 'npm test', focado: 'npx vitest run', aceite: ['features'], semAceite: 'x' }, 'aceite'],
+	['aceite dentro do semTeste', { semLint: 'x', teste: 'npm test', focado: 'npx vitest run', aceite: ['docs/aceite'], semTeste: ['docs'] }, 'aceite'],
+	['aceite que sai do projeto', { semLint: 'x', teste: 'npm test', focado: 'npx vitest run', aceite: ['../features'] }, 'aceite'],
+	['aceite sem focado', { semLint: 'x', teste: 'npm test', aceite: ['features'] }, 'aceite'],
+	['aceite declarado', { semLint: 'x', teste: 'npm test', focado: 'npx vitest run', aceite: ['features'] }, 'npm test []'],
+	['teste e risco, com BOM', '\uFEFF{"semLint":"x","teste":"npm test","risco":["hooks"],"semAceite":"x"}', 'npm test ["hooks"]'],
 ]) {
 	if (conteudo !== undefined) declara(conteudo);
 	const p = leProva([path.join(base, 'nada'), repo]);
 	espera(`leProva: ${nome}`, p.problema ?? `${p.teste} ${JSON.stringify(p.risco)}`, esperado);
 }
-declara({ semLint: 'x', teste: 'npm test', focado: ['npx vitest run', 'npm test --'], risco: ['hooks'], semTeste: ['docs'] });
+declara({ semLint: 'x', teste: 'npm test', focado: 'npx vitest run', aceite: ['features', 'e2e/'] });
+espera('leProva: devolve os caminhos de aceite', JSON.stringify(leProva([repo]).aceite), '["features","e2e/"]');
+declara({ semLint: 'x', teste: 'npm test', focado: ['npx vitest run', 'npm test --'], risco: ['hooks'], semTeste: ['docs'], semAceite: 'x' });
 git('add', '.');
 git('commit', '-q', '-m', 'chore: base');
 const tr = path.join(base, 'sessao.jsonl');
@@ -742,6 +785,18 @@ fs.writeFileSync(path.join(repo, 'tests', 'c.test.js'), "test.only('c', () => {}
 transcriptCru(editaNoRepo(), testa(), ...avaliado());
 espera('portão: git add do teste desligado no mesmo comando', v('git add tests/c.test.js && git commit -m "feat: x"'), 'deny');
 espera('portão: git add de outro arquivo não vê o solto', v('git add a.js && git commit -m "feat: x"'), 'livre');
+declara({ semLint: 'x', teste: 'npm test', focado: ['npx vitest run', 'npm test --'], risco: ['hooks'], semTeste: ['docs'] });
+transcriptCru(editaNoRepo(), testa(), ...avaliado());
+const semAceite = portao('git commit -m "feat: x"');
+espera('portão: config sem aceite nem semAceite', semAceite.veredito, 'deny');
+espera('portão: motivo pede o aceite no setup', String(semAceite.motivo.includes('"aceite"') && semAceite.motivo.includes('"semAceite"')), 'true');
+declara({ semLint: 'x', teste: 'npm test', focado: ['npx vitest run', 'npm test --'], risco: ['hooks'], semTeste: ['docs'], aceite: ['features'] });
+const semTesteDeAceite = portao('git commit -m "feat: x"');
+espera('portão: feat sem teste de aceite', semTesteDeAceite.veredito, 'deny');
+espera('portão: motivo cita os caminhos de aceite', String(semTesteDeAceite.motivo.includes('features')), 'true');
+transcriptCru(editaNoRepo(), testa(), ...avaliado(), avaliaNoLog('aceite', 'não vale', { why: 'só muda texto interno de log' }));
+espera('portão: feat com aceite que não vale, com motivo', v('git commit -m "feat: x"'), 'livre');
+declara({ semLint: 'x', teste: 'npm test', focado: ['npx vitest run', 'npm test --'], risco: ['hooks'], semTeste: ['docs'], semAceite: 'x' });
 fs.rmSync(path.join(repo, 'tests'), { recursive: true, force: true });
 const escreveNoCommit = portao('sed -i "s/2/3/" a.js && git commit -am "feat: x"');
 espera('portão: escrita e commit no mesmo comando', escreveNoCommit.veredito, 'deny');
@@ -1001,7 +1056,7 @@ git('reset', '-q', '--hard', 'HEAD~1');
 const outro = path.join(base, 'outro');
 fs.mkdirSync(path.join(outro, '.claude'), { recursive: true });
 spawnSync('git', ['init', '-q'], { cwd: outro });
-fs.writeFileSync(path.join(outro, '.claude', 'alicerce.json'), '{"semLint":"x","teste":"make test"}');
+fs.writeFileSync(path.join(outro, '.claude', 'alicerce.json'), '{"semLint":"x","teste":"make test","semAceite":"x"}');
 const editaNoOutro = () => uso('Edit', { file_path: path.join(outro, 'x.js'), old_string: '1', new_string: '2' });
 const commitNoOutro = `cd ${outro.replace(/\\/g, '/')} && git commit -m "feat: x"`;
 for (const [nome, partes, esperado] of [
@@ -1139,7 +1194,7 @@ naCasa('init', '-q', '-b', 'main');
 naCasa('config', 'user.email', 't@t');
 naCasa('config', 'user.name', 't');
 naCasa('config', 'core.autocrlf', 'false');
-const PROVA_DA_CASA = { semLint: 'x', teste: 'npm test', focado: 'npx vitest run', semTeste: ['docs'] };
+const PROVA_DA_CASA = { semLint: 'x', teste: 'npm test', focado: 'npx vitest run', semTeste: ['docs'], semAceite: 'x' };
 grava('.claude/alicerce.json', JSON.stringify(PROVA_DA_CASA));
 grava('a.js', '1\n');
 grava('.gitignore', 'ignorado\n');

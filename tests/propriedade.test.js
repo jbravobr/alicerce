@@ -78,6 +78,17 @@ const embaralha = (lista) => {
 };
 const diffDe = (arquivo, menos, mais) => [`diff --git a/${arquivo} b/${arquivo}`, `--- a/${arquivo}`, `+++ b/${arquivo}`, '@@ -1 +1 @@', ...menos.map((l) => `-${l}`), ...mais.map((l) => `+${l}`)].join('\n');
 
+const PROVA_COM_ACEITE = { ...PROVA, focado: ['npx vitest run'], aceite: ['features'] };
+const SEM_VERMELHO_DE_ACEITE = [
+	(ts) => evento.mudanca(ts, 'src/a.js', 'principal'),
+	(ts) => evento.mudanca(ts, 'features/login.test.js', 'principal'),
+	(ts) => evento.teste(ts, um([true, false])),
+	(ts) => evento.focado(ts, true, undefined, 'npx vitest run features/login.test.js'),
+	(ts) => evento.focado(ts, um([true, false]), undefined, 'npx vitest run src/a.test.js'),
+	(ts) => evento.avaliacao(ts, 'aceite', false),
+	(ts) => evento.avaliacao(ts, 'propriedade', true),
+];
+
 const PROPRIEDADES = {
 	'todo git solto atrás de um lançador publica': () => {
 		const c = `${um(LANCADORES)} ${um(GITS)} ${um(OPCOES_GIT)}${um(VERBOS)}`;
@@ -230,6 +241,18 @@ const PROPRIEDADES = {
 		const problema = um(['ausente', 'ilegivel', 'comando', 'lint', 'risco', 'semTeste', 'focado']);
 		const nomes = [...passos(8), 'verde'];
 		return [`${problema}: ${nomes.join(' ')}`, !julga(nomes, 'feat: x', { problema }).libera];
+	},
+	'um feat com aceite declarado nunca passa sem o vermelho e o verde do aceite': () => {
+		const eventos = varios(1 + sorteia(8), (i) => um(SEM_VERMELHO_DE_ACEITE)(T(i)));
+		const r = decide([...eventos, evento.teste(T(20), true), ...AVALIADO], analisa('git commit -m "feat: x"'), { indice: ['src/a.js'], arvore: [], prova: PROVA_COM_ACEITE });
+		return [eventos.map((e) => `${e.tipo}:${e.arquivo ?? e.comando ?? e.passou ?? ''}`).join(' '), !r.libera && r.falta.includes('testeDeAceite')];
+	},
+	'mudar o aceite e vê-lo vermelho e depois verde sempre tira a falta de aceite': () => {
+		const antes = varios(sorteia(6), (i) => um(SEM_VERMELHO_DE_ACEITE)(T(i)));
+		const comando = um(['npx vitest run features/login.test.js', 'npx vitest run ./features', "npx vitest run 'features/a b.test.js'"]);
+		const prova = [evento.mudanca(T(10), 'features/login.test.js', 'principal'), evento.focado(T(11), false, undefined, comando), evento.mudanca(T(12), 'src/a.js', 'principal'), evento.focado(T(13), true, undefined, comando), evento.teste(T(14), true)];
+		const r = decide([...antes, ...prova, ...AVALIADO], analisa('git commit -m "feat: x"'), { indice: ['src/a.js'], arvore: [], prova: PROVA_COM_ACEITE });
+		return [`${comando} depois de ${antes.length} eventos`, r.libera || !r.falta.includes('testeDeAceite')];
 	},
 	'mover as linhas de um arquivo de teste nunca desliga teste': () => {
 		const linhas = varios(1 + sorteia(6), linhaDeTeste);

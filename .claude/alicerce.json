@@ -3,5 +3,6 @@
 	"teste": "node tests/run.js",
 	"focado": "node tests/run.js",
 	"semTeste": ["docs"],
-	"risco": ["hooks"]
+	"risco": ["hooks"],
+	"semAceite": "o aceite é tests/e2e.js, que roda sessões reais do Claude Code e custa tokens; ele roda à mão antes de cada versão"
 }

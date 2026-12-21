@@ -10,7 +10,8 @@ O projeto declara a prova em `.claude/alicerce.json`:
 	"teste": "npm run lint && npm test",
 	"focado": "npx vitest run",
 	"semTeste": ["docs"],
-	"risco": ["src/pagamento", "migrations"]
+	"risco": ["src/pagamento", "migrations"],
+	"aceite": ["features"]
 }
 ```
 
@@ -19,6 +20,7 @@ O projeto declara a prova em `.claude/alicerce.json`:
 - `focado` é o começo do comando que roda um teste só. É opcional, e aceita uma lista quando o projeto tem mais de um executor, como um no front e outro no back.
 - `semTeste` lista os caminhos que nenhum teste lê, como documentação. Mudança só neles não pede o teste e não derruba um teste verde. É opcional e não cruza com `risco`.
 - `risco` lista os caminhos em que um erro custa caro. Sem essa lista, nenhuma mudança pede leitura.
+- `aceite` lista os caminhos dos testes de aceite, que descrevem o comportamento como o usuário o vê. Eles ficam fora de `semTeste`, e o projeto precisa declarar `focado`. O hook recusa um arquivo sem `aceite` nem `semAceite`. Um projeto sem esses testes declara o motivo em `semAceite`, no lugar de `aceite`.
 
 Sem o arquivo, o hook nega a publicação de código. Peça ao usuário que rode `/alicerce:setup`.
 
@@ -45,6 +47,7 @@ A janela começa na última publicação aceita do agente principal que tem muda
    - **Propriedade**, sempre. A mudança tem uma regra que vale para toda entrada, como ida e volta, ordem, limite ou invariante? Se tem, escreva o teste.
    - **Mutação**, só quando a mudança toca um caminho de `risco`. Rode-a só nos arquivos alterados, nunca no projeto inteiro, e uma vez por janela. Cada mutante que sobrevive ganha um teste ou um motivo.
    - Grave uma linha para cada uma, num comando que só chama o script do log, com `phase` igual a `propriedade` ou `mutacao`. O `result` é `rodou`, com o arquivo ou o comando em `evidence`, ou `não vale`, com o motivo em `why`. "Demora" sozinho não é motivo: reduza o alcance.
+   - **Aceite**, só num `feat:`. Confira que o diff, ou uma edição da janela, muda um teste sob `aceite`. Confira também que um comando `focado` que cita esse teste rodou vermelho e que o mesmo comando rodou verde depois. Se a mudança não altera nada que o usuário observe, grave a linha `não vale`: num comando que só chama o script do log, com `phase` igual a `aceite`, `result` igual a `não vale` e o motivo em `why`. Um projeto com `semAceite` não pede isto.
 6. Não desligue teste para ganhar o verde. O hook nega o commit que acrescenta um teste desligado em arquivo de teste. Ele confere todo commit, também o de subagente e o que fica fora dos casos acima. Os marcadores incluem `it.skip`, `it.only`, `test.fixme`, `test.skipIf`, `test.describe.skip`, `xit`, `@pytest.mark.skip`, `@Disabled`, `#[ignore]` e as tags `@wip` e `@skip`. Religue o teste e corrija o código ou o próprio teste.
    - Se desligar é legítimo, como num teste que depende de um serviço fora do ar, grave o motivo antes do commit. Use um comando que só chama o script do log, com `phase` igual a `teste-desligado`, `result` igual a `justificado` e o motivo em `why`. Um `why` vazio não vale.
    - Uma linha por janela vale para todos os testes que o commit desliga. O subagente grava a própria linha.
