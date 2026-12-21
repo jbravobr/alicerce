@@ -357,6 +357,27 @@ for (const [nome, eventos, acao, fatos, esperado] of [
 	['subagente ilegível e commit', [], COMMIT, fatosCom({ subagentesIlegiveis: 1 }), 'nega: verde'],
 	['subagente ilegível e push', [], PUSH, fatosCom({ subagentesIlegiveis: 1 }), 'nega: verde'],
 ]) espera(`decide: ${nome}`, tenta(() => veredito(decide([...AVALIADO, ...eventos], acao, fatos))), esperado);
+const DESLIGOU = fatosCom({ desligados: [{ arquivo: 'a.test.js', linha: "it.skip('x')" }] });
+const justificou = (min, valida = true) => evento.avaliacao(T(min), 'teste-desligado', valida);
+for (const [nome, eventos, acao, fatos, esperado] of [
+	['commit que desliga teste', [mudanca(1), verde(2)], COMMIT, DESLIGOU, 'nega: desligado'],
+	['commit que desliga teste, com motivo', [mudanca(1), verde(2), justificou(3)], COMMIT, DESLIGOU, 'libera'],
+	['motivo vazio', [mudanca(1), verde(2), justificou(3, false)], COMMIT, DESLIGOU, 'nega: desligado'],
+	['motivo de janela já publicada', [mudanca(1), justificou(1.5), verde(2), publicacao(3), mudanca(4), verde(5)], COMMIT, DESLIGOU, 'nega: desligado'],
+	['chore também é barrado', [mudanca(1), verde(2)], analisa('git commit -m "chore: x"'), DESLIGOU, 'nega: desligado'],
+	['git ilegível não barra', [mudanca(1), verde(2)], COMMIT, fatosCom({ desligados: null }), 'libera'],
+	['nenhum marcador', [mudanca(1), verde(2)], COMMIT, fatosCom({ desligados: [] }), 'libera'],
+	['escrita e commit no mesmo comando', [mudanca(1), verde(2), justificou(3)], COMMIT, fatosCom({ desligados: [], escreveNoCommit: true }), 'nega: escritaNoCommit'],
+]) espera(`decide: ${nome}`, tenta(() => veredito(decide([...AVALIADO, ...eventos], acao, fatos))), esperado);
+for (const [comando, esperado] of [
+	['sed -i "s/it(/it.skip(/" tests/b.test.js && git commit -am "feat: x"', '[null]'],
+	['echo x > ../outra.txt && git commit -m "feat: x"', '["../outra.txt"]'],
+	['echo x > $ALVO && git commit -m "feat: x"', '[null]'],
+	['echo x > /dev/null && git commit -m "feat: x"', '[]'],
+	['git add tests/b.test.js && git commit -m "feat: x"', '[]'],
+	['git commit -m "feat: x" && npm test && git push', '[]'],
+	['npm test && git push', '[]'],
+]) espera(`analisa: escritas antes do commit em ${comando}`, JSON.stringify(analisa(comando).escritasAntesDoCommit.map((p) => p && p.replace(/\\/g, '/'))), esperado);
 const DOCS = fatosCom({ prova: { teste: 'npm test', risco: ['hooks'], semTeste: ['docs', 'README.md'] } });
 const docsCom = (mais) => ({ ...DOCS, ...mais });
 const DOC = analisa('git commit -m "docs: x"');
@@ -683,11 +704,52 @@ for (const [nome, partes, esperado] of [
 	['vale, mas não rodou', () => [avaliaNoLog('propriedade', 'vale'), avaliaNoLog('mutacao')], 'deny'],
 	['só citada em echo', () => [bash(`echo node ${LOG_JS} decisions.tsv propriedade a b c "não vale"`), avaliaNoLog('mutacao')], 'deny'],
 	['o log recusou', () => [bash(`node ${LOG_JS} decisions.tsv propriedade a b c "não vale"`, 'Exit code 1', true), avaliaNoLog('mutacao')], 'deny'],
+	['resultado constructor', () => [avaliaNoLog('propriedade', 'constructor'), avaliaNoLog('mutacao', 'constructor')], 'deny'],
 	['as duas no mesmo comando', () => [bash(`node ${LOG_JS} d.tsv propriedade a b c "não vale" && node ${LOG_JS} d.tsv mutacao a b c "não vale"`)], 'livre'],
 ]) {
 	transcriptCru(editaNoRepo(), testa(), ...partes());
 	espera(`portão: feat com ${nome}`, v('git commit -m "feat: x"'), esperado);
 }
+fs.mkdirSync(path.join(repo, 'tests'), { recursive: true });
+fs.writeFileSync(path.join(repo, 'tests', 'b.test.js'), "it.skip('b', () => {});\n");
+git('add', 'tests/b.test.js');
+const avaliado = () => [avaliaNoLog('propriedade'), avaliaNoLog('mutacao')];
+const justificaNoLog = (why = 'depende do serviço de pagamento, fora do ar') => avaliaNoLog('teste-desligado', 'justificado', { why });
+transcriptCru(editaNoRepo(), testa(), ...avaliado());
+const desligou = portao('git commit -m "feat: x"');
+espera('portão: commit que desliga teste', desligou.veredito, 'deny');
+espera('portão: motivo cita o arquivo e o marcador', String(desligou.motivo.includes("tests/b.test.js: `it.skip('b', () => {});`")), 'true');
+espera('portão: motivo dá a linha do log', String(desligou.motivo.includes('teste-desligado')), 'true');
+for (const [nome, partes, esperado] of [
+	['com motivo', () => [justificaNoLog()], 'livre'],
+	['sem motivo', () => [justificaNoLog('')], 'deny'],
+	['com outro resultado', () => [avaliaNoLog('teste-desligado', 'não vale')], 'deny'],
+]) {
+	transcriptCru(editaNoRepo(), testa(), ...avaliado(), ...partes());
+	espera(`portão: teste desligado ${nome}`, v('git commit -m "feat: x"'), esperado);
+}
+transcriptCru(editaNoRepo());
+subagente(editaNoRepo());
+espera('portão: subagente que desliga teste', v('git commit -m "feat: x"', { agent_id: '1' }), 'deny');
+subagente(editaNoRepo(), justificaNoLog());
+espera('portão: subagente que desliga teste, com motivo', v('git commit -m "feat: x"', { agent_id: '1' }), 'livre');
+transcriptCru(editaNoRepo(), justificaNoLog());
+subagente(editaNoRepo());
+espera('portão: motivo do principal não vale para o subagente', v('git commit -m "feat: x"', { agent_id: '1' }), 'deny');
+fs.rmSync(path.join(base, 'sessao'), { recursive: true, force: true });
+git('rm', '-q', '--cached', 'tests/b.test.js');
+fs.writeFileSync(path.join(repo, 'tests', 'c.test.js'), "test.only('c', () => {});\n");
+transcriptCru(editaNoRepo(), testa(), ...avaliado());
+espera('portão: git add do teste desligado no mesmo comando', v('git add tests/c.test.js && git commit -m "feat: x"'), 'deny');
+espera('portão: git add de outro arquivo não vê o solto', v('git add a.js && git commit -m "feat: x"'), 'livre');
+fs.rmSync(path.join(repo, 'tests'), { recursive: true, force: true });
+const escreveNoCommit = portao('sed -i "s/2/3/" a.js && git commit -am "feat: x"');
+espera('portão: escrita e commit no mesmo comando', escreveNoCommit.veredito, 'deny');
+espera('portão: só a escrita nega, sem teste desligado', String(escreveNoCommit.motivo.includes('Rode a escrita num comando e o commit em outro') && !escreveNoCommit.motivo.includes('teste desligado')), 'true');
+subagente(editaNoRepo());
+espera('portão: subagente com escrita e commit no mesmo comando', v('sed -i "s/2/3/" a.js && git commit -am "feat: x"', { agent_id: '1' }), 'deny');
+espera('portão: subagente com commit sem escrita antes', v('git commit -am "feat: x"', { agent_id: '1' }), 'livre');
+fs.rmSync(path.join(base, 'sessao'), { recursive: true, force: true });
 transcriptCru(editaNoRepo(), testa());
 for (const comando of ["git commit -m 'feat: aceita `x`'", "git commit -m 'fix: troca $HOME'", "git commit -m \"$(cat <<'EOF'\nfeat: aceita `x`\nEOF\n)\""]) espera(`portão: sem avaliação, ${comando}`, v(comando), 'deny');
 fs.writeFileSync(path.join(base, 'velha.txt'), 'chore: velha\n');

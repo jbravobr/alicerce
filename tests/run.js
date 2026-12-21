@@ -5,7 +5,7 @@
 const path = require('path');
 const { spawnSync } = require('child_process');
 
-const TODAS = ['hooks.test.js', 'portao.test.js', 'install.test.js', 'log.test.js', 'adesao.test.js', 'plugin.test.js', 'fechamento.test.js', 'relatorio.test.js', 'propriedade.test.js'].filter((f) => require('fs').existsSync(path.join(__dirname, f)));
+const TODAS = ['hooks.test.js', 'portao.test.js', 'install.test.js', 'log.test.js', 'adesao.test.js', 'plugin.test.js', 'fechamento.test.js', 'relatorio.test.js', 'propriedade.test.js', 'desligado.test.js'].filter((f) => require('fs').existsSync(path.join(__dirname, f)));
 const pedidas = process.argv.slice(2);
 const desconhecidas = pedidas.filter((f) => !TODAS.includes(f));
 if (desconhecidas.length) {

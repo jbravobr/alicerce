@@ -7,6 +7,7 @@ const { lePapel, temEsforcoDoPapel } = require('./papeis');
 const { ehLeve, relatorioDe } = require('./achado');
 const { CONFIG, leProva, emRisco, ehOTeste, ehFocado, normaliza } = require('./prova');
 const conteudo = require('./conteudo');
+const desligado = require('./desligado');
 const { EH_LOG, LEITURA, SCRIPT_DO_LOG, le, programa, chamaScriptDoLog, subcomandoGit } = require('./comando');
 
 const SEQUENCIA = ['--abort', '--quit', '--continue'];
@@ -179,6 +180,9 @@ const evento = {
 	avaliacao: (ts, avalia, valida) => ({ tipo: 'avaliacao', ts, avalia, valida }),
 };
 const AVALIADOS = ['propriedade', 'mutacao'];
+const DESLIGADO = 'teste-desligado';
+const VALIDA_PELO = { propriedade: { rodou: 'evidencia', 'nao vale': 'motivo' }, mutacao: { rodou: 'evidencia', 'nao vale': 'motivo' }, [DESLIGADO]: { justificado: 'motivo' } };
+const justificou = (e) => e.tipo === 'avaliacao' && e.valida && e.avalia === DESLIGADO;
 const mudaOProjeto = (e) => e.tipo === 'mudanca' || e.tipo === 'commit-de-subagente';
 const temPapelDeRevisao = (prompt) => lePapel(prompt).papel === 'revisao';
 const ehRevisor = (e) => e.agente !== SICKO && temPapelDeRevisao(e.prompt) && temEsforcoDoPapel('revisao', e.effort);
@@ -190,7 +194,7 @@ const ehRevisor = (e) => e.agente !== SICKO && temPapelDeRevisao(e.prompt) && te
 // lugar do que o portão não sabe ler. mensagens: o assunto do primeiro -m de cada commit, ou do heredoc dele.
 // ilegivel: algum commit tem um assunto que o portão não lê.
 const REF_PADRAO = Symbol('push sem ref');
-const nenhuma = () => ({ verbos: new Set(), brutos: new Set(), todos: false, nomeiaCodigo: false, nomeados: [], mensagens: [], arquivosDeMensagem: [], ilegivel: false, mesclados: [], enviados: [], escreveAntes: false, pastas: new Set() });
+const nenhuma = () => ({ verbos: new Set(), brutos: new Set(), todos: false, nomeiaCodigo: false, nomeados: [], mensagens: [], arquivosDeMensagem: [], ilegivel: false, mesclados: [], enviados: [], escreveAntes: false, escritasAntesDoCommit: [], pastas: new Set() });
 const tem = (acao, verbos) => verbos.some((v) => acao.verbos.has(v) || acao.brutos.has(v));
 const publica = (acao) => acao.verbos.size + acao.brutos.size > 0;
 
@@ -206,6 +210,7 @@ function junta(acao, s) {
 	acao.mesclados.push(...s.mesclados);
 	acao.enviados.push(...s.enviados);
 	acao.escreveAntes ||= s.escreveAntes;
+	acao.escritasAntesDoCommit.push(...s.escritasAntesDoCommit);
 	for (const p of s.pastas) acao.pastas.add(p);
 	return acao;
 }
@@ -469,9 +474,11 @@ function doSegmento(seg, profundidade, dir) {
 	};
 }
 
-// O segmento muda arquivo do projeto? Na dúvida, sim.
-function escreve(seg) {
-	if (seg.alvos.some((a) => !SEM_EFEITO.test(a) && naoLog(a))) return true;
+const alvosGravados = (seg) => seg.alvos.filter((a) => !SEM_EFEITO.test(a) && naoLog(a));
+const escreve = (seg) => alvosGravados(seg).length > 0 || podeEscrever(seg);
+const escritasDe = (seg, dir) => (podeEscrever(seg) ? [null] : alvosGravados(seg).map((a) => (CAMINHO_QUE_EXPANDE.test(a) ? null : combina(dir, a))));
+
+function podeEscrever(seg) {
 	const alvo = desembrulha(seg.palavras);
 	if (alvo.palavras === undefined) return true;
 	const p = alvo.palavras;
@@ -502,6 +509,7 @@ function analisa(comando, dialeto = 'bash', profundidade = 0, dir = undefined) {
 	let anterior = dir;
 	let escreveu = false;
 	let mudouOQueSai = false;
+	const escritas = [];
 	const gravados = new Set();
 	for (const seg of lido.segmentos) {
 		// No bash, a pasta volta ao que era quando o subshell fecha. No PowerShell, ( ) não abre subshell.
@@ -525,10 +533,12 @@ function analisa(comando, dialeto = 'bash', profundidade = 0, dir = undefined) {
 			s.nomeiaCodigo = true;
 			s.nomeados.push(null);
 		}
+		if (tem(s, ['commit'])) s.escritasAntesDoCommit = [...escritas];
 		// O portão lê o arquivo da mensagem antes de o comando rodar: se o comando o grava, o assunto lido é o velho.
 		s.ilegivel ||= s.arquivosDeMensagem.some((f) => gravados.has(path.normalize(f)));
 		junta(acao, s);
 		for (const alvo of seg.alvos) gravados.add(path.normalize(alvo));
+		escritas.push(...escritasDe(seg, dir));
 		escreveu ||= escreve(seg);
 		mudouOQueSai ||= prog === 'git' ? GIT_MUDA_O_QUE_SAI.has(subcomandoGit(p)?.sub) : prog === 'gh' && p.some((w) => w === 'checkout' || w === 'co');
 	}
@@ -617,8 +627,9 @@ function avaliacoesDe(b, ts, r) {
 		if (p.length !== 8) return [];
 		const [fase, , motivo, evidencia, resultado] = p.slice(3);
 		const avalia = semAcento(fase);
-		if (!AVALIADOS.includes(avalia)) return [];
-		const valida = { rodou: evidencia, 'nao vale': motivo }[semAcento(resultado)];
+		if (!Object.hasOwn(VALIDA_PELO, avalia)) return [];
+		const campo = semAcento(resultado);
+		const valida = Object.hasOwn(VALIDA_PELO[avalia], campo) ? { evidencia, motivo }[VALIDA_PELO[avalia][campo]] : undefined;
 		return [evento.avaliacao(ts, avalia, /[\p{L}\p{N}]/u.test(valida ?? ''))];
 	});
 }
@@ -771,12 +782,14 @@ function decide(todos, acao, fatos) {
 		const lida = desde === null || janela.some((e) => ehLeitura(e) && e.ts > desde);
 		falta.push(...faltaNaProva(eventos, { inicio, ultimaMudanca, corrige, raiz: fatos.raiz, provado: fatos.provado, mudou: fatos.mudou }), ...(lida ? [] : ['leitura']), ...faltaNaAvaliacao(janela, { ...acao, ilegivel: acao.ilegivel && levaCodigo }, desde !== null));
 	}
+	if (fatos.escreveNoCommit) falta.push('escritaNoCommit');
+	if (fatos.desligados?.length && !janela.some(justificou)) falta.push('desligado');
 	if (acao.mensagens.some((m) => !FORMATO.test(m))) falta.push('mensagem');
 	return falta.length ? { libera: false, falta } : { libera: true };
 }
 
 const SETUP = `Peça ao usuário que rode /alicerce:setup. O arquivo ${CONFIG.replace(/\\/g, '/')} na raiz do projeto tem o formato {"lint": "<comando>", "teste": "<lint> && <testes>", "focado": "<prefixo do teste focado>", "semTeste": ["<caminho>"], "risco": ["<caminho>"]}`;
-const LINHA_DO_LOG = (fase) => `num comando que só chama o log, node ${SCRIPT_DO_LOG.replace(/\\/g, '/')} <logfile> ${fase} "<decisão>" "<motivo>" "<evidência>" "<rodou ou não vale>"`;
+const LINHA_DO_LOG = (fase, resultado = '<rodou ou não vale>') => `num comando que só chama o log, node ${SCRIPT_DO_LOG.replace(/\\/g, '/')} <logfile> ${fase} "<decisão>" "<motivo>" "<evidência>" "${resultado}"`;
 const PROVA = {
 	ausente: () => `o projeto não declara o comando de teste. ${SETUP}`,
 	ilegivel: () => `o ${CONFIG} não é um JSON válido. ${SETUP}`,
@@ -789,6 +802,8 @@ const PROVA = {
 	vermelho: ({ teste, focado }) => `falta o teste vermelho da correção. Um commit fix: ou um subagente com Papel: correcao pede uma execução que falha pelo defeito e, depois da correção, uma que passa. ${focado.length ? `Use o teste focado, ${focado.map((f) => `\`${f} <teste>\``).join(' ou ')}, sozinho no comando e com o mesmo comando nas duas vezes` : `Use \`${teste}\``}. Se a correção já está no código, desfaça-a, rode o teste, refaça-a e rode de novo. Se a mudança não corrige comportamento, use outro type`,
 	leitura: ({ risco }) => `a mudança toca um caminho de risco (${risco.join(', ')}), e falta a leitura: uma chamada Agent em opus com Papel: revisao, lançada depois da mudança e concluída. É uma só por janela: o achado aceito fecha com teste vermelho e depois verde, sem leitura nova`,
 	propriedade: () => `falta avaliar o teste de propriedade. Decida se a mudança tem uma regra que vale para toda entrada. Se tem, escreva o teste, rode-o e grave "rodou" com o arquivo na evidência. Se não tem, grave "não vale" com o motivo: ${LINHA_DO_LOG('propriedade')}`,
+	desligado: ({ desligados }) => `o commit acrescenta teste desligado: ${desligados.slice(0, 5).map((d) => `${d.arquivo}: \`${d.linha.trim()}\``).join(', ')}${desligados.length > 5 ? ` e mais ${desligados.length - 5}` : ''}. Um teste com skip, only ou marcador parecido deixa a suíte verde sem provar o comportamento. Religue o teste e corrija o código ou o próprio teste. Se desligar é legítimo, como num teste que depende de um serviço fora do ar, grave o motivo: ${LINHA_DO_LOG(DESLIGADO, 'justificado')}`,
+	escritaNoCommit: () => 'o comando escreve arquivo antes do commit, e o portão, que roda antes do comando, não vê o que o commit leva. Rode a escrita num comando e o commit em outro',
 	mutacao: ({ risco }) => `a mudança toca um caminho de risco (${risco.join(', ')}), e falta avaliar o teste de mutação. Rode-o só nos arquivos alterados e grave "rodou" com o comando na evidência, ou grave "não vale" com o motivo: ${LINHA_DO_LOG('mutacao')}`,
 };
 
@@ -979,6 +994,16 @@ function comparaOuSegueAOrdem(...args) {
 	}
 }
 
+function desligadosDe(raiz, cwd, acao) {
+	const nomeados = acao.nomeados.map((n) => {
+		const absoluto = n === null ? null : path.resolve(cwd, n);
+		return absoluto && dentroDe(raiz, absoluto) ? path.relative(raiz, absoluto).replace(/\\/g, '/') : null;
+	});
+	return desligado.doCommit(raiz, { todos: acao.todos, nomeiaCodigo: acao.nomeiaCodigo, nomeados });
+}
+
+const escreveNoCommit = (raiz, cwd, acao) => acao.escritasAntesDoCommit.some((p) => p === null || dentroDe(raiz, path.resolve(cwd, caminhoLocal(p))));
+
 function sai(objeto) {
 	if (objeto) process.stdout.write(JSON.stringify(objeto));
 	process.exit(0);
@@ -1005,6 +1030,15 @@ function principal() {
 		}
 		if (entrada.agent_id || (transcript && path.basename(path.dirname(String(transcript))) === 'subagents')) {
 			if (tem(acao, REMOTO)) sai(nega(MOTIVO_DO_SUBAGENTE));
+			if (tem(acao, ['commit'])) {
+				const cwd = entrada.cwd || process.cwd();
+				const raiz = raizDoProjeto(path.resolve(cwd, [...acao.pastas][0] ?? '.'));
+				const desligados = desligadosDe(raiz, cwd, acao);
+				// A entrada traz o transcript do principal; o do subagente fica na pasta dele, pelo agent_id.
+				const doSubagente = entrada.agent_transcript_path || (entrada.agent_id ? path.join(String(transcript).replace(/\.jsonl$/, ''), 'subagents', `agent-${entrada.agent_id}.jsonl`) : transcript);
+				const falta = [...(escreveNoCommit(raiz, cwd, acao) ? ['escritaNoCommit'] : []), ...(desligados?.length && !linhaDoTempo(linhasJson(doSubagente), [], [raiz]).some(justificou) ? ['desligado'] : [])];
+				if (falta.length) sai(nega(motivo(falta, { desligados })));
+			}
 			sai();
 		}
 		let entradas;
@@ -1033,12 +1067,14 @@ function principal() {
 			fatos.indice = arquivosDoGit(pasta, [...DIFF, '--cached']);
 			if (acao.nomeiaCodigo) fatos.arvore = arvoreDe(pasta);
 			else if (acao.todos) fatos.arvore = arquivosDoGit(pasta, DIFF);
+			fatos.desligados = desligadosDe(raizes[0], cwd, acao);
+			fatos.escreveNoCommit = escreveNoCommit(raizes[0], cwd, acao);
 		}
 		if (existe) Object.assign(fatos, comparaOuSegueAOrdem(raizes[0], raizes, acao, nomeados, eventos, prova));
 		const r = decide(eventos, acao, fatos);
 		if (r.libera) sai(aviso && { systemMessage: aviso });
 		const ultimoVerde = eventos.filter((e) => e.tipo === 'teste' && e.passou).sort((a, b) => b.ts - a.ts)[0];
-		sai(nega(motivo(r.falta, { ...prova, mudados: fatos.mudou?.[ultimoVerde?.id] }), aviso));
+		sai(nega(motivo(r.falta, { ...prova, mudados: fatos.mudou?.[ultimoVerde?.id], desligados: fatos.desligados }), aviso));
 	} catch (erro) {
 		sai({ systemMessage: `alicerce portão: a prova desta publicação não foi conferida (${erro.message})` });
 	}

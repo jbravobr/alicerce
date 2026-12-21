@@ -63,6 +63,21 @@ const publicou = (c) => { const a = analisa(c, 'bash'); return a.verbos.size + a
 const PR_BRUTO_ANTIGO = /\bgh\b[\s\S]*?\bpr\b[\s\S]*?\b(?:create|merge)\b|\borigin\b[\s\S]*?\bpr\b[\s\S]*?\bcreate\b/;
 const textoDePr = () => `'${varios(1 + sorteia(8), () => um(['gh', 'pr', 'create', 'merge', 'origin', 'x', 'ghpr', 'pre', 'é']) + um([' ', '', '-', '_', '\n', 'é', '.'])).join('')}`;
 
+const { doDiff, desligados } = require(path.join(HOOKS, 'desligado.js'));
+const MARCADORES = ["it.skip('x', () => {", "  test.only('x')", 'xit("x", () => {})', '@pytest.mark.skip', '\tt.Skip("x")', '  @Disabled', '#[ignore]', '@smoke @wip', "test.describe.skip('x', () => {", "it.skipIf(ci)('x', () => {"];
+const NORMAIS = ["it('x', () => {", '  expect(a).toBe(1);', '});', 'def test_x():', "\tconst d = '+ it.skip(x)';", '// it.skip é proibido aqui', ''];
+const ARQUIVOS_DE_TESTE = ['tests/a.test.js', 'src/a.spec.ts', 'test_a.py', 'a_test.go', 'src/ATest.java', 'features/a.feature'];
+const linhaDeTeste = () => um(sorteia(2) ? MARCADORES : NORMAIS);
+const embaralha = (lista) => {
+	const copia = [...lista];
+	for (let i = copia.length - 1; i > 0; i--) {
+		const j = sorteia(i + 1);
+		[copia[i], copia[j]] = [copia[j], copia[i]];
+	}
+	return copia;
+};
+const diffDe = (arquivo, menos, mais) => [`diff --git a/${arquivo} b/${arquivo}`, `--- a/${arquivo}`, `+++ b/${arquivo}`, '@@ -1 +1 @@', ...menos.map((l) => `-${l}`), ...mais.map((l) => `+${l}`)].join('\n');
+
 const PROPRIEDADES = {
 	'todo git solto atrás de um lançador publica': () => {
 		const c = `${um(LANCADORES)} ${um(GITS)} ${um(OPCOES_GIT)}${um(VERBOS)}`;
@@ -215,6 +230,20 @@ const PROPRIEDADES = {
 		const problema = um(['ausente', 'ilegivel', 'comando', 'lint', 'risco', 'semTeste', 'focado']);
 		const nomes = [...passos(8), 'verde'];
 		return [`${problema}: ${nomes.join(' ')}`, !julga(nomes, 'feat: x', { problema }).libera];
+	},
+	'mover as linhas de um arquivo de teste nunca desliga teste': () => {
+		const linhas = varios(1 + sorteia(6), linhaDeTeste);
+		const texto = diffDe(um(ARQUIVOS_DE_TESTE), linhas, embaralha(linhas));
+		return [texto, desligados(doDiff(texto)).length === 0];
+	},
+	'um marcador a mais num arquivo de teste dá exatamente um desligado': () => {
+		const linhas = varios(sorteia(6), linhaDeTeste);
+		const texto = diffDe(um(ARQUIVOS_DE_TESTE), linhas, embaralha([...linhas, um(MARCADORES)]));
+		return [texto, desligados(doDiff(texto)).length === 1];
+	},
+	'marcador fora de arquivo de teste nunca desliga teste': () => {
+		const texto = diffDe(um(['src/a.js', 'app/conta.py', 'README.md', 'src/testemunha.go']), [], varios(1 + sorteia(4), () => um(MARCADORES)));
+		return [texto, desligados(doDiff(texto)).length === 0];
 	},
 };
 
