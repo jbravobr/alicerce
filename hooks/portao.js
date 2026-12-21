@@ -740,16 +740,18 @@ function faltaNaAvaliacao(janela, acao, emCaminhoDeRisco) {
 	return pedidas.filter((avalia) => !janela.some((e) => e.tipo === 'avaliacao' && e.valida && e.avalia === avalia));
 }
 
-function faltaNoAceite(janela, acao, { aceite, focado = [] }, arquivos) {
+function faltaNoAceite(janela, acao, { aceite, focado = [] }, arquivos, raizes) {
 	if (!aceite || !podePublicarOTipo(janela, acao, FEAT)) return [];
 	if (janela.some((e) => e.tipo === 'avaliacao' && e.valida && e.avalia === 'aceite')) return [];
 	const ehAceite = (a) => a !== null && emRisco(a, aceite);
 	const mudou = arquivos.some(ehAceite) || janela.some((e) => e.tipo === 'mudanca' && ehAceite(e.arquivo));
 	const focados = janela.filter((e) => e.tipo === 'focado');
+	const daqui = focados.filter((e) => raizes.includes(e.raiz));
+	const ultimaPassou = (comando) => daqui.filter((e) => e.comando === comando).reduce((a, e) => (e.ts > a.ts ? e : a)).passou;
 	const argumentos = (comando) => comando.slice((focado.find((f) => comando.startsWith(`${f} `)) ?? '').length);
 	const relativo = (p, raiz) => (raiz && path.isAbsolute(p) ? path.relative(raiz, p) : p).replace(/(?:::.*|:\d+)$/, '');
 	const citaAceite = (v) => argumentos(v.comando).split(/\s+/).some((p) => ehAceite(relativo(p.replace(/^['"]|['"]$/g, ''), v.raiz)));
-	const vermelhoEVerde = focados.some((v) => !v.passou && citaAceite(v) && focados.some((g) => g.passou && g.comando === v.comando && g.ts > v.ts));
+	const vermelhoEVerde = focados.some((v) => !v.passou && citaAceite(v) && daqui.some((g) => g.passou && g.comando === v.comando && g.ts > v.ts) && ultimaPassou(v.comando));
 	return mudou && vermelhoEVerde ? [] : ['testeDeAceite'];
 }
 
@@ -798,7 +800,7 @@ function decide(todos, acao, fatos) {
 		const desde = riscoDesde(janela, arquivos, risco);
 		const legivel = { ...acao, ilegivel: acao.ilegivel && levaCodigo };
 		const lida = desde === null || janela.some((e) => ehLeitura(e) && e.ts > desde);
-		falta.push(...faltaNaProva(eventos, { inicio, ultimaMudanca, corrige, raiz: fatos.raiz, provado: fatos.provado, mudou: fatos.mudou }), ...(lida ? [] : ['leitura']), ...faltaNaAvaliacao(janela, legivel, desde !== null), ...faltaNoAceite(janela, legivel, fatos.prova, arquivos));
+		falta.push(...faltaNaProva(eventos, { inicio, ultimaMudanca, corrige, raiz: fatos.raiz, provado: fatos.provado, mudou: fatos.mudou }), ...(lida ? [] : ['leitura']), ...faltaNaAvaliacao(janela, legivel, desde !== null), ...faltaNoAceite(janela, legivel, fatos.prova, arquivos, [fatos.raiz, fatos.provado?.raiz]));
 	}
 	if (fatos.escreveNoCommit) falta.push('escritaNoCommit');
 	if (fatos.desligados?.length && !janela.some(justificou)) falta.push('desligado');
@@ -814,7 +816,7 @@ const PROVA = {
 	comando: () => `o "teste" do ${CONFIG} está vazio ou usa |, ; ou &, que escondem o código de saída. ${SETUP}`,
 	lint: () => `o ${CONFIG} não prova o lint. Declare em "lint" o comando do lint e rode-o dentro do "teste", junto dos testes, com &&. Num projeto que não tem lint, declare o motivo em "semLint". ${SETUP}`,
 	aceite: () => `o ${CONFIG} não declara os testes de aceite. Declare em "aceite" os caminhos dos testes que descrevem o comportamento como o usuário o vê, dentro do projeto e fora do "semTeste", com um "focado" que os rode. Num projeto sem testes de aceite, declare o motivo em "semAceite". ${SETUP}`,
-	testeDeAceite: ({ aceite, focado }) => `num feat:, falta o teste de aceite. Escreva ou mude um teste sob ${aceite.join(', ')} que descreve o comportamento como o usuário o vê. Rode-o com \`${focado[0]} <teste>\` antes do código e veja-o falhar. Depois do código, rode o mesmo comando e veja-o passar. Se a mudança não muda nada que o usuário observe, grave o motivo: ${LINHA_DO_LOG('aceite', 'não vale')}`,
+	testeDeAceite: ({ aceite, focado }) => `num feat:, falta o teste de aceite. Escreva ou mude um teste sob ${aceite.join(', ')} que descreve o comportamento como o usuário o vê. Rode-o com \`${focado[0]} <teste>\` antes do código e veja-o falhar. Depois do código, rode o mesmo comando na worktree em que você publica, ou na que rodou a suíte, e veja-o passar. A última execução dele ali tem de passar. Se a mudança não muda nada que o usuário observe, grave o motivo: ${LINHA_DO_LOG('aceite', 'não vale')}`,
 	semTeste: () => `o "semTeste" do ${CONFIG} não é uma lista de caminhos do projeto, ou cruza com o "risco", com a raiz ou com a própria configuração. ${SETUP}`,
 	focado: () => `o "focado" do ${CONFIG} não é o prefixo de um comando só. ${SETUP}`,
 	risco: () => `o "risco" do ${CONFIG} não é uma lista de caminhos. ${SETUP}`,
