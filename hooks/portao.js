@@ -181,7 +181,6 @@ const evento = {
 };
 const AVALIADOS = ['propriedade', 'mutacao'];
 const DESLIGADO = 'teste-desligado';
-// O campo da linha do log que valida cada avaliação, pelo resultado dela.
 const VALIDA_PELO = { propriedade: { rodou: 'evidencia', 'nao vale': 'motivo' }, mutacao: { rodou: 'evidencia', 'nao vale': 'motivo' }, [DESLIGADO]: { justificado: 'motivo' } };
 const justificou = (e) => e.tipo === 'avaliacao' && e.valida && e.avalia === DESLIGADO;
 const mudaOProjeto = (e) => e.tipo === 'mudanca' || e.tipo === 'commit-de-subagente';
@@ -475,14 +474,11 @@ function doSegmento(seg, profundidade, dir) {
 	};
 }
 
-// O segmento muda arquivo do projeto? Na dúvida, sim.
 const alvosGravados = (seg) => seg.alvos.filter((a) => !SEM_EFEITO.test(a) && naoLog(a));
-const escreve = (seg) => alvosGravados(seg).length > 0 || programaEscreve(seg);
-// Os caminhos que o segmento grava, relativos à cwd do hook, com null no que o portão não sabe.
-const escritasDe = (seg, dir) => (programaEscreve(seg) ? [null] : alvosGravados(seg).map((a) => (CAMINHO_QUE_EXPANDE.test(a) ? null : combina(dir, a))));
+const escreve = (seg) => alvosGravados(seg).length > 0 || podeEscrever(seg);
+const escritasDe = (seg, dir) => (podeEscrever(seg) ? [null] : alvosGravados(seg).map((a) => (CAMINHO_QUE_EXPANDE.test(a) ? null : combina(dir, a))));
 
-// O programa do segmento, sem os redirecionamentos, muda arquivo do projeto? Na dúvida, sim.
-function programaEscreve(seg) {
+function podeEscrever(seg) {
 	const alvo = desembrulha(seg.palavras);
 	if (alvo.palavras === undefined) return true;
 	const p = alvo.palavras;
@@ -998,7 +994,6 @@ function comparaOuSegueAOrdem(...args) {
 	}
 }
 
-// Os testes desligados que o commit acrescenta, lidos na raiz do repositório.
 function desligadosDe(raiz, cwd, acao) {
 	const nomeados = acao.nomeados.map((n) => {
 		const absoluto = n === null ? null : path.resolve(cwd, n);
@@ -1007,7 +1002,6 @@ function desligadosDe(raiz, cwd, acao) {
 	return desligado.doCommit(raiz, { todos: acao.todos, nomeiaCodigo: acao.nomeiaCodigo, nomeados });
 }
 
-// O comando grava no projeto antes do commit: o portão roda antes e não vê o que o commit leva.
 const escreveNoCommit = (raiz, cwd, acao) => acao.escritasAntesDoCommit.some((p) => p === null || dentroDe(raiz, path.resolve(cwd, caminhoLocal(p))));
 
 function sai(objeto) {

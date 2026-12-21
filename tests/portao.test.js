@@ -357,7 +357,6 @@ for (const [nome, eventos, acao, fatos, esperado] of [
 	['subagente ilegível e commit', [], COMMIT, fatosCom({ subagentesIlegiveis: 1 }), 'nega: verde'],
 	['subagente ilegível e push', [], PUSH, fatosCom({ subagentesIlegiveis: 1 }), 'nega: verde'],
 ]) espera(`decide: ${nome}`, tenta(() => veredito(decide([...AVALIADO, ...eventos], acao, fatos))), esperado);
-// Teste desligado: o commit que acrescenta um pede o motivo no log.
 const DESLIGOU = fatosCom({ desligados: [{ arquivo: 'a.test.js', linha: "it.skip('x')" }] });
 const justificou = (min, valida = true) => evento.avaliacao(T(min), 'teste-desligado', valida);
 for (const [nome, eventos, acao, fatos, esperado] of [

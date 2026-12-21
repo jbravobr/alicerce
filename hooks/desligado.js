@@ -2,8 +2,6 @@ const fs = require('fs');
 const path = require('path');
 const { execFileSync } = require('child_process');
 
-// Um teste desligado deixa a suíte verde sem provar o comportamento. O portão
-// barra o commit que acrescenta um, e só em arquivo de teste.
 const ARQUIVO_DE_TESTE = [
 	/(?:^|\/)(?:tests?|specs?|__tests__|e2e)\//i,
 	/\.(?:test|spec|e2e)\.[cm]?[jt]sx?$/i,
@@ -14,7 +12,6 @@ const ARQUIVO_DE_TESTE = [
 	/\.feature$/,
 ];
 
-// Presos ao começo da linha: o marcador citado dentro de string ou comentário não conta.
 const MARCADORES = [
 	/^\s*(?:it|test|describe|context|suite|specify)(?:\.(?:describe|concurrent|serial|parallel))*\.(?:skip|only|todo|fixme|skipIf)\b/,
 	/^\s*[xf](?:it|test|describe|context|specify)(?=\s*\(|\s+['"])/,
@@ -40,8 +37,6 @@ function caminhoDe(cabecalho) {
 	return c.replace(/^b\//, '');
 }
 
-// As linhas acrescentadas e removidas de cada arquivo, de um ou mais diffs unificados
-// e dos arquivos novos, que entram inteiros.
 function doDiff(texto, novos = []) {
 	const mapa = new Map();
 	const de = (arquivo) => {
@@ -64,7 +59,6 @@ function doDiff(texto, novos = []) {
 	return mapa;
 }
 
-// Os marcadores que o diff acrescenta além dos que remove, por arquivo de teste.
 function desligados(mapa) {
 	return [...mapa].flatMap(([arquivo, { mais, menos }]) => {
 		if (!ehArquivoDeTeste(arquivo)) return [];
@@ -75,8 +69,6 @@ function desligados(mapa) {
 
 const DIFF = ['diff', '-U0', '--no-color', '--no-ext-diff', '-M', '--src-prefix=a/', '--dst-prefix=b/'];
 
-// O que o commit acrescenta, lido do git na raiz. nomeados são relativos à raiz,
-// com null no que o portão não sabe ler. null quando o git falha.
 function doCommit(raiz, { todos, nomeiaCodigo, nomeados }) {
 	const git = (args) => execFileSync('git', ['-C', raiz, '-c', 'core.quotepath=off', ...args], { encoding: 'utf8', timeout: 5000, maxBuffer: 64 * 1024 * 1024, stdio: ['ignore', 'pipe', 'ignore'] });
 	try {
