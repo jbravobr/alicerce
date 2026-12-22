@@ -113,6 +113,15 @@ To receive new versions without these commands, turn on auto-update for the `ali
 
 If you update from version 3 to version 4, run `/alicerce:setup` once in each project. Version 4 denies the agent's code commits until the project declares its test command in `.claude/alicerce.json`. If you update to version 5, run `/alicerce:setup` again in each project. Version 5 also denies them in a project whose `.claude/alicerce.json` has neither `lint` nor `semLint`. If you update to version 6, run `/alicerce:setup` again in each project. Version 6 also denies them in a project whose `.claude/alicerce.json` has neither `aceite` nor `semAceite`. Other updates need no new run, because the read rule covers every version in the plugin cache.
 
+### Update to version 7
+
+Version 7 needs no new run of `/alicerce:setup`. These behaviors change:
+
+- **The review by another agent is now optional.** To keep it in `risco` paths, add `"revisao": true` to the `.claude/alicerce.json` of the project. Without this field, the gate no longer asks for it.
+- **The gate asks for the same test proofs as version 6.** The new exception is [a suite that was already red](#a-suite-that-was-already-red).
+- **These parts are gone:** the closing table of each turn, the stop hook that asked for log lines, the lock on `decisions.tsv`, the automatic model and effort of a subagent, and the skill `show-me-your-work`.
+- **A session starts with only the short [rules](#rules).** The agent reads a playbook when the task needs one.
+
 ## Daily use
 
 The table shows what to type for each common task. Commands without the `alicerce:` prefix belong to Claude Code.
@@ -240,7 +249,7 @@ A project can have a failing test that has nothing to do with the change. The ga
 
 - A red run of `teste` on the content of `HEAD`, without the change. Run it before the first edit, or put the change aside with `git stash -u`.
 - A red run of `teste` on the content that the commit takes.
-- A green run of a `focado` command after the last change.
+- A green run of a `focado` command after the last change that the agent made with an edit tool. The gate does not notice here that a later shell command changed a file, but the red run on the final content still shows a new failure.
 - A `suite-vermelha` line in the log. Its `evidence` is the name of the failing test, and both red runs must print that name.
 
 A green run on the content of `HEAD`, or a commit by a subagent in the window, removes the exception. The other proofs still hold, and the red suite does not count as the red run of a fix. The gate also compares both outputs, without their durations. A line that only the second run has denies the commit, unless the gate recognizes it as a passing test, a group title, or a summary with no more failures than before. So an unknown format denies the commit instead of hiding a new failure.
