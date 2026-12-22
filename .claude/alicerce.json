@@ -1,6 +1,6 @@
 {
-	"semLint": "o plugin não tem package.json nem dependências; falta escolher um lint",
-	"teste": "node tests/run.js",
+	"lint": "npm run lint",
+	"teste": "npm run lint && node tests/run.js",
 	"focado": "node tests/run.js",
 	"semTeste": [
 		"docs"

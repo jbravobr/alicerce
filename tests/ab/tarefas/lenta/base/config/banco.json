@@ -1,0 +1,1 @@
+[{ "campo": "cliente" }, { "campo": "vencimento", "tipo": "data" }, { "campo": "valor", "tipo": "inteiro" }]

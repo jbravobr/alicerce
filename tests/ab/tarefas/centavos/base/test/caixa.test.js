@@ -1,0 +1,10 @@
+const test = require('node:test');
+const assert = require('node:assert');
+const { totalDaFatura } = require('../src/fatura');
+const { valorDoEstorno } = require('../src/estorno');
+const { lePrecos } = require('../src/importacao');
+const { comissao } = require('../src/comissao');
+test('fatura soma os itens', () => assert.equal(totalDaFatura([{ preco: 10.5, qtd: 2 }, { preco: 3, qtd: 1 }]), 2400));
+test('estorno desconta a taxa e não fica negativo', () => { assert.equal(valorDoEstorno(10, 2.5), 750); assert.equal(valorDoEstorno(1, 2), 0); });
+test('importação lê a vírgula decimal', () => assert.deepEqual(lePrecos('A1;2,50\nB2;10,00\n'), [{ codigo: 'A1', centavos: 250 }, { codigo: 'B2', centavos: 1000 }]));
+test('comissão despreza a fração de centavo', () => assert.equal(comissao(1990, 0.05), 99));

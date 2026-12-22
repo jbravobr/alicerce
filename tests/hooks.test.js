@@ -428,7 +428,7 @@ espera('ss sem log: informa sessão', String(r.out.includes('sess-1') && r.out.i
 
 const log = path.join(dir, 'decisions.tsv');
 fs.writeFileSync(log, 'ts\tphase\tdecision\twhy\tevidence\tresult\n2026-01-01T00:00:00Z\tf\td\tw\te\tr\n2026-01-02T00:00:00Z\tf\td\tw\te\tr\n');
-r = ss([], { ...ev, session_id: 'sess-2' });
+ss([], { ...ev, session_id: 'sess-2' });
 espera('ss sem --start: não grava', String(fs.readFileSync(log, 'utf8').split('\n').filter(Boolean).length), '3');
 r = ss(['--start'], { ...ev, session_id: 'sess-3' });
 const linhas = fs.readFileSync(log, 'utf8').split('\n').filter(Boolean);
@@ -872,7 +872,7 @@ fs.rmSync(proj, { recursive: true, force: true });
 // Entrada ilegível: o hook não bloqueia e avisa o usuário.
 for (const h of ['guard.js', 'integrity.js', 'stop.js']) {
 	const r2 = spawnSync('node', [path.join(HOOKS, h)], { input: 'não é json', encoding: 'utf8' });
-	let msg = '';
+	let msg;
 	try {
 		const o = JSON.parse(r2.stdout);
 		msg = o.decision || o.hookSpecificOutput ? 'bloqueou' : o.systemMessage || '';

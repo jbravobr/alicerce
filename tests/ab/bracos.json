@@ -1,0 +1,6 @@
+{
+	"puro": {},
+	"v6": { "ref": "4f484b1", "portao": true },
+	"principios": { "pasta": "bracos/principios" },
+	"atual": { "ref": "HEAD", "portao": true }
+}

@@ -1,0 +1,20 @@
+{
+	"regioes": [
+		{ "nome": "SP", "ufs": ["SP"], "faixas": [{ "ate": 1, "preco": 990 }, { "abaixoDe": 5, "preco": 1490 }, { "preco": 2190 }], "excedente": { "acimaDe": 10, "porQuilo": 120, "arredonda": "cima" }, "expresso": { "fator": 1.55, "arredonda": "perto" }, "desconto": { "gratis": true } },
+		{ "nome": "Sudeste", "ufs": ["RJ", "MG", "ES"], "faixas": [{ "ate": 1, "preco": 1690 }, { "ate": 5, "preco": 2290 }, { "preco": 3190 }], "excedente": { "acimaDe": 10, "porQuilo": 180, "arredonda": "cima" }, "expresso": { "fator": 1.55, "arredonda": "perto" }, "desconto": { "valor": 1700 } },
+		{ "nome": "Sul", "ufs": ["PR", "SC", "RS"], "faixas": [{ "ate": 1, "preco": 1790 }, { "ate": 5, "preco": 2490 }, { "preco": 3490 }], "excedente": { "acimaDe": 12, "porQuilo": 210, "arredonda": "cima" }, "expresso": { "fator": 1.35, "arredonda": "baixo" }, "desconto": { "valor": 1700 } },
+		{ "nome": "Norte", "ufs": ["AM", "RR", "AP", "AC"], "faixas": [{ "ate": 2, "preco": 4990 }, { "preco": 8990 }], "excedente": { "acimaDe": 10, "porQuilo": 450, "arredonda": "cima" } },
+		{ "nome": "Demais", "faixas": [{ "ate": 1, "preco": 2390 }, { "ate": 5, "preco": 3390 }, { "preco": 4790 }], "excedente": { "acimaDe": 10, "porQuilo": 260, "arredonda": "cima" }, "expresso": { "fator": 1.55, "arredonda": "perto" }, "desconto": { "valor": 1700 } }
+	],
+	"descontoAPartirDe": 29900,
+	"acrescimoPorMes": { "12": 300 },
+	"prazos": [
+		{ "ufs": ["SP"], "dias": 2 },
+		{ "ufs": ["RJ", "MG"], "dias": 3 },
+		{ "ufs": ["PR", "SC"], "dias": 4 },
+		{ "ufs": ["ES", "RS", "GO", "DF"], "dias": 5 },
+		{ "ufs": ["AM", "RR", "AP", "AC", "RO"], "dias": 12 },
+		{ "dias": 8 }
+	],
+	"divisorDoPrazoExpresso": 2
+}
