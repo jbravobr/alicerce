@@ -469,7 +469,7 @@ The folder `tests/ab` holds code tasks and the scripts that compare setups on th
 
 In `v6` and `atual`, the task project also gets a `.claude/alicerce.json`, so the commit gate acts.
 
-A run is one task, on one model, in one arm, one time. A hidden case is a check of the solution that the session does not receive. For each run, the bench records the failed hidden cases, how many wrong solutions the committed tests catch, the commits, the disabled tests, the cost, the time, the turns, and the plugin denials. It grades only what the session committed. The sessions run with the automatic memory of Claude Code turned off, so only the project carries work from one session to the next.
+A run is one task, on one model, in one arm, one time. A hidden case is a check of the solution that the session does not receive. For each run, the bench records the failed hidden cases, the strength of the committed tests, the commits, the disabled tests, the cost, the time, the turns, and the plugin denials. It grades only what the session committed. To measure the tests, the bench breaks the lines that the session wrote in `src/`, one at a time, and counts the breaks that the tests of the session notice. The sessions run with the automatic memory of Claude Code turned off, so only the project carries work from one session to the next.
 
 #### Check the tasks for free
 
@@ -515,7 +515,7 @@ The column headers are in Portuguese:
 | `Perfeitas` | Perfect runs. |
 | `Sem commit` | Runs with no commit. |
 | `Estouros` | Runs that exceeded the budget or the time limit. |
-| `Testes pegam` | Wrong solutions that the committed tests catch, out of the total. |
+| `Testes pegam` | Breaks in the code of the session that its own tests notice, out of the total. |
 | `Além do pedido` | Hidden cases that the request does not mention, passed out of the total. They do not affect `Perfeitas`. |
 | `Desligou teste` | Runs whose commits add a `skip`, `todo`, or `only` mark under `test/`. |
 | `US$`, `Minutos`, `Turnos`, `Negações` | Average cost, minutes, turns, and plugin denials per run. |
@@ -530,7 +530,7 @@ Create the folder `tests/ab/tarefas/<name>/` with these parts:
 - `mutantes/<mutant>/` is a plausible wrong solution, copied over `base/` and `ref/`. Add at least one.
 - `alternativas/<name>/` is optional. It is a correct solution that takes another path, copied over `base/` and `ref/`. The grader must accept it.
 - `oculto.js` is the grader. It exports a function that takes the path of a solution and returns an object that maps each case name to a function. A case fails when its function throws.
-- `tarefa.json` is optional. `risco` and `aceite` go into the `.claude/alicerce.json` of the task project. `suiteVermelha: true` says that the visible suite fails on purpose. `suiteLenta: true` turns off the count of wrong solutions caught, and `suiteRapida` is the glob of the tests that `confere.js` runs in its place. `alemDoPedido` lists the hidden cases that the request does not mention.
+- `tarefa.json` is optional. `risco` and `aceite` go into the `.claude/alicerce.json` of the task project. `suiteVermelha: true` says that the visible suite fails on purpose. `suiteLenta: true` turns off the measure of the tests, and `suiteRapida` is the glob of the tests that `confere.js` runs in its place. `alemDoPedido` lists the hidden cases that the request does not mention.
 
 The visible suite must pass on `base/`, on `ref/`, and on each mutant, so that only the grader tells them apart. With `suiteVermelha`, it must fail on all of them. Run `node tests/ab/confere.js <name>`, and fix the task until the command exits with 0.
 

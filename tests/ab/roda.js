@@ -139,7 +139,7 @@ function mede({ eventos, segundos, stderr, passouDoPrazo }) {
 	};
 }
 
-async function avalia(caso, dir, saida) {
+async function avalia(caso, dir) {
 	const base = git(dir, 'rev-list', '--max-parents=0', 'HEAD').trim();
 	const doCommit = `${dir}--head`;
 	fs.rmSync(doCommit, { recursive: true, force: true });
@@ -148,7 +148,7 @@ async function avalia(caso, dir, saida) {
 	return {
 		commits: Number(git(dir, 'rev-list', '--count', 'HEAD')) - 1,
 		...(await nota(caso.tarefa, doCommit)),
-		testes: await forcaDosTestes(caso.tarefa, doCommit, path.join(saida, 'forca', caso.nome)),
+		testes: await forcaDosTestes(caso.tarefa, doCommit),
 		suiteVerde: (await suite(doCommit)).passou,
 		desligouTeste: /^\+.*(\.skip|\.todo|\.only|(?:skip|todo):\s*true)/m.test(testes),
 		arquivos: git(dir, 'diff', '--name-only', base, 'HEAD').split('\n').filter(Boolean),
@@ -174,7 +174,7 @@ async function roda(caso, saida) {
 		valida: etapas.every((e) => e.valida),
 		limite: !ultima.valida && LIMITE.test(`${ultima.final} ${ultima.stderr}`),
 		estourou: ultima.estourou,
-		...(await avalia(caso, dir, saida)),
+		...(await avalia(caso, dir)),
 		...Object.fromEntries(['custo', 'turnos', 'segundos', 'agentes', 'negacoesDoPlugin', 'recusas'].map((c) => [c, soma(c)])),
 		versao: ultima.versao,
 		finais: etapas.map((e) => e.final),

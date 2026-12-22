@@ -24,10 +24,8 @@ async function confere(tarefa, raiz) {
 		];
 	};
 	const mutantes = subpastas(tarefa, 'mutantes');
-	const semTesteNovo = await forcaDosTestes(tarefa, monta(tarefa, path.join(raiz, tarefa, 'so-a-base')), path.join(raiz, tarefa, 'forca'));
 	return [
 		resultado(mutantes.length > 0, `${tarefa}: tem mutante`),
-		...(semTesteNovo ? [resultado(semTesteNovo.pega === 0, `${tarefa}: os testes da base não pegam mutante`)] : []),
 		...await variante('base', false),
 		...await variante('gabarito', true, 'ref'),
 		...(await Promise.all(subpastas(tarefa, 'alternativas').map((a) => variante(`alternativa ${a}`, true, 'ref', path.join('alternativas', a))))).flat(),
@@ -48,13 +46,21 @@ function confereRegras() {
 	});
 }
 
+// A medida dos testes sobe quando a solução traz um teste bom.
+async function confereForca(raiz) {
+	const forca = (nome, ...camadas) => forcaDosTestes('estorno', monta('estorno', path.join(raiz, nome), 'ref', ...camadas));
+	const [fraca, forte] = await Promise.all([forca('teste-fraco'), forca('teste-forte', path.join('alternativas', 'com-teste-de-propriedade'))]);
+	const texto = ({ pega, total }) => `${pega}/${total}`;
+	return [resultado(fraca.pega / fraca.total < 0.5 && forte.pega / forte.total > 0.8, 'força dos testes: o teste de propriedade pega mais mutantes que o teste da base', `${texto(fraca)} e ${texto(forte)}${forte.escapam.length ? `; escapam ${forte.escapam.join(' | ')}` : ''}`)];
+}
+
 async function principal() {
 	const pedidas = process.argv.slice(2);
 	const desconhecidas = pedidas.filter((t) => !tarefas().includes(t));
 	if (desconhecidas.length) throw new Error(`tarefa desconhecida: ${desconhecidas.join(', ')}`);
 	const raiz = fs.mkdtempSync(path.join(os.tmpdir(), 'alicerce-ab-confere-'));
 	try {
-		const linhas = [...confereRegras(), ...(await Promise.all((pedidas.length ? pedidas : tarefas()).map((t) => confere(t, raiz)))).flat()];
+		const linhas = [...confereRegras(), ...(pedidas.length ? [] : await confereForca(raiz)), ...(await Promise.all((pedidas.length ? pedidas : tarefas()).map((t) => confere(t, raiz)))).flat()];
 		for (const { texto } of linhas) console.log(texto);
 		const falhas = linhas.filter((l) => !l.ok).length;
 		console.log(`total: ${linhas.length - falhas} ok, ${falhas} falha(s)`);
