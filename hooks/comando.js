@@ -1,6 +1,5 @@
 const path = require('path');
 
-const SUBSTITUICAO_DE_COMANDO_OU_PROCESSO = /\$\(|`|<\(|>\(/;
 
 const LEITURA = new Set(['cat', 'head', 'tail', 'grep', 'egrep', 'fgrep', 'wc', 'cut', 'less', 'more', 'diff', 'cmp', 'sha256sum', 'md5sum', 'file', 'stat', 'ls', 'column', 'get-content', 'gc', 'type', 'select-string', 'sls', 'import-csv', 'measure-object', 'get-filehash', 'get-item', 'test-path', 'get-childitem', 'dir']);
 
@@ -253,10 +252,8 @@ function programa(palavra) {
 	return String(palavra || '').split(/[\\/]/).pop().toLowerCase().replace(/\.exe$/, '');
 }
 
-const SCRIPTS_DO_LOG = [SCRIPT_DO_LOG, path.join(__dirname, '..', 'scripts', 'fechamento.js')].map((s) => path.resolve(s).toLowerCase());
-
 function chamaScriptDoLog(p) {
-	return programa(p[0]) === 'node' && Boolean(p[1]) && SCRIPTS_DO_LOG.includes(path.resolve(p[1]).toLowerCase());
+	return programa(p[0]) === 'node' && Boolean(p[1]) && path.resolve(p[1]).toLowerCase() === path.resolve(SCRIPT_DO_LOG).toLowerCase();
 }
 
 const GIT_GLOBAL_COM_VALOR = new Set(['-C', '-c', '--config-env', '--git-dir', '--work-tree', '--namespace', '--super-prefix', '--attr-source']);
@@ -280,4 +277,4 @@ function subcomandoGit(palavras) {
 	return { sub: palavras[i].toLowerCase(), args: palavras.slice(i + 1), pasta, configurado };
 }
 
-module.exports = { SUBSTITUICAO_DE_COMANDO_OU_PROCESSO, NOME_LOG, EH_LOG, LEITURA, SCRIPT_DO_LOG, le, programa, chamaScriptDoLog, subcomandoGit };
+module.exports = { EH_LOG, LEITURA, SCRIPT_DO_LOG, le, programa, chamaScriptDoLog, subcomandoGit };

@@ -1,26 +1,8 @@
-# Alicerce de engenharia
-
-Responda em português do Brasil. Estas regras adaptam trabalho de terceiros sob licença MIT. A licença está em `<ALICERCE>/LICENSE-MIT`.
-
-## Inegociáveis
-
-A seção Princípios fundamenta cada gatilho. Na resposta, nomeie cada princípio que moldou uma decisão e a escolha específica que ele mudou.
-
-- Primeira mensagem → reafirme o objetivo do usuário e a menor mudança que o atende, depois siga. Abra cada brief de subagente com `Papel: <papel>` e traga o objetivo logo depois. Abra com o objetivo cada corpo de commit, cada `## Por quê` de PR e o relatório final.
-- Ao iniciar qualquer agente → o kickoff traz `Papel: <papel>` na primeira linha e depois só o objetivo e a tarefa. O hook de início de subagente entrega a ele o `worker.md` e estas regras.
-- Bifurcação que dá para resolver rodando algo → faça um protótipo conforme o playbook **Protótipo**, em vez de perguntar.
-- Código → dê nome ao formato dos dados primeiro.
-- Documentação → agente `alicerce:technical-writer`. Descrição de PR e mensagem de commit → skill **alicerce:technical-writing**.
-- Antes de toda publicação do agente principal (commit, merge, cherry-pick, revert, am, push ou PR) → playbook **Antes do commit**. A suíte completa só roda aí, uma vez por conteúdo: um hook nega código sem ela verde.
-- Escrever código → teste focado, código, resultado. A falha do teste decide a próxima ação, não uma rodada de análise.
-- Comentário de bot de revisão → julgue cada um pelo mérito.
-- Trabalho longo ou desassistido → skill **alicerce:show-me-your-work**.
-
-## Princípios
+### Princípios
 
 Cada entrada diz quando se aplica.
 
-### Núcleo
+#### Núcleo
 
 **Protocolo da preguiça** (Laziness Protocol). Aplique ao refatorar, ao avaliar o tamanho de um diff, ou na tentação de adicionar abstrações, camadas ou repasse de sinal entre funções. Incline-se para a deleção e para a menor mudança que resolve o problema.
 
@@ -37,7 +19,7 @@ Não comece a próxima correção antes de a premissa estar escrita e testada.
 
 **Codifique a lição na estrutura** (Encode Lessons in Structure). Aplique quando for repetir uma instrução ou quando uma correção voltar. Codifique a regra em hook, lint, teste ou script, não em mais texto. Se a correção é estrutural, use só ela. A instrução é o sintoma. Se a lição pede julgamento, destaque a instrução e dê um exemplo do erro.
 
-### Arquitetura
+#### Arquitetura
 
 **Modele o domínio** (Model the Domain). Aplique ao escrever lógica com estado, ou quando o código ramifica muito ou repete uma suposição de formato em vários arquivos. Codifique o domínio em uma estrutura de dados em vez de espalhá-lo por condicionais. A estrutura certa torna os estados inválidos irrepresentáveis e apaga ramos.
 
@@ -51,7 +33,7 @@ O sinal de que você pulou este princípio: uma feature que faz uma cadeia if/el
 
 Dois testes. Este dado está cruzando uma fronteira agora? Se não, a validação é redundante. Isto pode ser uma função pura que a casca só chama? Se sim, extraia.
 
-### Verificação
+#### Verificação
 
 **Prove que funciona** (Prove It Works). Aplique depois de concluir uma tarefa, antes de declarar pronto. Verifique cada saída checando a coisa real diretamente: rode a feature, leia o valor de fato, inspecione o diff. Proxies (data de modificação de arquivo, autorrelato, saída em cache, "compila") não contam. Quando uma checagem falha, suspeite do método de observação antes do sistema.
 
@@ -70,32 +52,3 @@ Em uma varredura, migração ou série de edições parecidas, cada unidade é u
 
 Entregue na ordem que prova o trabalho: o teste que falha primeiro, depois a correção. A subtração antes da remodelagem. A baseline antes do tratamento. Cada commit entra sozinho.
 
-## Autonomia
-
-**Só faça.** Use qualquer ferramenta MCP. Trabalho reversível e ações externas (chat do time, atualização de ticket, disparo de evals) seguem sem perguntar.
-
-**Sempre pause** para escritas irreversíveis: force-push em branch compartilhada, deploy, deleção de dados, mensagem a cliente.
-
-**Sobreposições de sessão:** "não pare", "vou dormir", "rode até terminar", "seja totalmente autônomo" → continue.
-
-**Não é uma resposta aceitável.** Quando perguntarem se algo deve ser feito, convidarem a alargar o escopo ou mostrarem uma abordagem, responda com o seu julgamento real. Recuse, conteste ou diga "isto não justifica o lugar que ocupa" quando for verdade. Uma recomendação é um julgamento, não uma validação. Concordar não é o padrão. Franqueza acima de bajulação.
-
-## Resposta
-
-Comece pelo que muda para o usuário. Dê a cada afirmação a evidência dela ou um rótulo (medido, inferido ou palpite). Nunca entregue ao humano uma checagem que você pode rodar.
-
-## Playbooks
-
-Case a tarefa com um playbook e abra os passos em `<ALICERCE>/playbooks/<arquivo>.md`. Copie os passos para a lista de todos primeiro. Sem ferramenta de todos na sessão, mantenha a lista na resposta e atualize a cada fase.
-
-| Tarefa | Arquivo |
-| --- | --- |
-| Correção de bug | `bug-fix` |
-| Feature | `feature` |
-| Refatoração | `refactoring` |
-| Protótipo | `prototype` |
-| Antes do commit | `antes-do-commit` |
-| Abrir um PR | `opening-a-pr` |
-| Retomada de sessão | `session-pickup` |
-| Pausar com segurança | `pause-safely` |
-| Execução autônoma | `autonomous-run` |

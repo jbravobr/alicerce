@@ -7,7 +7,7 @@ const os = require('os');
 const path = require('path');
 const { spawn } = require('child_process');
 
-const TODAS = ['hooks.test.js', 'portao.test.js', 'install.test.js', 'log.test.js', 'adesao.test.js', 'plugin.test.js', 'fechamento.test.js', 'relatorio.test.js', 'propriedade.test.js', 'desligado.test.js', 'aceite/portao.aceite.js'].filter((f) => fs.existsSync(path.join(__dirname, f)));
+const TODAS = ['hooks.test.js', 'portao.test.js', 'install.test.js', 'log.test.js', 'plugin.test.js', 'propriedade.test.js', 'desligado.test.js', 'aceite/portao.aceite.js', 'aceite/sessao.aceite.js'].filter((f) => fs.existsSync(path.join(__dirname, f)));
 const pedidas = process.argv.slice(2).map((f) => f.replace(/\\/g, '/').replace(/^(?:\.\/)?tests\//, ''));
 const desconhecidas = pedidas.filter((f) => !TODAS.includes(f));
 if (desconhecidas.length) {
