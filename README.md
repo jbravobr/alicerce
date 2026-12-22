@@ -24,6 +24,26 @@ An agent reads its instructions and decides at each step whether to follow them.
 - **Procedures** live in playbooks and skills. The agent reads them when the task calls for them.
 - **Protections that must not fail** are Node hooks that Claude Code always runs. Each hook has tests.
 
+## Measured results
+
+The [A/B bench](#compare-setups-with-the-ab-bench) runs real Claude Code sessions on small code tasks and compares setups. The table covers two tasks, `frete` and `retomada`, with one run on each of three models: Opus, Fable, and Sonnet. Each setup has six runs.
+
+| Setup | Breaks that the tests catch | US$ per run | Minutes per run |
+| --- | --- | --- | --- |
+| No plugin | 62% | 0.77 | 1.8 |
+| Only the short rules, with no gate | 89% | 0.96 | 2.3 |
+| alicerce 6.0.0 | 82% | 4.26 | 14.3 |
+| alicerce 7.0.0 | 91% | 1.83 | 5.4 |
+
+To get the first number, the bench breaks the code that the session wrote, one line at a time, and counts the breaks that the tests of the session notice.
+
+These are the limits of the results:
+
+- **The code was right in every setup.** On these two tasks, the sessions with no plugin also wrote correct code. The difference is in the tests that stay in the project.
+- **Most of the gain comes from the short rules.** They cost about half as much as the full plugin and give a similar result. The commit gate adds a guarantee: the agent cannot skip the proof.
+- **The sample is small.** With six runs for each setup, a difference of a few points can be chance. The tasks are also smaller than real work.
+- **The gate is as fast as your test suite.** The suite runs before each commit of code, so a slow suite makes each of those commits slow.
+
 ## Requirements
 
 - Claude Code, with the `claude` CLI.
@@ -33,7 +53,7 @@ An agent reads its instructions and decides at each step whether to follow them.
 
 The plugin's rules, playbooks, skills, and hook messages are written in Brazilian Portuguese, and the rules tell the agent to answer in Brazilian Portuguese.
 
-alicerce was installed and measured on Windows 11, with Claude Code 2.1.332 and Node 26.13.1. Linux and macOS are untested.
+alicerce was installed and measured on Windows 11, with Claude Code 2.1.355 and Node 26.15.1. On Linux, CI runs the unit suites on every pull request, but nobody has checked the installed plugin in a real session there. macOS is untested.
 
 ## Install
 
