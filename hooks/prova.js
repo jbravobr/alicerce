@@ -44,12 +44,14 @@ function leProva(raizes) {
 	if (!provaOLint(lido, teste)) return { problema: 'lint' };
 	const risco = lido.risco ?? [];
 	if (!ehListaDeTextos(risco)) return { problema: 'risco' };
+	const revisao = lido.revisao === undefined ? false : lido.revisao;
+	if (typeof revisao !== 'boolean') return { problema: 'revisao' };
 	const semTeste = lido.semTeste ?? [];
 	if (!ehListaDeTextos(semTeste) || !semTeste.every((c) => podeFicarSemTeste(c, risco))) return { problema: 'semTeste' };
 	const focado = [lido.focado ?? []].flat();
 	if (!ehListaDeTextos(focado) || focado.some((f) => MAIS_DE_UM_COMANDO.test(f))) return { problema: 'focado' };
 	if (!provaOAceite(lido, semTeste, focado)) return { problema: 'aceite' };
-	return { teste, risco, semTeste, focado: focado.map((f) => f.trim()), aceite: lido.aceite };
+	return { teste, risco, revisao, semTeste, focado: focado.map((f) => f.trim()), aceite: lido.aceite };
 }
 
 const declaraSoUm = (a, b) => (a === undefined) !== (b === undefined);

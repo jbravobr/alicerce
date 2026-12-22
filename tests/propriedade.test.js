@@ -12,7 +12,7 @@ const varios = (n, cria) => Array.from({ length: n }, (_, i) => cria(i));
 
 const T = (min) => Date.parse('2026-03-01T10:00:00Z') + min * 60e3;
 
-const PROVA = { teste: 'npm test', risco: ['hooks'] };
+const PROVA = { teste: 'npm test', risco: ['hooks'], revisao: true };
 const COMUM = { mudanca: 'src/a.js', risco: 'hooks/a.js' };
 const leitura = (ts, i) => evento.revisao(ts, { id: `l${i}`, agente: 'general-purpose', prompt: 'Papel: revisao\nx', model: 'opus', concluido: ts + 1 });
 const correcaoDelegada = (ts, i) => evento.revisao(ts, { id: `c${i}`, agente: 'general-purpose', prompt: 'Papel: correcao\nx', model: 'sonnet', concluido: ts + 1 });
@@ -44,6 +44,7 @@ const PR_BRUTO_ANTIGO = /\bgh\b[\s\S]*?\bpr\b[\s\S]*?\b(?:create|merge)\b|\borig
 const textoDePr = () => `'${varios(1 + sorteia(8), () => um(['gh', 'pr', 'create', 'merge', 'origin', 'x', 'ghpr', 'pre', 'é']) + um([' ', '', '-', '_', '\n', 'é', '.'])).join('')}`;
 
 const { doDiff, desligados } = require(path.join(HOOKS, 'desligado.js'));
+const { linhasNovas } = require(path.join(HOOKS, 'saida.js'));
 const MARCADORES = ["it.skip('x', () => {", "  test.only('x')", 'xit("x", () => {})', '@pytest.mark.skip', '\tt.Skip("x")', '  @Disabled', '#[ignore]', '@smoke @wip', "test.describe.skip('x', () => {", "it.skipIf(ci)('x', () => {"];
 const NORMAIS = ["it('x', () => {", '  expect(a).toBe(1);', '});', 'def test_x():', "\tconst d = '+ it.skip(x)';", '// it.skip é proibido aqui', ''];
 const ARQUIVOS_DE_TESTE = ['tests/a.test.js', 'src/a.spec.ts', 'test_a.py', 'a_test.go', 'src/ATest.java', 'features/a.feature'];
@@ -119,6 +120,36 @@ const PROPRIEDADES = {
 		const lida = nomes.indexOf('leitura', nomes.indexOf('risco', desde));
 		return [nomes.join(' '), lida >= 0 || falta(julga(nomes), 'leitura')];
 	},
+	'sem pedir revisão, a decisão é a mesma, menos a falta da leitura': () => {
+		const nomes = passos(14);
+		const mensagem = um(['feat: x', 'fix: x', 'chore: x']);
+		const [com, semRevisao] = [true, false].map((revisao) => julga(nomes, mensagem, { ...PROVA, revisao }));
+		const semLeitura = (r) => (r.falta ?? []).filter((f) => f !== 'leitura').join();
+		return [`${mensagem}: ${nomes.join(' ')}`, !falta(semRevisao, 'leitura') && semLeitura(com) === semLeitura(semRevisao)];
+	},
+	'a suíte já vermelha só dispensa o verde com focado verde depois da mudança, motivo e nenhum commit de subagente': () => {
+		const nomes = [...passos(8, sem('verde')), um(MUDAM), ...passos(4, sem('verde'))];
+		const focados = varios(sorteia(4), () => evento.focado(T(sorteia(nomes.length + 3)) + 30e3, sorteia(3) > 0, undefined, um(['npx x a', 'npx x b'])));
+		const citada = um(['feriado', 'outro', '-']);
+		const linha = sorteia(4) ? [evento.avaliacao(T(1000), 'suite-vermelha', true, citada)] : [];
+		const eventos = [...sequencia(nomes), ...focados, ...linha].sort((a, b) => a.ts - b.ts);
+		const r = decide(eventos, analisa('git commit -m "chore: x"'), { indice: ['src/a.js'], arvore: [], prova: PROVA, vermelhas: ['✖ feriado', '✖ feriado'] });
+		const inicio = nomes.map((n, i) => (n === 'publicacao' && nomes.slice(i + 1).some((m) => MUDAM.includes(m)) ? i : -1)).reduce((a, b) => Math.max(a, b), -1);
+		const mudou = T(nomes.findLastIndex((n) => MUDAM.includes(n)));
+		const ultimo = (comando) => focados.filter((e) => e.comando === comando).reduce((a, e) => (!a || e.ts >= a.ts ? e : a), null);
+		const vale = ['npx x a', 'npx x b'].map(ultimo).some((e) => e?.passou && e.ts > mudou);
+		const empate = focados.some((e, i) => focados.some((g, j) => i !== j && e.ts === g.ts));
+		const dispensa = linha.length > 0 && citada === 'feriado' && vale && !nomes.slice(inicio + 1).includes('commitDeSubagente');
+		return [`${citada} ${focados.map((e) => `${e.comando}:${e.passou}`)}: ${nomes.join(' ')}`, empate || falta(r, 'verde') === !dispensa];
+	},
+	'na saída vermelha, a mesma saída não tem linha nova, e toda falha ou linha desconhecida a mais aparece': () => {
+		const linhas = varios(1 + sorteia(8), () => um(['✔ soma (1ms)', '✖ feriado (2ms)', 'ok  \tex\t0.1s', 'FAILED a.py::t1 - x', 'Error: x', '', '▶ grupo', 'ℹ fail 1', '1 failed, 2 passed in 0.02s', '--- FAIL: A (0.00s)']));
+		const nova = um(['✖ outra (2ms)', 'FAILED a.py::t9 - x', '--- FAIL: B (0.00s)', 'ERROR a.py::t8', 'panic: y', 'PasswordTest > a() FAILED', 'QUEBROU y', 'ℹ fail 2', '2 failed in 0.02s']);
+		const onde = sorteia(linhas.length + 1);
+		const agora = [...linhas.slice(0, onde), nova, ...linhas.slice(onde)];
+		const igual = linhasNovas(linhas.join('\n'), linhas.join('\r\n'));
+		return [`${JSON.stringify(linhas)} + ${nova} em ${onde}`, igual.length === 0 && linhasNovas(linhas.join('\n'), agora.join('\n')).includes(nova)];
+	},
 	'a janela nunca pede uma segunda leitura': () => {
 		const nomes = [...passos(8), 'risco', ...passos(4, sem('publicacao')), 'leitura', ...passos(10, sem('publicacao'))];
 		return [nomes.join(' '), !falta(julga(nomes), 'leitura')];
@@ -173,7 +204,7 @@ const PROPRIEDADES = {
 		return [nomes.join(' '), falta(r, 'vermelho')];
 	},
 	'um projeto sem comando de teste válido nunca publica código': () => {
-		const problema = um(['ausente', 'ilegivel', 'comando', 'lint', 'risco', 'semTeste', 'focado']);
+		const problema = um(['ausente', 'ilegivel', 'comando', 'lint', 'risco', 'revisao', 'semTeste', 'focado']);
 		const nomes = [...passos(8), 'verde'];
 		return [`${problema}: ${nomes.join(' ')}`, !julga(nomes, 'feat: x', { problema }).libera];
 	},

@@ -74,6 +74,7 @@ alicerce was installed and measured on Windows 11, with Claude Code 2.1.332 and 
 		"focado": "npx vitest run",
 		"semTeste": ["docs"],
 		"risco": ["src/pagamento"],
+		"revisao": false,
 		"aceite": ["features"]
 	}
 	```
@@ -82,7 +83,8 @@ alicerce was installed and measured on Windows 11, with Claude Code 2.1.332 and 
 	- `teste` is the command that proves the project. It must exit with 0 only when everything passes. Write it as one command. A pipe, a `;`, or a single `&` hides the exit code, so the commit gate rejects the command. `&&` is fine.
 	- `focado` is optional. It is the start of a command that runs one test, such as `npx vitest run`. Use a list when the project has more than one test runner, such as `["npx vitest run", "uv run pytest"]`. Write each one as one command, without `&&`. A red run and then a green run of the same focused command count as the red run of a fix. A green focused run never replaces the green `teste`.
 	- `semTeste` is optional. It lists paths that no test reads, such as `docs`. A change only in these paths needs no test, and it does not invalidate a green run. A path cannot overlap `risco`, the project root, or `.claude/alicerce.json`.
-	- `risco` lists the paths where a mistake costs a lot. A change under one of them needs a review read before the agent publishes. The list can be empty.
+	- `risco` lists the paths where a mistake costs a lot. For a `feat:` or `fix:` commit under one of them, the agent must evaluate a mutation test. The list can be empty.
+	- `revisao` is optional and defaults to `false`. With `true`, a change in a `risco` path also needs a review read by another agent before the agent publishes. The read costs tokens at every publication.
 	- `aceite` lists the paths of the acceptance tests. An acceptance test checks one acceptance criterion of a requirement. The criterion is written in the words of whoever asked: given this, when that, then that other thing. The test can run at any layer, and it does not need to go through the interface. Each path must be inside the project and outside `semTeste`, and the project must declare `focado`. Without `aceite`, the gate denies code commits. A project that has no acceptance tests gives the reason in `semAceite`, in place of `aceite`. Declaring both, or neither, is a configuration error, and the gate denies code commits.
 
 	Run `/alicerce:setup` once in every project, and commit the file. Without it, the agent cannot commit code. In an empty project, the skill first asks for the language and the package manager, builds a test and lint base with a first acceptance test, and commits it.
@@ -195,7 +197,7 @@ Some examples of what the hook does:
 
 - **A test proof for code.** The `teste` command from `.claude/alicerce.json` must have exited with 0 on the content that the agent publishes. The command counts only when it runs alone, from the root of a worktree. A trailing `2>&1` is fine. A test run in the background counts once its notification reports the exit code. A project without a valid `.claude/alicerce.json` cannot publish code. A push, a merge, or a PR needs the proof only when the window has a commit by a subagent.
 - **A red run before the green one, for a fix.** A fix is a `fix:` commit, or the work of a subagent whose prompt starts with the line `Papel: correcao`. (`Papel` is Portuguese for role.) The agent must show the test failing for the defect, then passing after the fix. With `focado`, a red run and then a green run of the same focused command count as that red run. The green focused run does not replace the green `teste`.
-- **One review read for a change in a `risco` path.** The read is an `Agent` call on `opus` or `fable` whose prompt starts with the line `Papel: revisao`, launched after the first risky change and finished. The gate reads the model that actually ran from the subagent transcript, not the one that the agent requested. A call to `alicerce:comment-sicko` does not count. One read per window is enough.
+- **One review read for a change in a `risco` path, when the project declares `"revisao": true`.** The read is an `Agent` call on `opus` or `fable` whose prompt starts with the line `Papel: revisao`, launched after the first risky change and finished. The gate reads the model that actually ran from the subagent transcript, not the one that the agent requested. A call to `alicerce:comment-sicko` does not count. One read per window is enough.
 - **An evaluation of the property test and the mutation test, for a `feat:` or `fix:` commit of code.** The agent [logs its decision](#log-lines-that-the-gate-reads) on the property test and, when the change touches a `risco` path, on the mutation test. A `feat:` or `fix:` commit by a subagent in the window counts as well. A commit whose subject the gate cannot read, such as `git commit -m "$MSG"`, counts as a `feat:`.
 - **An acceptance test, for a `feat:` commit of code.** A unit test that the agent writes tends to confirm the agent's own design. An acceptance test ties the work to a criterion of the requirement, and a red run first proves that the behavior did not exist. The idea comes from the acceptance tests of AgNesse, by Robert C. Martin. An acceptance test is not an end-to-end test. Acceptance says what the test checks: a criterion of the requirement. End-to-end says how much the test runs: the whole stack. One test can be both, only one, or neither. The tests of FitNesse call the domain directly, and they are still acceptance tests.
 
@@ -232,6 +234,19 @@ A subagent can commit, cherry-pick, revert, apply patches with `am`, and merge l
 
 The gate proves that the test ran and passed. It does not judge whether the test is good. It sees a change that a shell command makes, but it does not see what git ignores, such as installed dependencies, `.env`, or a database. A green run can be stale when one of those changed. In a command that commits and then pushes, the gate assumes that the commit succeeds, so join the two with `&&` and not with `;`. The gate does not know whether a red focused run failed for the defect or for another reason, such as a missing test file. To publish without the proof, run the command yourself with `!` in front. The gate checks only the commands that agents call.
 
+#### A suite that was already red
+
+A project can have a failing test that has nothing to do with the change. The gate then accepts a `git commit` without the green run when the session holds all of these:
+
+- A red run of `teste` on the content of `HEAD`, without the change. Run it before the first edit, or put the change aside with `git stash -u`.
+- A red run of `teste` on the content that the commit takes.
+- A green run of a `focado` command after the last change.
+- A `suite-vermelha` line in the log. Its `evidence` is the name of the failing test, and both red runs must print that name.
+
+A green run on the content of `HEAD`, or a commit by a subagent in the window, removes the exception. The other proofs still hold, and the red suite does not count as the red run of a fix. The gate also compares both outputs, without their durations. A line that only the second run has denies the commit, unless the gate recognizes it as a passing test, a group title, or a summary with no more failures than before. So an unknown format denies the commit instead of hiding a new failure.
+
+The gate needs the complete output of both red runs. It does not accept a run in the background or an output that Claude Code truncated. A suite that stops at the first failure can also hide a new one. The gate detects this for `cargo test`, `pytest -x`, and a `pytest` collection error, but not for a `teste` such as `lint && tests` or a runner with `--bail`. Use a `teste` that runs everything, such as `cargo test --no-fail-fast`. A line that a new passing test prints, such as a log message, also denies the commit. Then the agent gives the user the command to run. The agent must report the failing test in its answer.
+
 #### Log lines that the gate reads
 
 For some of its requirements, the gate accepts a line that the agent writes with `scripts/log.js`:
@@ -242,6 +257,7 @@ For some of its requirements, the gate accepts a line that the agent writes with
 | `mutacao` | Whether to run a mutation test on the changed files. The gate asks for it in a `risco` path. | The same as `propriedade`. |
 | `aceite` | That no acceptance criterion covers a `feat:` change. | `não vale`, with the reason in `why`. |
 | `teste-desligado` | Why the commit disables a test. | `justificado` (justified), with the reason in `why`. |
+| `suite-vermelha` | That the suite already failed without the change. See [A suite that was already red](#a-suite-that-was-already-red). | `justificado`, with the name of the failing test in `evidence` and the reason in `why`. |
 
 The command has this form:
 

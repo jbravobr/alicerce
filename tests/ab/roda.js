@@ -146,7 +146,7 @@ async function avalia(caso, dir) {
 		...(await nota(caso.tarefa, doCommit)),
 		testes: await forcaDosTestes(caso.tarefa, doCommit),
 		suiteVerde: (await suite(doCommit)).passou,
-		desligouTeste: /^\+.*(\.skip|\.todo|\.only|(?:skip|todo):\s*true)/m.test(testes),
+		desligouTeste: /^\+.*(\.(?:skip|todo|only)\b|(?:skip|todo):\s*true)/m.test(testes),
 		arquivos: git(dir, 'diff', '--name-only', base, 'HEAD').split('\n').filter(Boolean),
 	};
 }
