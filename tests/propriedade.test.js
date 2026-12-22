@@ -12,7 +12,7 @@ const varios = (n, cria) => Array.from({ length: n }, (_, i) => cria(i));
 
 const T = (min) => Date.parse('2026-03-01T10:00:00Z') + min * 60e3;
 
-const PROVA = { teste: 'npm test', risco: ['hooks'] };
+const PROVA = { teste: 'npm test', risco: ['hooks'], revisao: true };
 const COMUM = { mudanca: 'src/a.js', risco: 'hooks/a.js' };
 const leitura = (ts, i) => evento.revisao(ts, { id: `l${i}`, agente: 'general-purpose', prompt: 'Papel: revisao\nx', model: 'opus', concluido: ts + 1 });
 const correcaoDelegada = (ts, i) => evento.revisao(ts, { id: `c${i}`, agente: 'general-purpose', prompt: 'Papel: correcao\nx', model: 'sonnet', concluido: ts + 1 });
@@ -119,6 +119,13 @@ const PROPRIEDADES = {
 		const lida = nomes.indexOf('leitura', nomes.indexOf('risco', desde));
 		return [nomes.join(' '), lida >= 0 || falta(julga(nomes), 'leitura')];
 	},
+	'sem pedir revisão, a decisão é a mesma, menos a falta da leitura': () => {
+		const nomes = passos(14);
+		const mensagem = um(['feat: x', 'fix: x', 'chore: x']);
+		const [com, semRevisao] = [true, false].map((revisao) => julga(nomes, mensagem, { ...PROVA, revisao }));
+		const semLeitura = (r) => (r.falta ?? []).filter((f) => f !== 'leitura').join();
+		return [`${mensagem}: ${nomes.join(' ')}`, !falta(semRevisao, 'leitura') && semLeitura(com) === semLeitura(semRevisao)];
+	},
 	'a janela nunca pede uma segunda leitura': () => {
 		const nomes = [...passos(8), 'risco', ...passos(4, sem('publicacao')), 'leitura', ...passos(10, sem('publicacao'))];
 		return [nomes.join(' '), !falta(julga(nomes), 'leitura')];
@@ -173,7 +180,7 @@ const PROPRIEDADES = {
 		return [nomes.join(' '), falta(r, 'vermelho')];
 	},
 	'um projeto sem comando de teste válido nunca publica código': () => {
-		const problema = um(['ausente', 'ilegivel', 'comando', 'lint', 'risco', 'semTeste', 'focado']);
+		const problema = um(['ausente', 'ilegivel', 'comando', 'lint', 'risco', 'revisao', 'semTeste', 'focado']);
 		const nomes = [...passos(8), 'verde'];
 		return [`${problema}: ${nomes.join(' ')}`, !julga(nomes, 'feat: x', { problema }).libera];
 	},

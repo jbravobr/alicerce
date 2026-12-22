@@ -89,7 +89,7 @@ const alcance = (s) => {
 	return /^disable-model-invocation: true\r?$/m.test(fs.readFileSync(arquivo, 'utf8').split(/^---\r?$/m)[1] || '') ? 'usuario' : 'modelo';
 };
 const setup = fs.readFileSync(path.join(RAIZ, 'skills', 'setup', 'SKILL.md'), 'utf8');
-espera('o setup cita cada campo da configuração', ['lint', 'semLint', 'teste', 'focado', 'semTeste', 'risco', 'aceite', 'semAceite'].filter((c) => !setup.includes(`\`${c}\``)).join(', ') || 'todos', 'todos');
+espera('o setup cita cada campo da configuração', ['lint', 'semLint', 'teste', 'focado', 'semTeste', 'risco', 'revisao', 'aceite', 'semAceite'].filter((c) => !setup.includes(`\`${c}\``)).join(', ') || 'todos', 'todos');
 for (const s of ['retomar', 'travar']) espera(`${s} só roda quando o usuário chama`, alcance(s), 'usuario');
 const agentes = new Set(fs.readdirSync(path.join(RAIZ, 'agents')).map((f) => f.replace(/\.md$/, '')));
 const mandadas = [...new Set([...['playbooks', 'regras'].flatMap((d) => fs.readdirSync(path.join(RAIZ, d)).map((f) => fs.readFileSync(path.join(RAIZ, d, f), 'utf8'))).join('\n').matchAll(/(?:\*\*|`)alicerce:([\w-]+)(?:\*\*|`)/g)].map((m) => m[1]))].filter((s) => !agentes.has(s)).sort();

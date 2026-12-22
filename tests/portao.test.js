@@ -281,7 +281,7 @@ const CORRIGE = 'Papel: correcao\nx';
 const COMMIT = analisa('git commit -m "feat: x"');
 const PUSH = analisa('git push');
 const FIX = analisa('git commit -m "fix: x"');
-const SEM_FATOS = { indice: [], arvore: [], prova: { teste: 'npm test', risco: ['hooks'] } };
+const SEM_FATOS = { indice: [], arvore: [], prova: { teste: 'npm test', risco: ['hooks'], revisao: true } };
 const avaliou = (min, tipo, valida = true) => evento.avaliacao(T(min), tipo, valida);
 const AVALIADO = [avaliou(1000, 'propriedade'), avaliou(1000, 'mutacao')];
 const focado = (min, passou, comando = 'npx vitest run a.test.js', raiz) => evento.focado(T(min), passou, raiz, comando);
@@ -332,6 +332,8 @@ for (const [nome, eventos, acao, fatos, esperado] of [
 	['correção delegada que não concluiu', [mudanca(1), agente(2, { prompt: CORRIGE, concluido: null }), verde(3)], COMMIT, SEM_FATOS, 'libera'],
 	// Risco: uma leitura por janela.
 	['risco sem leitura', [risco(1), verde(2)], COMMIT, SEM_FATOS, 'nega: leitura'],
+	['risco sem leitura, em projeto que não pede revisão', [risco(1), verde(2)], COMMIT, fatosCom({ prova: { teste: 'npm test', risco: ['hooks'], revisao: false } }), 'libera'],
+	['risco sem teste, em projeto que não pede revisão', [risco(1)], COMMIT, fatosCom({ prova: { teste: 'npm test', risco: ['hooks'], revisao: false } }), 'nega: verde'],
 	['risco com leitura', [risco(1), verde(2), agente(3)], COMMIT, SEM_FATOS, 'libera'],
 	['risco com leitura em fable', [risco(1), verde(2), agente(3, { model: 'Fable' })], COMMIT, SEM_FATOS, 'libera'],
 	['risco com leitura em sonnet', [risco(1), verde(2), agente(3, { model: 'sonnet' })], COMMIT, SEM_FATOS, 'nega: leitura'],
@@ -448,6 +450,7 @@ for (const [nome, eventos, acao, fatos, esperado] of [
 	['feat com as duas avaliações', [mudanca(1), verde(2), avaliou(3, 'propriedade'), avaliou(4, 'mutacao')], COMMIT, SEM_FATOS, 'libera'],
 	['feat fora de risco não pede mutação', [mudanca(1), verde(2), avaliou(3, 'propriedade')], COMMIT, SEM_FATOS, 'libera'],
 	['feat em caminho de risco pede mutação', [risco(1), verde(2), agente(2.5), avaliou(3, 'propriedade')], COMMIT, SEM_FATOS, 'nega: mutacao'],
+	['feat em caminho de risco pede mutação sem pedir revisão', [risco(1), verde(2), avaliou(3, 'propriedade')], COMMIT, fatosCom({ prova: { teste: 'npm test', risco: ['hooks'], revisao: false } }), 'nega: mutacao'],
 	['feat em caminho de risco com mutação avaliada', [risco(1), verde(2), agente(2.5), avaliou(3, 'propriedade'), avaliou(4, 'mutacao')], COMMIT, SEM_FATOS, 'libera'],
 	['risco só no índice pede mutação', [mudanca(1), verde(2), agente(2.5), avaliou(3, 'propriedade')], COMMIT, fatosCom({ indice: ['hooks/a.js'] }), 'nega: mutacao'],
 	['refactor em caminho de risco não pede mutação', [risco(1), verde(2), agente(2.5)], analisa('git commit -m "refactor: x"'), SEM_FATOS, 'libera'],
@@ -604,6 +607,8 @@ for (const [nome, conteudo, esperado] of [
 	['focado vazio', { semLint: 'x', teste: 'npm test', focado: '' }, 'focado'],
 	['risco que não é lista', { semLint: 'x', teste: 'npm test', risco: 'hooks' }, 'risco'],
 	['risco com item vazio', { semLint: 'x', teste: 'npm test', risco: [''] }, 'risco'],
+	['revisao que é texto', { semLint: 'x', teste: 'npm test', risco: ['hooks'], revisao: 'true', semAceite: 'x' }, 'revisao'],
+	['revisao que é número', { semLint: 'x', teste: 'npm test', risco: ['hooks'], revisao: 1, semAceite: 'x' }, 'revisao'],
 	['lint e teste', { lint: 'npm run lint', teste: ' npm run lint && npm test 2>&1 ', semAceite: 'x' }, 'npm run lint && npm test []'],
 	['sem aceite nem semAceite', { semLint: 'x', teste: 'npm test' }, 'aceite'],
 	['semAceite sem motivo', { semLint: 'x', teste: 'npm test', focado: 'npx vitest run', semAceite: ' ' }, 'aceite'],
@@ -621,9 +626,13 @@ for (const [nome, conteudo, esperado] of [
 	const p = leProva([path.join(base, 'nada'), repo]);
 	espera(`leProva: ${nome}`, p.problema ?? `${p.teste} ${JSON.stringify(p.risco)}`, esperado);
 }
+for (const [declarada, esperada] of [[undefined, false], [false, false], [true, true]]) {
+	declara({ semLint: 'x', teste: 'npm test', revisao: declarada, semAceite: 'x' });
+	espera(`leProva: revisao ${declarada}`, leProva([repo]).revisao, esperada);
+}
 declara({ semLint: 'x', teste: 'npm test', focado: 'npx vitest run', aceite: ['features', 'e2e/'] });
 espera('leProva: devolve os caminhos de aceite', JSON.stringify(leProva([repo]).aceite), '["features","e2e/"]');
-declara({ semLint: 'x', teste: 'npm test', focado: ['npx vitest run', 'npm test --'], risco: ['hooks'], semTeste: ['docs'], semAceite: 'x' });
+declara({ semLint: 'x', teste: 'npm test', focado: ['npx vitest run', 'npm test --'], risco: ['hooks'], revisao: true, semTeste: ['docs'], semAceite: 'x' });
 git('add', '.');
 git('commit', '-q', '-m', 'chore: base');
 const tr = path.join(base, 'sessao.jsonl');
@@ -794,18 +803,18 @@ fs.writeFileSync(path.join(repo, 'tests', 'c.test.js'), "test.only('c', () => {}
 transcriptCru(editaNoRepo(), testa(), ...avaliado());
 espera('portão: git add do teste desligado no mesmo comando', v('git add tests/c.test.js && git commit -m "feat: x"'), 'deny');
 espera('portão: git add de outro arquivo não vê o solto', v('git add a.js && git commit -m "feat: x"'), 'livre');
-declara({ semLint: 'x', teste: 'npm test', focado: ['npx vitest run', 'npm test --'], risco: ['hooks'], semTeste: ['docs'] });
+declara({ semLint: 'x', teste: 'npm test', focado: ['npx vitest run', 'npm test --'], risco: ['hooks'], revisao: true, semTeste: ['docs'] });
 transcriptCru(editaNoRepo(), testa(), ...avaliado());
 const semAceite = portao('git commit -m "feat: x"');
 espera('portão: config sem aceite nem semAceite', semAceite.veredito, 'deny');
 espera('portão: motivo pede o aceite no setup', String(semAceite.motivo.includes('"aceite"') && semAceite.motivo.includes('"semAceite"')), 'true');
-declara({ semLint: 'x', teste: 'npm test', focado: ['npx vitest run', 'npm test --'], risco: ['hooks'], semTeste: ['docs'], aceite: ['features'] });
+declara({ semLint: 'x', teste: 'npm test', focado: ['npx vitest run', 'npm test --'], risco: ['hooks'], revisao: true, semTeste: ['docs'], aceite: ['features'] });
 const semTesteDeAceite = portao('git commit -m "feat: x"');
 espera('portão: feat sem teste de aceite', semTesteDeAceite.veredito, 'deny');
 espera('portão: motivo cita os caminhos de aceite', String(semTesteDeAceite.motivo.includes('features')), 'true');
 transcriptCru(editaNoRepo(), testa(), ...avaliado(), avaliaNoLog('aceite', 'não vale', { why: 'só muda texto interno de log' }));
 espera('portão: feat com aceite que não vale, com motivo', v('git commit -m "feat: x"'), 'livre');
-declara({ semLint: 'x', teste: 'npm test', focado: ['npx vitest run', 'npm test --'], risco: ['hooks'], semTeste: ['docs'], semAceite: 'x' });
+declara({ semLint: 'x', teste: 'npm test', focado: ['npx vitest run', 'npm test --'], risco: ['hooks'], revisao: true, semTeste: ['docs'], semAceite: 'x' });
 fs.rmSync(path.join(repo, 'tests'), { recursive: true, force: true });
 const escreveNoCommit = portao('sed -i "s/2/3/" a.js && git commit -am "feat: x"');
 espera('portão: escrita e commit no mesmo comando', escreveNoCommit.veredito, 'deny');

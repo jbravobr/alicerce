@@ -8,6 +8,7 @@
 	"risco": [
 		"hooks"
 	],
+	"revisao": true,
 	"aceite": [
 		"tests/aceite"
 	]

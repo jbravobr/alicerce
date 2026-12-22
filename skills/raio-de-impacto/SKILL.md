@@ -34,7 +34,7 @@ O número 4 costuma ser um script pequeno que importa a mesma biblioteca que o p
 5. Prove o fato. Escreva um script ou um teste que roda o código real, rode, e cole o que aconteceu.
 6. Numa mudança grande ou ampla, rode uma leitura: uma chamada `Agent` do tipo `general-purpose` com `model` igual a `opus`. O prompt abre com `Papel: revisao` e traz o objetivo, o diff e o caminho deste `SKILL.md`. Ele pede, para cada risco confirmado, o local, o comando que o prova com a saída, a correção e a gravidade.
 
-Se a mudança toca um caminho de `risco` do `.claude/alicerce.json`, a leitura do passo 6 é a leitura que o playbook **Antes do commit** pede. Não rode outra.
+Se a mudança toca um caminho de `risco` e o `.claude/alicerce.json` tem `revisao` igual a `true`, a leitura do passo 6 é a leitura que o playbook **Antes do commit** pede. Não rode outra.
 
 ## O que devolver
 

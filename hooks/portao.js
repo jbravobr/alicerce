@@ -551,10 +551,19 @@ function textoDe(conteudo) {
 	return Array.isArray(conteudo) ? conteudo.map((b) => (typeof b?.text === 'string' ? b.text : '')).join('\n') : '';
 }
 
-function dentroDe(raiz, arquivo) {
+function peloNome(raiz, arquivo) {
 	const rel = path.relative(raiz, arquivo);
-	return rel !== '' && !rel.startsWith('..') && !path.isAbsolute(rel);
+	return rel !== '' && !rel.startsWith('..') && !path.isAbsolute(rel) ? rel : null;
 }
+
+// O mesmo arquivo pode chegar por outro nome da pasta, como o caminho curto do
+// Windows ou um link. Resolver um servidor de rede fora do ar leva mais que o prazo do hook.
+const naRede = (caminho) => path.parse(caminho).root.startsWith('\\\\');
+const peloReal = (raiz, arquivo) => (naRede(arquivo) && !naRede(caminhoReal(raiz)) ? null : peloNome(caminhoReal(raiz), caminhoReal(arquivo)));
+
+const relativoA = (raiz, arquivo) => peloNome(raiz, arquivo) ?? peloReal(raiz, arquivo);
+
+const dentroDe = (raiz, arquivo) => relativoA(raiz, arquivo) !== null;
 
 // O resultado de cada chamada de ferramenta de um transcript, pelo id.
 function resultadosDe(entradas) {
@@ -606,12 +615,20 @@ function passouNoTeste(r, saidaNoFundo) {
 
 // O comando não rodou: o portão ou outro hook PreToolUse o negou.
 const NAO_RODOU = new RegExp(`^PreToolUse:\\S+ hook error:|${MARCA}`);
-function caminhoReal(pasta) {
+function resolve(inteiro) {
 	try {
-		return fs.realpathSync.native(pasta);
+		return fs.realpathSync.native(inteiro);
 	} catch {
-		return path.resolve(pasta);
+		const acima = path.dirname(inteiro);
+		return acima === inteiro ? inteiro : path.join(caminhoReal(acima), path.basename(inteiro));
 	}
+}
+
+const reais = new Map();
+function caminhoReal(caminho) {
+	const inteiro = path.resolve(caminho);
+	if (!reais.has(inteiro)) reais.set(inteiro, resolve(inteiro));
+	return reais.get(inteiro);
 }
 
 const raizDe = (raizes, pasta) => raizes.find((raiz) => path.relative(caminhoReal(raiz), caminhoReal(pasta)) === '');
@@ -655,7 +672,8 @@ function linhaDoTempo(principal, subagentes, raizes, teste, focado) {
 	const noProjeto = (arquivo) => {
 		const absoluto = path.resolve(raizes[0], caminhoLocal(arquivo));
 		if (!naoLog(absoluto)) return undefined;
-		return raizes.filter((raiz) => dentroDe(raiz, absoluto)).map((raiz) => path.relative(raiz, absoluto)).sort((a, b) => a.length - b.length)[0];
+		const menor = (relativo) => raizes.map((raiz) => relativo(raiz, absoluto)).filter((rel) => rel !== null).sort((a, b) => a.length - b.length)[0];
+		return menor(peloNome) ?? menor(peloReal);
 	};
 	const eventoDe = (b, ts, origem, r, e, noFundo) => {
 		const input = b.input || {};
@@ -738,7 +756,7 @@ function faltaNoAceite(janela, acao, { aceite, focado = [] }, arquivos, raizes) 
 	const daqui = focados.filter((e) => raizes.includes(e.raiz));
 	const ultimaPassou = (comando) => daqui.filter((e) => e.comando === comando).reduce((a, e) => (e.ts > a.ts ? e : a)).passou;
 	const argumentos = (comando) => comando.slice((focado.find((f) => comando.startsWith(`${f} `)) ?? '').length);
-	const relativo = (p, raiz) => (raiz && path.isAbsolute(p) ? path.relative(raiz, p) : p).replace(/(?:::.*|:\d+)$/, '');
+	const relativo = (p, raiz) => (raiz && path.isAbsolute(p) ? (relativoA(raiz, p) ?? '..') : p).replace(/(?:::.*|:\d+)$/, '');
 	const citaAceite = (v) => argumentos(v.comando).split(/\s+/).some((p) => ehAceite(relativo(p.replace(/^['"]|['"]$/g, ''), v.raiz)));
 	const vermelhoEVerde = focados.some((v) => !v.passou && citaAceite(v) && daqui.some((g) => g.passou && g.comando === v.comando && g.ts > v.ts) && ultimaPassou(v.comando));
 	return mudou && vermelhoEVerde ? [] : ['testeDeAceite'];
@@ -767,7 +785,7 @@ function faltaNaProva(eventos, { inicio, ultimaMudanca, corrige, raiz, provado, 
 // com null no que fica fora dela. prova é o que leProva devolve. raiz
 // é a worktree da publicação, ou undefined quando a pasta não existe: nenhum teste vale.
 function decide(todos, acao, fatos) {
-	const { problema, teste, risco, semTeste = [] } = fatos.prova;
+	const { problema, teste, risco, revisao, semTeste = [] } = fatos.prova;
 	const pedeTeste = (arquivo) => arquivo === null || (naoLog(arquivo) && !emRisco(arquivo, semTeste));
 	const eventos = todos.filter((e) => e.tipo !== 'mudanca' || pedeTeste(e.arquivo));
 	// Sem espalhar a lista em Math.max: um transcript longo estoura a pilha.
@@ -788,7 +806,7 @@ function decide(todos, acao, fatos) {
 	else if (precisa) {
 		const desde = riscoDesde(janela, arquivos, risco);
 		const legivel = { ...acao, ilegivel: acao.ilegivel && levaCodigo };
-		const lida = desde === null || janela.some((e) => ehLeitura(e) && e.ts > desde);
+		const lida = !revisao || desde === null || janela.some((e) => ehLeitura(e) && e.ts > desde);
 		falta.push(...faltaNaProva(eventos, { inicio, ultimaMudanca, corrige, raiz: fatos.raiz, provado: fatos.provado, mudou: fatos.mudou }), ...(lida ? [] : ['leitura']), ...faltaNaAvaliacao(janela, legivel, desde !== null), ...faltaNoAceite(janela, legivel, fatos.prova, arquivos, [fatos.raiz, fatos.provado?.raiz]));
 	}
 	if (fatos.escreveNoCommit) falta.push('escritaNoCommit');
@@ -797,7 +815,7 @@ function decide(todos, acao, fatos) {
 	return falta.length ? { libera: false, falta } : { libera: true };
 }
 
-const SETUP = `Peça ao usuário que rode /alicerce:setup. O arquivo ${CONFIG.replace(/\\/g, '/')} na raiz do projeto tem o formato {"lint": "<comando>", "teste": "<lint> && <testes>", "focado": "<prefixo do teste focado>", "semTeste": ["<caminho>"], "risco": ["<caminho>"], "aceite": ["<caminho dos testes de aceite>"]}`;
+const SETUP = `Peça ao usuário que rode /alicerce:setup. O arquivo ${CONFIG.replace(/\\/g, '/')} na raiz do projeto tem o formato {"lint": "<comando>", "teste": "<lint> && <testes>", "focado": "<prefixo do teste focado>", "semTeste": ["<caminho>"], "risco": ["<caminho>"], "revisao": <true ou false>, "aceite": ["<caminho dos testes de aceite>"]}`;
 const LINHA_DO_LOG = (fase, resultado = '<rodou ou não vale>') => `num comando que só chama o log, node ${SCRIPT_DO_LOG.replace(/\\/g, '/')} <logfile> ${fase} "<decisão>" "<motivo>" "<evidência>" "${resultado}"`;
 const PROVA = {
 	ausente: () => `o projeto não declara o comando de teste. ${SETUP}`,
@@ -811,7 +829,8 @@ const PROVA = {
 	risco: () => `o "risco" do ${CONFIG} não é uma lista de caminhos. ${SETUP}`,
 	verde: ({ teste, mudados = [] }) => `falta o teste verde depois da última mudança. ${mudados.length ? `Mudou depois do verde: ${mudados.slice(0, 5).join(', ')}${mudados.length > 5 ? ` e mais ${mudados.length - 5}` : ''}. Se a mudança não devia estar aí, desfaça-a, e o verde volta a valer. ` : ''}Rode \`${teste}\` na raiz da worktree em que você publica, sozinho no comando: com pipe, cd ou outro comando junto ele não conta`,
 	vermelho: ({ teste, focado }) => `falta o teste vermelho da correção. Um commit fix: ou um subagente com Papel: correcao pede uma execução que falha pelo defeito e, depois da correção, uma que passa. ${focado.length ? `Use o teste focado, ${focado.map((f) => `\`${f} <teste>\``).join(' ou ')}, sozinho no comando e com o mesmo comando nas duas vezes` : `Use \`${teste}\``}. Se a correção já está no código, desfaça-a, rode o teste, refaça-a e rode de novo. Se a mudança não corrige comportamento, use outro type`,
-	leitura: ({ risco }) => `a mudança toca um caminho de risco (${risco.join(', ')}), e falta a leitura: uma chamada Agent em opus com Papel: revisao, lançada depois da mudança e concluída. É uma só por janela: o achado aceito fecha com teste vermelho e depois verde, sem leitura nova`,
+	revisao: () => `o "revisao" do ${CONFIG} não é true nem false. ${SETUP}`,
+	leitura: ({ risco }) => `a mudança toca um caminho de risco (${risco.join(', ')}), o projeto declara "revisao": true, e falta a leitura: uma chamada Agent em opus com Papel: revisao, lançada depois da mudança e concluída. É uma só por janela: o achado aceito fecha com teste vermelho e depois verde, sem leitura nova`,
 	propriedade: () => `falta avaliar o teste de propriedade. Decida se a mudança tem uma regra que vale para toda entrada. Se tem, escreva o teste, rode-o e grave "rodou" com o arquivo na evidência. Se não tem, grave "não vale" com o motivo: ${LINHA_DO_LOG('propriedade')}`,
 	desligado: ({ desligados }) => `o commit acrescenta teste desligado: ${desligados.slice(0, 5).map((d) => `${d.arquivo}: \`${d.linha.trim()}\``).join(', ')}${desligados.length > 5 ? ` e mais ${desligados.length - 5}` : ''}. Um teste com skip, only ou marcador parecido deixa a suíte verde sem provar o comportamento. Religue o teste e corrija o código ou o próprio teste. Se desligar é legítimo, como num teste que depende de um serviço fora do ar, grave o motivo: ${LINHA_DO_LOG(DESLIGADO, 'justificado')}`,
 	escritaNoCommit: () => 'o comando escreve arquivo antes do commit, e o portão, que roda antes do comando, não vê o que o commit leva. Rode a escrita num comando e o commit em outro',
@@ -937,7 +956,7 @@ function leitorDeResultados(raizes, teste, pedeTeste) {
 		const eventos = lidos.get(chave);
 		const suite = eventos.find((e) => e.tipo === 'teste' && e.id === id);
 		if (!suite) return null;
-		const aninhadas = raizes.filter((r) => dentroDe(raiz, r)).map((r) => path.relative(raiz, r));
+		const aninhadas = raizes.map((r) => relativoA(raiz, r)).filter((rel) => rel !== null);
 		const mexeu = eventos.some((e) => e.tipo === 'mudanca' && e.ts >= suite.ts && e.ts <= suite.fim && pedeTeste(e.arquivo) && !emRisco(e.arquivo, aninhadas));
 		return mexeu ? null : suite.passou;
 	};
@@ -1003,8 +1022,8 @@ function comparaOuSegueAOrdem(...args) {
 
 function desligadosDe(raiz, cwd, acao) {
 	const nomeados = acao.nomeados.map((n) => {
-		const absoluto = n === null ? null : path.resolve(cwd, n);
-		return absoluto && dentroDe(raiz, absoluto) ? path.relative(raiz, absoluto).replace(/\\/g, '/') : null;
+		const rel = n === null ? null : relativoA(raiz, path.resolve(cwd, n));
+		return rel && rel.replace(/\\/g, '/');
 	});
 	return desligado.doCommit(raiz, { todos: acao.todos, nomeiaCodigo: acao.nomeiaCodigo, nomeados });
 }
@@ -1064,8 +1083,7 @@ function principal() {
 		const raizes = raizesDoRepositorio(existe ? pasta : cwd);
 		const prova = leProva(raizes);
 		const eventos = linhaDoTempo(entradas, subagentes.transcripts, raizes, prova.teste, prova.focado);
-		const daRaiz = (caminho) => (dentroDe(raizes[0], caminho) ? path.relative(raizes[0], caminho) : null);
-		const nomeados = acao.nomeados.map((n) => (n === null ? null : daRaiz(path.resolve(cwd, n))));
+		const nomeados = acao.nomeados.map((n) => (n === null ? null : relativoA(raizes[0], path.resolve(cwd, n))));
 		const fatos = { indice: [], arvore: [], nomeados, subagentesIlegiveis: subagentes.ilegiveis.length, prova, raiz: existe ? raizes[0] : undefined };
 		const deArquivos = acao.arquivosDeMensagem.map((f) => assuntoDoArquivo(path.resolve(pasta, caminhoLocal(f))));
 		acao.mensagens.push(...deArquivos.flat());
