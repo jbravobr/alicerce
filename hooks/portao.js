@@ -5,6 +5,7 @@ const { execFileSync } = require('child_process');
 const { raizDoProjeto } = require('./logs');
 const { CONFIG, leProva, emRisco, ehOTeste, ehFocado, normaliza } = require('./prova');
 const conteudo = require('./conteudo');
+const { linhasNovas, incompleta } = require('./saida');
 const desligado = require('./desligado');
 const { EH_LOG, LEITURA, SCRIPT_DO_LOG, le, programa, chamaScriptDoLog, subcomandoGit } = require('./comando');
 
@@ -781,30 +782,6 @@ function faltaNaProva(eventos, { inicio, ultimaMudanca, corrige, raiz, provado, 
 	return [...(verde || jaVermelha ? [] : ['verde']), ...(corrige && !vermelho ? ['vermelho'] : [])];
 }
 
-// As linhas de falha da segunda saída que a primeira não tem. Tempo, contagem e
-// motivo mudam a cada rodada, então contam só o nome e quantas vezes ele aparece.
-const LINHA_DE_FALHA = /[✖✗✕×●]|^\s*\d+\) |\bnot ok\b|\bfail(?:ed|s)?\b|\bcom falha\b/i;
-const LINHA_QUE_PASSOU = /^\s*(?:[✔✓√]|ok\b|pass)/i;
-const RESUMO = /^[\s=ℹ#]*(?:\d+ failed\b|tests?:?\s+\d|test (?:files|suites):?\s+\d|fail \d|test result:|failed!|com falha!)/i;
-const VARIAVEL = /\(\d+ tests?\b[^)]*\)|\[xUnit\.net [\d:.]+\]|\b\d+(?:[.,]\d+)?\s*(?:ms|µs|s)\b|\bnot ok \d+|^\s*\d+\)/g;
-function falhasNovas([antes, agora]) {
-	const nome = (linha) => linha.replace(/^(\s*FAILED \S+).*/, '$1').replace(VARIAVEL, ' ').replace(/\s+/g, ' ').trim();
-	const falhas = (saida) => saida.split('\n').filter((l) => LINHA_DE_FALHA.test(l) && !LINHA_QUE_PASSOU.test(l) && !RESUMO.test(l));
-	const conhecidas = falhas(antes).map(nome);
-	return falhas(agora).filter((l) => {
-		const i = conhecidas.indexOf(nome(l));
-		if (i >= 0) conhecidas.splice(i, 1);
-		return i < 0;
-	});
-}
-
-// Uma saída incompleta pode esconder a falha nova.
-function saidaIncompleta(saidas) {
-	if (saidas.some((s) => /\[\d+ characters truncated\]|<persisted-output>|Output too large/.test(s))) return 'a suíte veio com a saída cortada, e o corte pode esconder uma falha nova. Use um `teste` que escreva menos';
-	if (saidas.some((s) => /stopping after \d+ failures?/.test(s) || (/error: test failed, to rerun pass/.test(s) && !/\d+ targets? failed/.test(s)))) return 'a suíte parou na primeira falha e não rodou o resto. Use um `teste` que rode tudo, como `cargo test --no-fail-fast`';
-	return undefined;
-}
-
 // A suíte já falhava sem a mudança? O nome do teste que falha, dado no log, tem de estar na saída
 // da suíte sobre o HEAD e na saída sobre o conteúdo do commit. Um commit de subagente ainda sem prova
 // já está no HEAD, então com ele o HEAD não serve de base.
@@ -813,7 +790,7 @@ function suiteJaVermelha(janela, acao, { vermelhas, raiz }, ultimaMudanca) {
 	const citada = janela.some((e) => e.tipo === 'avaliacao' && e.valida && e.avalia === VERMELHA && TEM_TEXTO.test(e.evidencia) && vermelhas.every((saida) => saida.includes(e.evidencia)));
 	const focados = janela.filter((e) => e.tipo === 'focado' && e.raiz === raiz);
 	const passou = focados.some((e) => e.passou && e.ts > ultimaMudanca && !focados.some((f) => !f.passou && f.comando === e.comando && f.ts > e.ts));
-	return citada && passou && !saidaIncompleta(vermelhas) && !falhasNovas(vermelhas).length;
+	return citada && passou && !incompleta(vermelhas) && !linhasNovas(...vermelhas).length;
 }
 
 // A decisão, pura. Em fatos:
@@ -864,7 +841,7 @@ const PROVA = {
 	semTeste: () => `o "semTeste" do ${CONFIG} não é uma lista de caminhos do projeto, ou cruza com o "risco", com a raiz ou com a própria configuração. ${SETUP}`,
 	focado: () => `o "focado" do ${CONFIG} não é o prefixo de um comando só. ${SETUP}`,
 	risco: () => `o "risco" do ${CONFIG} não é uma lista de caminhos. ${SETUP}`,
-	verde: ({ teste, focado = [], mudados = [], falhou, novas = [], incompleta }) => `falta o teste verde depois da última mudança. ${incompleta ? `A suíte já falhava sem a mudança, mas ${incompleta}. ` : ''}${novas.length ? `A suíte já falhava sem a mudança, mas há falha nova com ela: ${novas.slice(0, 5).map((l) => `\`${l.trim().slice(0, 200)}\``).join(', ')}. ` : ''}${mudados.length ? `Mudou depois do verde: ${mudados.slice(0, 5).join(', ')}${mudados.length > 5 ? ` e mais ${mudados.length - 5}` : ''}. Se a mudança não devia estar aí, desfaça-a, e o verde volta a valer. ` : ''}Rode \`${teste}\` na raiz da worktree em que você publica, sozinho no comando: com pipe, cd ou outro comando junto ele não conta${falhou && focado.length ? `. Se a falha já existia sem a sua mudança, não a conserte nem desligue o teste. Prove, com a suíte em primeiro plano: a suíte rodada sem a mudança, antes de editar ou com git stash -u e depois git stash pop; a suíte rodada com a mudança; o teste focado da mudança verde, com ${focado.map((f) => `\`${f} <teste>\``).join(' ou ')}; e a linha no log com o nome do teste que falha na evidência, copiado da saída da suíte, ${LINHA_DO_LOG(VERMELHA, 'justificado')}` : ''}`,
+	verde: ({ teste, focado = [], mudados = [], falhou, novas = [], parcial }) => `falta o teste verde depois da última mudança. ${parcial ? `A suíte já falhava sem a mudança, mas ${parcial}. ` : ''}${novas.length ? `A suíte já falhava sem a mudança, mas a saída com ela tem linha que pode ser falha nova: ${novas.slice(0, 5).map((l) => `\`${l.trim().slice(0, 200)}\``).join(', ')}. ` : ''}${mudados.length ? `Mudou depois do verde: ${mudados.slice(0, 5).join(', ')}${mudados.length > 5 ? ` e mais ${mudados.length - 5}` : ''}. Se a mudança não devia estar aí, desfaça-a, e o verde volta a valer. ` : ''}Rode \`${teste}\` na raiz da worktree em que você publica, sozinho no comando: com pipe, cd ou outro comando junto ele não conta${falhou && focado.length ? `. Se a falha já existia sem a sua mudança, não a conserte nem desligue o teste. Prove, com a suíte em primeiro plano: a suíte rodada sem a mudança, antes de editar ou com git stash -u e depois git stash pop; a suíte rodada com a mudança; o teste focado da mudança verde, com ${focado.map((f) => `\`${f} <teste>\``).join(' ou ')}; e a linha no log com o nome do teste que falha na evidência, copiado da saída da suíte, ${LINHA_DO_LOG(VERMELHA, 'justificado')}` : ''}`,
 	vermelho: ({ teste, focado }) => `falta o teste vermelho da correção. Um commit fix: ou um subagente com Papel: correcao pede uma execução que falha pelo defeito e, depois da correção, uma que passa. ${focado.length ? `Use o teste focado, ${focado.map((f) => `\`${f} <teste>\``).join(' ou ')}, sozinho no comando e com o mesmo comando nas duas vezes` : `Use \`${teste}\``}. Se a correção já está no código, desfaça-a, rode o teste, refaça-a e rode de novo. Se a mudança não corrige comportamento, use outro type`,
 	revisao: () => `o "revisao" do ${CONFIG} não é true nem false. ${SETUP}`,
 	leitura: ({ risco }) => `a mudança toca um caminho de risco (${risco.join(', ')}), o projeto declara "revisao": true, e falta a leitura: uma chamada Agent em opus com Papel: revisao, lançada depois da mudança e concluída. É uma só por janela: o achado aceito fecha com teste vermelho e depois verde, sem leitura nova`,
@@ -1142,7 +1119,7 @@ function principal() {
 		if (r.libera) sai(aviso && { systemMessage: aviso });
 		const testes = eventos.filter((e) => e.tipo === 'teste').sort((a, b) => b.ts - a.ts);
 		const ultimoVerde = testes.find((e) => e.passou);
-		sai(nega(motivo(r.falta, { ...prova, mudados: fatos.mudou?.[ultimoVerde?.id], falhou: testes[0]?.passou === false, novas: fatos.vermelhas && falhasNovas(fatos.vermelhas), incompleta: fatos.vermelhas && saidaIncompleta(fatos.vermelhas), desligados: fatos.desligados }), aviso));
+		sai(nega(motivo(r.falta, { ...prova, mudados: fatos.mudou?.[ultimoVerde?.id], falhou: testes[0]?.passou === false, novas: fatos.vermelhas && linhasNovas(...fatos.vermelhas), parcial: fatos.vermelhas && incompleta(fatos.vermelhas), desligados: fatos.desligados }), aviso));
 	} catch (erro) {
 		sai({ systemMessage: `alicerce portão: a prova desta publicação não foi conferida (${erro.message})` });
 	}

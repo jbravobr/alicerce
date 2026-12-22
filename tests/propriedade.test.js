@@ -44,6 +44,7 @@ const PR_BRUTO_ANTIGO = /\bgh\b[\s\S]*?\bpr\b[\s\S]*?\b(?:create|merge)\b|\borig
 const textoDePr = () => `'${varios(1 + sorteia(8), () => um(['gh', 'pr', 'create', 'merge', 'origin', 'x', 'ghpr', 'pre', 'é']) + um([' ', '', '-', '_', '\n', 'é', '.'])).join('')}`;
 
 const { doDiff, desligados } = require(path.join(HOOKS, 'desligado.js'));
+const { linhasNovas } = require(path.join(HOOKS, 'saida.js'));
 const MARCADORES = ["it.skip('x', () => {", "  test.only('x')", 'xit("x", () => {})', '@pytest.mark.skip', '\tt.Skip("x")', '  @Disabled', '#[ignore]', '@smoke @wip', "test.describe.skip('x', () => {", "it.skipIf(ci)('x', () => {"];
 const NORMAIS = ["it('x', () => {", '  expect(a).toBe(1);', '});', 'def test_x():', "\tconst d = '+ it.skip(x)';", '// it.skip é proibido aqui', ''];
 const ARQUIVOS_DE_TESTE = ['tests/a.test.js', 'src/a.spec.ts', 'test_a.py', 'a_test.go', 'src/ATest.java', 'features/a.feature'];
@@ -140,6 +141,14 @@ const PROPRIEDADES = {
 		const empate = focados.some((e, i) => focados.some((g, j) => i !== j && e.ts === g.ts));
 		const dispensa = linha.length > 0 && citada === 'feriado' && vale && !nomes.slice(inicio + 1).includes('commitDeSubagente');
 		return [`${citada} ${focados.map((e) => `${e.comando}:${e.passou}`)}: ${nomes.join(' ')}`, empate || falta(r, 'verde') === !dispensa];
+	},
+	'na saída vermelha, a mesma saída não tem linha nova, e toda falha ou linha desconhecida a mais aparece': () => {
+		const linhas = varios(1 + sorteia(8), () => um(['✔ soma (1ms)', '✖ feriado (2ms)', 'ok  \tex\t0.1s', 'FAILED a.py::t1 - x', 'Error: x', '', '▶ grupo', 'ℹ fail 1', '1 failed, 2 passed in 0.02s', '--- FAIL: A (0.00s)']));
+		const nova = um(['✖ outra (2ms)', 'FAILED a.py::t9 - x', '--- FAIL: B (0.00s)', 'ERROR a.py::t8', 'panic: y', 'PasswordTest > a() FAILED', 'QUEBROU y', 'ℹ fail 2', '2 failed in 0.02s']);
+		const onde = sorteia(linhas.length + 1);
+		const agora = [...linhas.slice(0, onde), nova, ...linhas.slice(onde)];
+		const igual = linhasNovas(linhas.join('\n'), linhas.join('\r\n'));
+		return [`${JSON.stringify(linhas)} + ${nova} em ${onde}`, igual.length === 0 && linhasNovas(linhas.join('\n'), agora.join('\n')).includes(nova)];
 	},
 	'a janela nunca pede uma segunda leitura': () => {
 		const nomes = [...passos(8), 'risco', ...passos(4, sem('publicacao')), 'leitura', ...passos(10, sem('publicacao'))];

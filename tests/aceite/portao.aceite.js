@@ -276,7 +276,7 @@ cenario('um arquivo num servidor de rede fora do ar não atrasa o portão', `${d
 const FALHA_ALHEIA = 'feriado na sexta cai na segunda';
 const FOCADO = 'npx vitest run src/a.test.js';
 const comVermelha = (p, evidencia = FALHA_ALHEIA) => p.registra('suite-vermelha', 'justificado', 'a falha é de outro módulo', evidencia);
-const vermelhaDesdeAntes = () => projeto(COM_ACEITE).suite(false, `x ${FALHA_ALHEIA}`).edita('src/a.js', '2\n').suite(false, `1 falha: ${FALHA_ALHEIA}`);
+const vermelhaDesdeAntes = () => projeto(COM_ACEITE).suite(false, `1 falha: ${FALHA_ALHEIA}`).edita('src/a.js', '2\n').suite(false, `1 falha: ${FALHA_ALHEIA}`);
 const REFACTOR = 'git commit -m "refactor: x"';
 
 cenario(
@@ -315,6 +315,26 @@ for (const [executor, antes, agora, nova] of [
 	['vitest', ` ❯ a.test.js (1 test | 1 failed) 4ms\n   × ${FALHA_ALHEIA} 3ms\n Tests  1 failed (1)`, ` ❯ a.test.js (2 tests | 1 failed) 9ms\n   × ${FALHA_ALHEIA} 5ms\n Tests  1 failed | 1 passed (2)`, '   × soma 1ms'],
 	['jest', `  ● ${FALHA_ALHEIA}\nTests:       1 failed, 1 total`, `  ● ${FALHA_ALHEIA}\nTests:       1 failed, 1 passed, 2 total`, '  ● soma'],
 	['pytest com um só teste', `FAILED a.py::t1 - assert <Obj object at 0x01A> ${FALHA_ALHEIA}\n=== 1 failed in 0.02s ===`, `FAILED a.py::t1 - assert <Obj object at 0x02B> ${FALHA_ALHEIA}\n=== 1 failed, 1 passed in 0.07s ===`, 'FAILED a.py::t2 - soma'],
+	['gradle', `AgendaTest > ${FALHA_ALHEIA} FAILED`, `AgendaTest > ${FALHA_ALHEIA} FAILED`, 'PasswordTest > entra() FAILED'],
+	['gradle com um teste a mais', `AgendaTest > ${FALHA_ALHEIA} FAILED\n2 tests completed, 1 failed`, `AgendaTest > ${FALHA_ALHEIA} FAILED\n3 tests completed, 1 failed`, 'Pass reset > expira() FAILED'],
+	['pytest com fixture quebrada', `FAILED a.py::t1 - ${FALHA_ALHEIA}\n1 failed, 1 passed in 0.07s`, `FAILED a.py::t1 - ${FALHA_ALHEIA}\n1 failed, 2 passed in 0.08s`, 'ERROR a.py::t2'],
+	['pytest -v', `a.py::${FALHA_ALHEIA} FAILED   [ 50%]`, `a.py::t0 PASSED   [ 33%]\na.py::${FALHA_ALHEIA} FAILED   [ 66%]`, 'a.py::t2 FAILED   [100%]'],
+	['go com o processo morto', `--- FAIL: ${FALHA_ALHEIA} (0.00s)\nFAIL\nFAIL\tex\t0.179s`, `--- FAIL: ${FALHA_ALHEIA} (0.00s)\nFAIL\nFAIL\tex\t0.186s`, '2026/12/22 09:53:32 sem config'],
+	['go com o tempo esgotado', `--- FAIL: ${FALHA_ALHEIA} (0.00s)`, `--- FAIL: ${FALHA_ALHEIA} (0.01s)`, 'panic: test timed out after 2s'],
+	['cargo com o processo morto', `test ${FALHA_ALHEIA} ... FAILED`, `test ${FALHA_ALHEIA} ... FAILED\ntest soma ... ok`, "  process didn't exit successfully: (signal: 6, SIGABRT)"],
+	['dotnet', `  Failed ${FALHA_ALHEIA} [5 ms]`, `  Failed ${FALHA_ALHEIA} [< 1 ms]\n  Passed Soma [1 ms]`, '  Failed Soma [1 ms]'],
+	['mocha com um grupo novo', `  1 failing\n  1) ${FALHA_ALHEIA}`, `  csv\n    ✔ exporta\n  1 failing\n  1) ${FALHA_ALHEIA}`, '  2) csv exporta'],
+	['TAP', `not ok 1 - ${FALHA_ALHEIA}\n  ---\n  duration_ms: 1.2\n  type: 'test'\n  ...`, `ok 1 - exporta\n    ---\n    duration_ms: 0.4\n    type: 'test'\n    ...\nnot ok 2 - ${FALHA_ALHEIA}\n  ---\n  duration_ms: 1.3\n  type: 'test'\n  ...`, 'not ok 3 - soma'],
+	['pytest -v com a coleta', `collecting ... collected 1 item\na.py::${FALHA_ALHEIA} FAILED [100%]`, `collecting ... collected 2 items\na.py::t0 PASSED [ 50%]\na.py::${FALHA_ALHEIA} FAILED [100%]`, 'a.py::t2 FAILED [100%]'],
+	['cargo com o número da thread', `thread '${FALHA_ALHEIA}' (37256) panicked at src/lib.rs:1:49:`, `thread '${FALHA_ALHEIA}' (14404) panicked at src/lib.rs:1:49:`, "thread 'soma' (14404) panicked at src/lib.rs:9:1:"],
+	['uma falha seguida de linha recuada que passou', `✖ ${FALHA_ALHEIA}`, `✖ ${FALHA_ALHEIA}`, 'Soma FAILED\n  ✔ exporta'],
+	['um erro com a pilha já conhecida', `✖ ${FALHA_ALHEIA}\n    at roda (a.js:1)`, `✖ ${FALHA_ALHEIA}\n    at roda (a.js:1)`, 'Error: outro\n    at roda (a.js:1)'],
+	['pytest -q', `.F\nFAILED a.py::t1 - ${FALHA_ALHEIA} às 10h01`, `..F.\nFAILED a.py::t1 - ${FALHA_ALHEIA} às 10h02`, '.FF'],
+	['pytest com endereço de memória', `${FALHA_ALHEIA}\nE  assert <Obj object at 0x0000022525156A10>`, `${FALHA_ALHEIA}\nE  assert <Obj object at 0x0000019A3C0B2F50>`, 'E  assert soma'],
+	['unittest', `FAIL: ${FALHA_ALHEIA}\nRan 2 tests in 0.000s\nFAILED (failures=1)`, `FAIL: ${FALHA_ALHEIA}\nRan 3 tests in 0.001s\nFAILED (failures=1)`, 'ERROR: test_soma (a.A.test_soma)'],
+	['rspec', `  1) ${FALHA_ALHEIA}\n2 examples, 1 failure`, `  1) ${FALHA_ALHEIA}\n3 examples, 1 failure`, '3 examples, 2 failures'],
+	['phpunit', `.F   2 / 2 (100%)\n1) ${FALHA_ALHEIA}\nTests: 2, Assertions: 2, Failures: 1.`, `.F.   3 / 3 (100%)\n1) ${FALHA_ALHEIA}\nTests: 3, Assertions: 3, Failures: 1.`, 'Tests: 3, Assertions: 3, Failures: 2.'],
+	['um executor desconhecido', `QUEBROU ${FALHA_ALHEIA}`, `QUEBROU ${FALHA_ALHEIA}`, 'QUEBROU soma'],
 	['cargo sem parar na primeira falha', `test ${FALHA_ALHEIA} ... FAILED\nerror: test failed, to rerun pass \`--lib\`\nerror: 1 target failed:`, `test ${FALHA_ALHEIA} ... FAILED\nerror: test failed, to rerun pass \`--lib\`\nerror: 1 target failed:`, 'test soma ... FAILED'],
 ]) {
 	cenario(`com a suíte já vermelha no ${executor}, a mesma falha não impede o commit`, comSaidas(antes, agora).publica(REFACTOR).decisao, 'livre');
@@ -327,6 +347,18 @@ cenario(
 	'negado',
 );
 
+for (const [executor, linha] of [['node', (n) => `✖ expira em ${n}s (1.2ms)`], ['jest', (n) => `  ● expira em ${n}s`], ['pytest', (n) => `FAILED a.py::t[foo ${n}] - x`], ['pytest com hexadecimal', (n) => `FAILED a.py::t[0x${n}] - x`], ['pytest com duração no nome', (n) => `FAILED a.py::t[${n}s] - x`], ['jest com duração no nome', (n) => `  ● expira (${n}s)`]]) cenario(
+	`com a suíte já vermelha no ${executor}, consertar um caso não esconde a quebra de outro parecido`,
+	negadoPor('falha nova')(comSaidas(`✖ ${FALHA_ALHEIA}\n${linha(5)}`, `✖ ${FALHA_ALHEIA}\n${linha(10)}`).publica(REFACTOR)),
+	'negado',
+);
+
+cenario(
+	'com a suíte já vermelha, uma contagem maior de falhas é falha nova',
+	negadoPor('falha nova')(comSaidas(`✖ ${FALHA_ALHEIA}\nℹ fail 1`, `✖ ${FALHA_ALHEIA}\nℹ fail 2`).publica(REFACTOR)),
+	'negado',
+);
+
 cenario(
 	'com a suíte já vermelha, uma segunda falha com a mesma linha é falha nova',
 	negadoPor('falha nova')(comSaidas(`✖ ${FALHA_ALHEIA} (1ms)`, `✖ ${FALHA_ALHEIA} (1ms)\n✖ ${FALHA_ALHEIA} (2ms)`).publica(REFACTOR)),
@@ -335,6 +367,7 @@ cenario(
 
 for (const [caso, linha, motivo] of [
 	['cortada', '... [500 characters truncated] ...', 'saída cortada'],
+	['que parou na coleta', '!!! Interrupted: 1 error during collection !!!', 'parou na coleta'],
 	['que parou na primeira falha', 'error: test failed, to rerun pass `--lib`', 'parou na primeira falha'],
 ]) cenario(
 	`uma suíte vermelha ${caso} não prova que a falha é a mesma`,
