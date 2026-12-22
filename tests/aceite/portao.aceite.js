@@ -55,6 +55,13 @@ function projeto(config) {
 			git('add', arquivo);
 			return passos;
 		},
+		editaEmWorktreeApagada(nome, arquivo, pasta = raiz) {
+			const worktree = path.resolve(raiz, nome);
+			git('worktree', 'add', '-q', '--detach', worktree);
+			passos.editaFora(path.resolve(pasta, nome, arquivo));
+			fs.rmSync(worktree, { recursive: true, force: true });
+			return passos;
+		},
 		editaFora(arquivo) {
 			usa('Edit', { file_path: arquivo, old_string: 'x', new_string: 'y' });
 			return passos;
@@ -265,6 +272,30 @@ const numaSubpasta = projeto({ ...COM_ACEITE, semTeste: ['docs'] }).edita('src/d
 cenario(
 	'com a sessão num atalho para uma subpasta, a mudança mantém o caminho dela no projeto',
 	semVerde(numaSubpasta.publica('git commit -m "chore: x"', numaSubpasta.atalho)),
+	'negado',
+);
+
+for (const [onde, nome] of [['ao lado do projeto', `../${path.basename(fs.mkdtempSync(path.join(os.tmpdir(), 'alicerce-irma-')))}/w`], ['dentro do projeto', '.claude/worktrees/w']]) {
+	const p = projeto({ ...COM_ACEITE, semTeste: ['.claude/worktrees'] }).edita('src/a.js', '2\n').suiteVerde();
+	if (nome.startsWith('..')) restos.push(path.dirname(path.resolve(os.tmpdir(), 'x', nome)));
+	cenario(
+		`uma mudança numa worktree ${onde}, já apagada, derruba o verde`,
+		semVerde(p.editaEmWorktreeApagada(nome, 'src/b.js').publica('git commit -m "chore: x"')),
+		'negado',
+	);
+}
+
+const aninhadaPeloAtalho = projeto({ ...COM_ACEITE, semTeste: ['.claude/worktrees'] }).edita('src/a.js', '2\n').suiteVerde().criaAtalho();
+cenario(
+	'uma mudança numa worktree dentro do projeto derruba o verde quando a sessão usa outro nome da pasta',
+	semVerde(aninhadaPeloAtalho.editaEmWorktreeApagada('.claude/worktrees/w', 'src/b.js', aninhadaPeloAtalho.atalho).publica('git commit -m "chore: x"', aninhadaPeloAtalho.atalho)),
+	'negado',
+);
+
+const nomeadoPeloAtalho = projeto({ ...COM_ACEITE, semTeste: ['docs'] }).edita('src/docs/n.js', '1\n').criaAtalho('src').suiteVerde();
+cenario(
+	'com a sessão num atalho para uma subpasta, um arquivo nomeado pelo atalho mantém o caminho dele no projeto',
+	semVerde(nomeadoPeloAtalho.noDisco('src/docs/n.js', '2\n').editaFora(path.join(nomeadoPeloAtalho.atalho, 'docs', 'n.js')).publica('git commit -am "chore: x"', nomeadoPeloAtalho.atalho)),
 	'negado',
 );
 

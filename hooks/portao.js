@@ -672,10 +672,16 @@ function linhaDoTempo(principal, subagentes, raizes, teste, focado) {
 		const b = chamadas.get(origem);
 		return b?.name === 'Agent' && b.input?.subagent_type !== SICKO && temPapelDeRevisao(String(b.input?.prompt || ''));
 	};
+	// A pasta da sessão pode ser um atalho para dentro do projeto, e então não é raiz.
+	const [sessao, ...listadas] = raizes;
+	const ehAtalho = !fs.existsSync(path.join(sessao, '.git')) && listadas.some((raiz) => dentroDe(raiz, sessao));
+	// O git dá o nome real da worktree aninhada, e o arquivo pode vir pelo nome que a sessão usa.
+	const aninhadas = listadas.map((raiz) => relativoA(sessao, raiz)).filter((rel) => rel !== null).map((rel) => path.join(sessao, rel));
+	const deGit = ehAtalho ? listadas : [...raizes, ...aninhadas];
 	const noProjeto = (arquivo) => {
 		const absoluto = path.resolve(raizes[0], caminhoLocal(arquivo));
 		if (!naoLog(absoluto)) return undefined;
-		const menor = (relativo) => raizes.map((raiz) => relativo(raiz, absoluto)).filter((rel) => rel !== null).sort((a, b) => a.length - b.length)[0];
+		const menor = (relativo) => deGit.map((raiz) => relativo(raiz, absoluto)).filter((rel) => rel !== null).sort((a, b) => a.length - b.length)[0];
 		return menor(peloNome) ?? menor(peloReal);
 	};
 	const eventoDe = (b, ts, origem, r, e, noFundo) => {
