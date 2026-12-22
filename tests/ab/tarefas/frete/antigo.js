@@ -1,5 +1,3 @@
-// Preços de antes da migração. O corretor compara a solução com eles.
-// Preços em centavos, peso em quilos.
 function frete({ uf, peso, valor = 0, expresso = false, data }) {
 	const estado = String(uf).trim().toUpperCase();
 	if (!(peso > 0)) return 0;
@@ -33,7 +31,6 @@ function frete({ uf, peso, valor = 0, expresso = false, data }) {
 	return preco;
 }
 
-// Prazo em dias úteis.
 function prazo({ uf, expresso = false }) {
 	const estado = String(uf).trim().toUpperCase();
 	let dias;

@@ -2,7 +2,6 @@
 // Uso: node tests/ab/nota.js <tarefa> <raiz da solução>        Imprime { caso: true | mensagem }.
 const path = require('path');
 
-// A solução pode escrever no stdout, que é da nota.
 console.log = console.error;
 
 async function corrige(tarefa, raiz) {

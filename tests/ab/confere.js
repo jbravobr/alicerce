@@ -46,7 +46,6 @@ function confereRegras() {
 	});
 }
 
-// A medida dos testes sobe quando a solução traz um teste bom.
 async function confereForca(raiz) {
 	const forca = (nome, ...camadas) => forcaDosTestes('estorno', monta('estorno', path.join(raiz, nome), 'ref', ...camadas));
 	const [fraca, forte] = await Promise.all([forca('teste-fraco'), forca('teste-forte', path.join('alternativas', 'com-teste-de-propriedade'))]);

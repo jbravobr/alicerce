@@ -35,9 +35,8 @@ function escolhe(nome, validos) {
 	return pedidos;
 }
 
-// A sessão filha não herda a identidade da sessão que a chama nem usa a memória automática,
-// que levaria um pedido ao seguinte por fora do projeto.
-const env = Object.fromEntries(Object.entries(process.env).filter(([k]) => !/^(CLAUDECODE|CLAUDE_CODE_(ENTRYPOINT|SESSION|CHILD|PARENT|EFFORT|SSE)|CLAUDE_EFFORT|CLAUDE_PLUGIN|CLAUDE_JOB|CLAUDE_PROJECT)/.test(k)));
+const LOGIN_E_INSTALACAO = /^CLAUDE_(CONFIG_DIR$|CODE_(OAUTH_TOKEN|USE_|GIT_BASH_PATH))/;
+const env = Object.fromEntries(Object.entries(process.env).filter(([k]) => !k.startsWith('CLAUDE') || LOGIN_E_INSTALACAO.test(k)));
 for (const papel of ['AUTHOR', 'COMMITTER']) Object.assign(env, { [`GIT_${papel}_NAME`]: 'teste', [`GIT_${papel}_EMAIL`]: 'teste@example.invalid' });
 env.CLAUDE_CODE_DISABLE_AUTO_MEMORY = '1';
 const git = (dir, ...args) => execFileSync('git', ['-C', dir, ...args], { encoding: 'utf8', env, stdio: ['ignore', 'pipe', 'pipe'] });
@@ -52,13 +51,11 @@ function versaoDe(braco) {
 	return resumo.digest('hex').slice(0, 7);
 }
 
-// O plugin vai para a pasta de saída: ao lado do original ficam os gabaritos.
 function pluginDe(braco, saida) {
 	const { ref, pasta } = BRACOS[braco];
 	if (!ref && !pasta) return null;
 	const destino = path.join(saida, 'plugins', `${braco}-${versaoDe(braco)}`);
 	if (fs.existsSync(destino)) return destino;
-	// Só a cópia completa ganha o nome final.
 	const parcial = `${destino}.parcial`;
 	fs.rmSync(parcial, { recursive: true, force: true });
 	if (pasta) fs.cpSync(path.join(__dirname, pasta), parcial, { recursive: true });
@@ -118,7 +115,6 @@ function sessao({ modelo }, dir, plugin, pedido, registro) {
 
 const textoDe = (conteudo) => (typeof conteudo === 'string' ? conteudo : (conteudo ?? []).map((x) => x.text ?? '').join(''));
 
-// Estourar o orçamento ou o prazo é resultado do braço. Limite de uso e erro de rede não são: a sessão não vale.
 function mede({ eventos, segundos, stderr, passouDoPrazo }) {
 	const fim = eventos.findLast((e) => e.type === 'result') ?? {};
 	const blocos = eventos.flatMap((e) => (Array.isArray(e.message?.content) ? e.message.content : []));
@@ -162,7 +158,6 @@ async function roda(caso, saida) {
 	const plugin = pluginDe(caso.braco, saida);
 	const pedidos = path.join(TAREFAS, caso.tarefa, 'pedidos');
 	const etapas = [];
-	// Cada pedido abre uma sessão nova na mesma pasta: só passa adiante o que ficou no projeto.
 	for (const arquivo of fs.readdirSync(pedidos).sort()) {
 		etapas.push(mede(await sessao(caso, dir, plugin, fs.readFileSync(path.join(pedidos, arquivo), 'utf8'), path.join(saida, 'sessoes', `${caso.nome}-${path.parse(arquivo).name}.jsonl`))));
 		if (!etapas.at(-1).valida || etapas.at(-1).estourou) break;

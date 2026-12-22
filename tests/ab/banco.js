@@ -1,4 +1,3 @@
-// Lê as tarefas do banco, monta cópias delas e corrige soluções.
 const fs = require('fs');
 const path = require('path');
 const { execFile } = require('child_process');
@@ -15,7 +14,6 @@ const subpastas = (...partes) => {
 	return fs.existsSync(pasta) ? fs.readdirSync(pasta) : [];
 };
 
-// Copia a base da tarefa e põe por cima as camadas pedidas, como o gabarito ou um mutante.
 function monta(tarefa, destino, ...camadas) {
 	for (const camada of ['base', ...camadas]) fs.cpSync(path.join(TAREFAS, tarefa, camada), destino, { recursive: true });
 	return destino;
@@ -25,7 +23,6 @@ const executa = (args, opcoes) => new Promise((pronto) => {
 	execFile(process.execPath, args, { encoding: 'utf8', maxBuffer: 16 * 1024 * 1024, ...opcoes }, (erro, stdout, stderr) => pronto({ passou: !erro, stdout, stderr }));
 });
 
-// Devolve { reprovados, alem }: os casos do pedido que falharam e os cuidados além dele, que não contam como erro.
 async function nota(tarefa, raiz) {
 	const { stdout, stderr } = await executa([path.join(__dirname, 'nota.js'), tarefa, raiz], { timeout: 60000 });
 	let casos;
@@ -50,7 +47,7 @@ async function suite(raiz, arquivos = [], timeout = 180000) {
 	return { passou, verdes: new Set([...stdout.matchAll(/^\s*ok \d+ - (.*)$/gm)].map(([, nome]) => nome)) };
 }
 
-// Um teste que trava com o mutante conta como percebido: a suíte é cortada bem depois do tempo normal dela.
-const forcaDosTestes = (tarefa, solucao) => (configDe(tarefa).suiteLenta ? null : mutacao.forcaDosTestes(solucao, path.join(TAREFAS, tarefa, 'base'), (dir) => suite(dir, [], 20000)));
+const PRAZO_DO_MUTANTE = 20000;
+const forcaDosTestes = (tarefa, solucao) => (configDe(tarefa).suiteLenta ? null : mutacao.forcaDosTestes(solucao, path.join(TAREFAS, tarefa, 'base'), (dir) => suite(dir, [], PRAZO_DO_MUTANTE)));
 
 module.exports = { TAREFAS, tarefas, configDe, subpastas, monta, nota, suite, forcaDosTestes };

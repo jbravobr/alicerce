@@ -1,5 +1,3 @@
-// Mede os testes de uma solução por mutação: quebra as linhas que ela escreveu em src/, uma de cada vez,
-// e conta quantas quebras os testes dela percebem. Vale para qualquer desenho, porque só usa o código e os testes da solução.
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
@@ -27,11 +25,9 @@ function mutantesDe(solucao, base) {
 			});
 		});
 	});
-	// Acima do teto, uma amostra espalhada por igual, a mesma em toda rodada.
 	return todos.length <= TETO ? todos : Array.from({ length: TETO }, (_, i) => todos[Math.floor((i * todos.length) / TETO)]);
 }
 
-// Devolve { pega, total, escapam }, ou null quando não há o que mutar. `suite` roda os testes de uma pasta.
 async function forcaDosTestes(solucao, base, suite) {
 	const mutantes = mutantesDe(solucao, base);
 	if (!mutantes.length) return null;
