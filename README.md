@@ -268,22 +268,22 @@ The script stamps the `ts`, writes the header on first use, and puts each cell o
 
 ### Playbooks
 
-A playbook is a file with the steps for one kind of task. The rules list the playbooks, and the agent opens the file when the task matches. That read needs the permission rule that `/alicerce:setup` adds.
+A playbook is a short file for one kind of task: the goal, what must be true when the work is done, and the usual traps. The agent chooses the steps. The rules list the playbooks, and the agent opens the file when the task matches. That read needs the permission rule that `/alicerce:setup` adds.
 
 | Task | File | What sets it apart |
 | --- | --- | --- |
-| Bug fix | `playbooks/bug-fix.md` | The agent reproduces the bug itself and bisects the cause. |
-| Feature | `playbooks/feature.md` | The plan starts with the acceptance test, then lists the properties of the requirement and the test that proves each one, before any code. A parallelism checkpoint comes before the work is split. |
-| Refactoring | `playbooks/refactoring.md` | A characterization test fixes the behavior before the structure changes. |
+| Bug fix | `playbooks/bug-fix.md` | The agent reproduces the bug, proves the cause by running code, and fixes every place with the same defect. |
+| Feature | `playbooks/feature.md` | The acceptance test comes first, then the rules that the code must keep and the test that proves each one. |
+| Refactoring | `playbooks/refactoring.md` | A test that stays in the project fixes the behavior before the structure changes. |
 | Prototype | `playbooks/prototype.md` | Throwaway code in an isolated folder. The output is a design decision. |
-| Before the commit | `playbooks/antes-do-commit.md` | The steps that satisfy [the commit gate](#the-commit-gate). The full `teste` runs once, when the change is ready, and not again while the files stay the same. |
+| Before the commit | `playbooks/antes-do-commit.md` | What satisfies [the commit gate](#the-commit-gate). The full `teste` runs once, when the change is ready, and not again while the files stay the same. |
 | Opening a PR | `playbooks/opening-a-pr.md` | The title is `type(scope): subject`. The body has fewer than 40 lines. The PR opens ready for review. |
 | Session pickup | `playbooks/session-pickup.md` | The agent reads the previous trail and does not redo finished work. |
 | Design or architecture decision | `playbooks/principios.md` | Eight principles, such as Laziness Protocol and Prove It Works, each with the case it applies to. |
 | Pause safely | `playbooks/pause-safely.md` | It applies when you ask for a pause, ask whether you can type `/clear`, or mention a new session. A `chore(wip):` commit when the test passes, and a resume note at `.audit/<slug>-resume.md`. |
 | Autonomous run | `playbooks/autonomous-run.md` | A verifiable exit condition, defined before the first iteration. The agent updates the resume note at each iteration. |
 
-For example, you ask the agent to fix a bug, and it follows `bug-fix`. It reproduces the bug itself and narrows the cause by elimination. It writes a test that fails because of the defect, and it delegates the fix to a subagent with `Papel: correcao`. Then the commit gate asks for the red run before the green one.
+For example, you ask the agent to fix a bug, and it follows `bug-fix`. It reproduces the bug and narrows the cause by elimination. It writes a test that fails because of the defect, fixes the cause, and runs the same test again. Then the commit gate asks for the red run before the green one.
 
 ### Skills and agents
 

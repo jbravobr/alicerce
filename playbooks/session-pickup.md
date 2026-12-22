@@ -1,11 +1,14 @@
 ### Retomada de sessão
 
-**O ponto de retomada é seu. Leia a trilha anterior, não a refaça.**
+**Objetivo:** continuar de onde o trabalho parou, sem refazer o que está pronto.
 
-1. Localize a trilha anterior: a nota de retomada em `.audit/`, o `decisions.tsv`, se o projeto tem um, um transcript local ou uma branch enviada. Numa sessão nova, o hook de início de sessão informa o caminho e a data da nota de retomada mais recente. O usuário entra neste playbook pela skill `/alicerce:retomar`, que escolhe a nota e lê a trilha. Os transcripts deste workspace ficam em `~/.claude/projects/<slug>/<sessão>.jsonl`, e o hook de início de sessão informa o caminho da sessão atual. Leia só a pasta deste workspace. Não varra `~/.claude/projects/*/`: isso cruza fronteiras de workspace e lê conversas privadas de projetos não relacionados. Leia primeiro o panorama dos metadados e as últimas mensagens, depois volte procurando os pontos de decisão. Processe um transcript longo em um subagente e mantenha na thread principal só a linha do tempo reduzida.
-2. Reconstrua o estado operacional: a branch e a worktree, o que já entrou (`git log`, `git diff` contra a base), os todos abertos, as decisões tomadas. A trilha anterior é entrada com autoridade. Resista ao viés de rederivá-la.
-3. Compare feito e pendente. Confronte o que foi entregue com o que foi planejado, dê nome ao ponto de retomada, não rode de novo o repro anterior nem refaça trabalho concluído. Uma passada de "deixa eu verificar do zero" significa tratar a trilha como não confiável quando ela tem autoridade.
-4. Roteie o trabalho restante para o playbook correspondente e escolha o veredito: continuar a execução, entregar uma recomendação pronta, ratificar ou derrubar uma conclusão anterior, ou fazer o postmortem de uma execução que falhou. O playbook de retomada termina aqui. O playbook roteado é dono do resto.
-5. Verifique as alegações herdadas contra o objetivo original, no artefato real (princípio **Prove que funciona**). Um autorrelato anterior aprovado não é a prova.
+**A trilha:** a nota em `.audit/`, o `decisions.tsv`, se existe, o `git log` e o diff contra a base. O transcript é o último recurso. Leia só a pasta deste projeto em `~/.claude/projects/`: as outras têm conversas privadas de outros projetos.
 
-**Resposta:** onde o agente anterior parou, o que você herdou e o que refez (idealmente nada refeito), o ponto de retomada e o resultado.
+**Pronto quando:**
+
+- Você sabe o objetivo, o que já entrou, o que falta e as decisões tomadas.
+- Você comparou a nota com o estado real do git e apontou o que diverge.
+- O que a nota diz que funciona, e de que o próximo passo depende, foi conferido no artefato. O resto não se refaz.
+- O próximo passo tem nome e segue o playbook dele.
+
+**Resposta:** onde parou, o que diverge, o que falta e o próximo passo.
