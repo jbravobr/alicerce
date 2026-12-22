@@ -3,8 +3,6 @@ const os = require('os');
 const path = require('path');
 const { execFileSync } = require('child_process');
 const { raizDoProjeto } = require('./logs');
-const { lePapel, temEsforcoDoPapel } = require('./papeis');
-const { ehLeve, relatorioDe } = require('./achado');
 const { CONFIG, leProva, emRisco, ehOTeste, ehFocado, normaliza } = require('./prova');
 const conteudo = require('./conteudo');
 const desligado = require('./desligado');
@@ -175,7 +173,7 @@ const evento = {
 	mudanca: (ts, arquivo, origem) => ({ tipo: 'mudanca', ts, arquivo, origem }),
 	publicacao: (ts, comando) => ({ tipo: 'publicacao', ts, comando }),
 	commitDeSubagente: (ts, comando, origem) => ({ tipo: 'commit-de-subagente', ts, comando, origem }),
-	revisao: (ts, { id, agente, prompt, model, effort, concluido, leve = false }) => ({ tipo: 'revisao', ts, id, agente, prompt, model, effort, concluido, leve }),
+	revisao: (ts, { id, agente, prompt, model, concluido }) => ({ tipo: 'revisao', ts, id, agente, prompt, model, concluido }),
 	teste: (ts, passou, raiz, id, fim) => ({ tipo: 'teste', ts, passou, raiz, id, fim }),
 	focado: (ts, passou, raiz, comando) => ({ tipo: 'focado', ts, passou, raiz, comando }),
 	avaliacao: (ts, avalia, valida) => ({ tipo: 'avaliacao', ts, avalia, valida }),
@@ -185,8 +183,10 @@ const DESLIGADO = 'teste-desligado';
 const VALIDA_PELO = { propriedade: { rodou: 'evidencia', 'nao vale': 'motivo' }, mutacao: { rodou: 'evidencia', 'nao vale': 'motivo' }, [DESLIGADO]: { justificado: 'motivo' }, aceite: { 'nao vale': 'motivo' } };
 const justificou = (e) => e.tipo === 'avaliacao' && e.valida && e.avalia === DESLIGADO;
 const mudaOProjeto = (e) => e.tipo === 'mudanca' || e.tipo === 'commit-de-subagente';
-const temPapelDeRevisao = (prompt) => lePapel(prompt).papel === 'revisao';
-const ehRevisor = (e) => e.agente !== SICKO && temPapelDeRevisao(e.prompt) && temEsforcoDoPapel('revisao', e.effort);
+// O papel que o principal declara na primeira linha do prompt de um agente.
+const papelDe = (prompt) => semAcento(/^papel\s*:\s*(.*?)[\s.,;:!?]*$/iu.exec(prompt.replace(/[`*]/g, '').trim().split('\n')[0])?.[1] ?? '');
+const temPapelDeRevisao = (prompt) => papelDe(prompt) === 'revisao';
+const ehRevisor = (e) => e.agente !== SICKO && temPapelDeRevisao(e.prompt);
 
 // A ação de um comando. verbos: as publicações que o parser confirmou (commit,
 // merge, cherry-pick, revert, am, push e pr). brutos: as que só o texto bruto de
@@ -637,8 +637,7 @@ function avaliacoesDe(b, ts, r) {
 
 function comoRodou(entradas) {
 	const respostas = entradas.filter((e) => e.type === 'assistant' && /claude-[a-z]+/.test(e.message?.model));
-	const valores = (le) => [...new Set(respostas.map(le).filter(Boolean))].join('+');
-	return { model: valores((e) => /claude-([a-z]+)/.exec(e.message.model)[1]), effort: valores((e) => e.effort) };
+	return [...new Set(respostas.map((e) => /claude-([a-z]+)/.exec(e.message.model)[1]))].join('+');
 }
 
 // O arquivo repete chamadas, uma cópia sem timestamp: conta cada id uma vez.
@@ -680,8 +679,7 @@ function linhaDoTempo(principal, subagentes, raizes, teste, focado) {
 		if (b.name === 'Agent' && origem === 'principal') {
 			const concluido = Boolean(r) && !r.erro && !r.texto.trimStart().startsWith('Async agent launched') ? r.ts : (!r?.erro && notificados.get(b.id)) || null;
 			const doAgente = ateAConclusao(b.id, concluido);
-			const { model, effort } = comoRodou(doAgente);
-			return evento.revisao(ts, { id: b.id, agente: String(input.subagent_type || ''), prompt: String(input.prompt || ''), model: model || String(input.model || ''), effort, concluido, leve: ehLeve(relatorioDe(doAgente)) });
+			return evento.revisao(ts, { id: b.id, agente: String(input.subagent_type || ''), prompt: String(input.prompt || ''), model: comoRodou(doAgente) || String(input.model || ''), concluido });
 		}
 		return null;
 	};
@@ -708,18 +706,9 @@ function linhaDoTempo(principal, subagentes, raizes, teste, focado) {
 	return eventos;
 }
 
-function correcaoReprovada(eventos) {
-	const inicio = eventos.reduce((m, e) => (e.tipo === 'publicacao' && tem(analisa(e.comando), GRAVA) ? Math.max(m, e.ts) : m), -Infinity);
-	const concluidos = eventos.filter((e) => e.tipo === 'revisao' && e.concluido && e.ts > inicio);
-	const correcoes = concluidos.filter((e) => lePapel(e.prompt).papel === 'correcao');
-	const revisoes = concluidos.filter((r) => ehRevisor(r) && correcoes.some((c) => c.concluido <= r.ts));
-	const quitada = (grave) => correcoes.some((c) => c.ts >= grave.concluido && revisoes.some((r) => r.leve && r.ts >= c.concluido));
-	return revisoes.some((r) => !r.leve && !quitada(r));
-}
-
 const ultimo = (eventos, vale) => eventos.reduce((m, e) => (vale(e) ? Math.max(m, e.ts) : m), -Infinity);
 const ehLeitura = (e) => e.tipo === 'revisao' && e.concluido && ehRevisor(e) && ['opus', 'fable'].includes(e.model.toLowerCase());
-const delegouCorrecao = (e) => e.tipo === 'revisao' && e.concluido && lePapel(e.prompt).papel === 'correcao';
+const delegouCorrecao = (e) => e.tipo === 'revisao' && e.concluido && /^correcao(?![\p{L}-])/u.test(papelDe(e.prompt));
 
 function riscoDesde(janela, arquivos, risco) {
 	if (!risco.length) return null;
@@ -924,10 +913,6 @@ function raizesDoRepositorio(cwd) {
 	return raizes;
 }
 
-function reprovouACorrecao(transcript, cwd) {
-	return correcaoReprovada(linhaDoTempo(linhasJson(transcript), leSubagentes(transcript).transcripts, raizesDoRepositorio(cwd)));
-}
-
 function registraSuite(entrada) {
 	const cwd = entrada.cwd || process.cwd();
 	const raiz = raizDoProjeto(cwd);
@@ -1104,4 +1089,4 @@ function principal() {
 
 if (require.main === module) principal();
 
-module.exports = { analisa, desembrulha, linhaDoTempo, decide, correcaoReprovada, reprovouACorrecao, evento, publica, tem };
+module.exports = { analisa, desembrulha, linhaDoTempo, decide, evento, publica, tem };

@@ -32,7 +32,7 @@ O número 4 costuma ser um script pequeno que importa a mesma biblioteca que o p
 3. Olhe onde o `grep` para. Leia o código-fonte da biblioteca que a mudança chama, e confira a versão fixada e qualquer patch local. Descubra quando cada coisa roda: microtarefas, desmontagem, a ordem dos hooks do Claude Code e o shell que roda o comando. Siga o que uma busca por símbolo perde: o JSON que uma API devolve, uma coluna do banco, um formato serializado, outra linguagem que lê os mesmos bytes, uma feature flag e o código três chamadas adiante. Numa mudança de hook ou de regra, siga também o transcript JSONL que outro hook lê, o teto de 10.000 caracteres da saída de hook e o fim de linha CRLF.
 4. Seja honesto sobre cada risco. Dê a ele uma chance real de acontecer e um custo real se acontecer. Mantenha os riscos que você confirmou. Liste à parte os que você conferiu e descartou. Cite um `arquivo:linha` real. Uma busca que não acha nada também é resposta. Nunca invente quem chama nem uma API.
 5. Prove o fato. Escreva um script ou um teste que roda o código real, rode, e cole o que aconteceu.
-6. Numa mudança grande ou ampla, rode uma leitura: uma chamada `Agent` do tipo `general-purpose` com `model` igual a `opus`. O prompt abre com `Papel: revisao` e traz o objetivo, o diff e o caminho deste `SKILL.md`. Ele pede cada risco confirmado como um `### Achado`, porque o hook recusa o relatório de `revisao` fora do formato de achado.
+6. Numa mudança grande ou ampla, rode uma leitura: uma chamada `Agent` do tipo `general-purpose` com `model` igual a `opus`. O prompt abre com `Papel: revisao` e traz o objetivo, o diff e o caminho deste `SKILL.md`. Ele pede, para cada risco confirmado, o local, o comando que o prova com a saída, a correção e a gravidade.
 
 Se a mudança toca um caminho de `risco` do `.claude/alicerce.json`, a leitura do passo 6 é a leitura que o playbook **Antes do commit** pede. Não rode outra.
 
@@ -46,6 +46,6 @@ Se a mudança toca um caminho de `risco` do `.claude/alicerce.json`, a leitura d
 
 Escreva pela skill **alicerce:technical-writing** e cite código real. Tire tudo o que é privado antes de o texto ir para um lugar público.
 
-Grave no log uma linha com o fato de segurança e o número a que ele chegou. A coluna `evidence` traz o caminho do script da prova.
+Na resposta, diga o fato de segurança, o número a que ele chegou e o caminho do script da prova.
 
 **Resposta.** O relatório acima, com o fato de segurança provado ou marcado `não provado`.

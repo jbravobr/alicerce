@@ -1,15 +1,11 @@
-// Hook SessionStart. Informa ao modelo a sessão, o transcript e o estado do
-// decisions.tsv do diretório de trabalho. Com --start (sessão nova), grava a
-// linha `start` quando o log já tem linhas. Quem escreve a linha é o log.js,
-// para o formato ter uma única fonte.
+// Hook SessionStart. Informa ao modelo a sessão, o transcript, o caminho do log
+// de decisões e, com --start (sessão nova), a nota de retomada mais recente.
 // Qualquer falha sai com código 0: o hook nunca derruba a sessão.
 
 const fs = require('fs');
 const path = require('path');
-const { execFileSync } = require('child_process');
 const { raizDoProjeto, nomeSeguroParaPrompt } = require('./logs');
 
-const LOG_JS = path.join(__dirname, '..', 'scripts', 'log.js');
 const sessaoNova = process.argv.includes('--start');
 
 function notaMaisRecente(raiz) {
@@ -38,36 +34,9 @@ try {
 
 	const cwd = raizDoProjeto(evento.cwd || process.cwd());
 	const sessao = evento.session_id || 'desconhecida';
-	const log = path.join(cwd, 'decisions.tsv');
 	const saida = [`alicerce: sessão ${sessao}`];
 	if (evento.transcript_path) saida.push(`transcript: ${evento.transcript_path}`);
-	saida.push(`log: ${log}`);
-
-	let linhas = [];
-	if (fs.existsSync(log)) {
-		linhas = fs.readFileSync(log, 'utf8').split('\n').filter((l) => l.trim() !== '');
-		if (linhas.length > 0 && linhas[0].startsWith('ts\t')) linhas = linhas.slice(1);
-	}
-
-	if (linhas.length === 0) {
-		saida.push(`decisions.tsv: sem linhas em ${cwd}. A primeira decisão registrada cria o log.`);
-	} else {
-		const primeira = linhas[0].split('\t')[0];
-		const ultima = linhas[linhas.length - 1].split('\t')[0];
-		saida.push(`decisions.tsv: ${linhas.length} linhas, de ${primeira} a ${ultima}.`);
-
-		// Sem session_id não há execução a delimitar.
-		if (sessaoNova && evento.session_id) {
-			execFileSync(process.execPath, [
-				LOG_JS, log, 'start',
-				`sessão nova; as linhas de ${primeira} a ${ultima} não são desta sessão`,
-				'delimitar o que esta sessão escreveu',
-				`sessão ${sessao}`,
-				'iniciada',
-			], { stdio: 'ignore', timeout: 20000 });
-			saida.push('O hook gravou a linha `start` desta sessão. Não grave outra agora.');
-		}
-	}
+	saida.push(`log: ${path.join(cwd, 'decisions.tsv')}`);
 
 	if (sessaoNova) {
 		const nota = notaMaisRecente(cwd);

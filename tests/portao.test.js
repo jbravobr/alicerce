@@ -110,9 +110,9 @@ for (const [comando, esperado, dialeto] of [
 	['Select-String -Path README.md -Pattern "git push"', 'nada'],
 	[`node ${path.join(__dirname, '..', 'scripts', 'log.js').replace(/\\/g, '/')} decisions.tsv F1 "git commit -a só depois do painel" w e r`, 'nada'],
 	[`node ${path.join(__dirname, '..', 'scripts', 'log.js')} decisions.tsv F1 "git commit -a só depois do painel" w e r`, 'nada', 'powershell'],
-	[`node "${path.join(__dirname, '..', 'scripts', 'fechamento.js').replace(/\\/g, '/')}" s1 principal nao-fez "git commit" "o usuário pediu sem commit"`, 'nada'],
-	[`node "${path.join(__dirname, '..', 'scripts', 'fechamento.js').replace(/\\/g, '/')}" s1 a1 nao-fez "git push e gh pr create" "ficam com o principal"`, 'nada'],
-	[`node "${path.join(__dirname, '..', 'scripts', 'fechamento.js')}" s1 principal pulou "git commit do decisions.tsv" "depois"`, 'nada', 'powershell'],
+	[`node "${path.join(__dirname, '..', 'scripts', 'log.js').replace(/\\/g, '/')}" s1 principal nao-fez "git commit" "o usuário pediu sem commit"`, 'nada'],
+	[`node "${path.join(__dirname, '..', 'scripts', 'log.js').replace(/\\/g, '/')}" s1 a1 nao-fez "git push e gh pr create" "ficam com o principal"`, 'nada'],
+	[`node "${path.join(__dirname, '..', 'scripts', 'log.js')}" s1 principal pulou "git commit do decisions.tsv" "depois"`, 'nada', 'powershell'],
 	['bash deploy.sh', 'nada'],
 	['git add decisions.tsv && git commit -m "chore: trilha" 2>&1', 'publica commit msg=chore: trilha'],
 	['git commit -m "chore: trilha" 2>/dev/null', 'publica commit msg=chore: trilha'],
@@ -287,7 +287,13 @@ const AVALIADO = [avaliou(1000, 'propriedade'), avaliou(1000, 'mutacao')];
 const focado = (min, passou, comando = 'npx vitest run a.test.js', raiz) => evento.focado(T(min), passou, raiz, comando);
 const fatosCom = (mais) => ({ ...SEM_FATOS, ...mais });
 const veredito = (r) => (r.libera ? 'libera' : `nega: ${r.falta.join(', ')}`);
+const PAPEIS_DE_REVISAO = ['Papel: revisao', 'papel: Revisão.', 'Papel: revisão'.normalize('NFD'), '**Papel:** `revisao`', '\n\n  Papel : revisao  '];
+const OUTROS_PAPEIS = ['Papel: revisao e correcao', 'Papel: revisao do diff', 'Papel:', 'Objetivo: x\nPapel: revisao', 'sem papel'];
+const PAPEIS_DE_CORRECAO = ['Papel: correcao', 'Papel: correção'.normalize('NFD'), 'Papel: correcao do achado 1'];
 for (const [nome, eventos, acao, fatos, esperado] of [
+	...PAPEIS_DE_REVISAO.map((p) => [`leitura com ${JSON.stringify(p)}`, [risco(1), verde(2), agente(3, { prompt: `${p}\nleia` })], COMMIT, SEM_FATOS, 'libera']),
+	...OUTROS_PAPEIS.map((p) => [`não é leitura: ${JSON.stringify(p)}`, [risco(1), verde(2), agente(3, { prompt: `${p}\nleia` })], COMMIT, SEM_FATOS, 'nega: leitura']),
+	...PAPEIS_DE_CORRECAO.map((p) => [`correção delegada com ${JSON.stringify(p)}`, [mudanca(1), agente(2, { prompt: `${p}\ncorrija` }), verde(3)], COMMIT, SEM_FATOS, 'nega: vermelho']),
 	['nada mudou, nada a provar', [], COMMIT, SEM_FATOS, 'libera'],
 	['mudança sem teste', [mudanca(1)], COMMIT, SEM_FATOS, 'nega: verde'],
 	['mudança com teste verde', [mudanca(1), verde(2)], COMMIT, SEM_FATOS, 'libera'],
@@ -329,7 +335,6 @@ for (const [nome, eventos, acao, fatos, esperado] of [
 	['risco com leitura', [risco(1), verde(2), agente(3)], COMMIT, SEM_FATOS, 'libera'],
 	['risco com leitura em fable', [risco(1), verde(2), agente(3, { model: 'Fable' })], COMMIT, SEM_FATOS, 'libera'],
 	['risco com leitura em sonnet', [risco(1), verde(2), agente(3, { model: 'sonnet' })], COMMIT, SEM_FATOS, 'nega: leitura'],
-	['risco com leitura de effort baixo', [risco(1), verde(2), agente(3, { effort: 'medium' })], COMMIT, SEM_FATOS, 'nega: leitura'],
 	['risco com agente de outro papel', [risco(1), verde(2), agente(3, { prompt: 'Papel: verificacao\nx' })], COMMIT, SEM_FATOS, 'nega: leitura'],
 	['risco em que o sicko não vale como leitura', [risco(1), verde(2), agente(3, { agente: 'alicerce:comment-sicko' })], COMMIT, SEM_FATOS, 'nega: leitura'],
 	['risco com leitura não concluída', [risco(1), verde(2), agente(3, { concluido: null })], COMMIT, SEM_FATOS, 'nega: leitura'],
@@ -1118,7 +1123,6 @@ for (const [nome, rodou, esperado] of [
 	['opus e high', { model: 'claude-opus-5-5', effort: 'high' }, 'livre'],
 	['opus e max', { model: 'claude-opus-5-5', effort: 'max' }, 'livre'],
 	['sonnet', { model: 'claude-sonnet-5-5' }, 'deny'],
-	['opus e medium', { model: 'claude-opus-5-5', effort: 'medium' }, 'deny'],
 ]) {
 	const antes = editaRisco();
 	const chamou = uso('Agent', { subagent_type: 'general-purpose', prompt: 'Papel: revisao\nleia o diff', model: 'opus' });

@@ -33,7 +33,7 @@ const comandos = (s) => Object.values(s.hooks || {}).flat().flatMap((g) => g.hoo
 // Uma instalação da v2: CLAUDE.md, skills, agentes e hooks no settings.json.
 function v2(h, { skillMexida = false } = {}) {
 	fs.writeFileSync(em(h, 'CLAUDE.md'), '# Alicerce de engenharia\n\nregras\n');
-	for (const s of ['technical-writing', 'no-comments', 'show-me-your-work']) {
+	for (const s of ['technical-writing', 'no-comments']) {
 		fs.mkdirSync(em(h, path.join('skills', s)), { recursive: true });
 		fs.copyFileSync(path.join(REPO, 'skills', s, 'SKILL.md'), em(h, path.join('skills', s, 'SKILL.md')));
 	}
@@ -57,6 +57,16 @@ function v2(h, { skillMexida = false } = {}) {
 	}, null, 2));
 }
 
+// Skill da v2 que o plugin não traz mais: não há com o que comparar, então fica e o usuário é avisado.
+{
+	const antiga = casa();
+	fs.mkdirSync(em(antiga, 'skills/show-me-your-work'), { recursive: true });
+	fs.writeFileSync(em(antiga, 'skills/show-me-your-work/SKILL.md'), 'x\n');
+	const { saida } = roda(antiga, '--migrar-para-plugin');
+	espera('migra: skill que saiu do plugin fica, com aviso', String(existe(antiga, 'skills/show-me-your-work') && saida.includes('show-me-your-work está diferente')), 'true');
+	fs.rmSync(antiga, { recursive: true, force: true });
+}
+
 // Migração de uma v2 completa.
 let h = casa();
 v2(h);
@@ -72,7 +82,7 @@ espera('migra: regra de leitura do alicerce sai', JSON.stringify(s.permissions.a
 espera('migra: deny mantido', JSON.stringify(s.permissions.deny), '["Read(.env)"]');
 espera('migra: settings anterior guardado', String(existe(h, 'settings.json.antes-do-plugin')), 'true');
 espera('migra: CLAUDE.md do alicerce renomeado', `${existe(h, 'CLAUDE.md')}/${existe(h, 'CLAUDE.md.antes-do-plugin')}`, 'false/true');
-espera('migra: skills iguais apagadas', String(['technical-writing', 'no-comments', 'show-me-your-work'].some((x) => existe(h, path.join('skills', x)))), 'false');
+espera('migra: skills iguais apagadas', String(['technical-writing', 'no-comments'].some((x) => existe(h, path.join('skills', x)))), 'false');
 espera('migra: agentes iguais apagados', String(['technical-writer', 'comment-sicko'].some((x) => existe(h, path.join('agents', `${x}.md`)))), 'false');
 espera('migra: agente alheio mantido', String(existe(h, 'agents/general-purpose.md')), 'true');
 espera('check depois: limpo', String(roda(h, '--check-plugin').status), '0');
