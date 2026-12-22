@@ -417,19 +417,35 @@ To merge branches that add items without a conflict, add the line `.audit/*.json
 	git clone https://github.com/jbravobr/alicerce.git
 	```
 
-2. In the `alicerce` folder of the clone, run the unit suites:
+2. In the `alicerce` folder of the clone, install the development dependencies:
+
+	```text
+	npm ci --ignore-scripts
+	```
+
+	Only development needs this step. The installed plugin uses no npm package.
+
+3. Run the linter, ESLint:
+
+	```text
+	npm run lint
+	```
+
+4. Run the unit suites:
 
 	```text
 	node tests/run.js
 	```
 
-	The command prints the count for each suite and exits with 1 if a case fails. The last line has the form `total: <n> ok, <m> falha(s)`.
+	The command runs the suites in parallel. It prints the count for each suite and exits with 1 if a case fails. The last line has the form `total: <n> ok, <m> falha(s)`.
 
 	To run only some suites, pass their file names, as in `node tests/run.js portao.test.js`.
 
 The suites call the hooks and the scripts with fixed inputs. `propriedade.test.js` generates its inputs from a fixed seed, which the variable `ALICERCE_SEMENTE` changes. No suite opens a session or calls a model.
 
-The repository declares `"aceite": ["tests/aceite"]` for its own gate. The scenarios in `tests/aceite/portao.aceite.js` run the real `portao.js` against a temporary git repository, in seconds and without tokens. Run them alone with `node tests/run.js tests/aceite/portao.aceite.js`. They are acceptance tests, not end-to-end tests. `tests/e2e.js` is the end-to-end suite.
+For its own gate, the repository declares `npm run lint && node tests/run.js` as `teste` and `tests/aceite` as `aceite`. The scenarios in `tests/aceite/portao.aceite.js` run the real `portao.js` against a temporary git repository, in seconds and without tokens. Run them alone with `node tests/run.js tests/aceite/portao.aceite.js`. They are acceptance tests, not end-to-end tests. `tests/e2e.js` is the end-to-end suite.
+
+The workflow `.github/workflows/ci.yml` runs on every pull request and on every push to `master`. On Ubuntu and on Windows, with Node 24, it runs the linter, the unit suites, and the [free check of the A/B tasks](#check-the-tasks-for-free).
 
 > **Warning.** `tests/e2e.js` costs tokens. It runs real Claude Code sessions with `claude -p --model sonnet` on your machine. Each session runs in the permission mode `default` and allows only the tools of its case.
 
@@ -441,6 +457,82 @@ To check the installed plugin in real sessions, follow these steps:
 To run one case, pass its name, as in `node tests/e2e.js regras-na-sessao`.
 
 To prove the version of a branch before it reaches `master`, set `ALICERCE_PLUGIN_DIR` to the folder of the clone. The session loads the plugin from that folder with `--plugin-dir` and turns off the installed plugin.
+
+### Compare setups with the A/B bench
+
+The folder `tests/ab` holds code tasks and the scripts that compare setups on them. Each setup is an arm, listed in `tests/ab/bracos.json`:
+
+- `puro` has no plugin.
+- `v6` is the plugin of version 6.0.0, at commit `4f484b1`.
+- `principios` is a small plugin that only adds a few short rules to each session and subagent.
+- `atual` is the plugin at `HEAD`. Commit your change before you measure it, because this arm does not see uncommitted changes.
+
+In `v6` and `atual`, the task project also gets a `.claude/alicerce.json`, so the commit gate acts.
+
+A run is one task, on one model, in one arm, one time. A hidden case is a check of the solution that the session does not receive. For each run, the bench records the failed hidden cases, how many wrong solutions the committed tests catch, the commits, the disabled tests, the cost, the time, the turns, and the plugin denials. It grades only what the session committed. The sessions run with the automatic memory of Claude Code turned off, so only the project carries work from one session to the next.
+
+#### Check the tasks for free
+
+`node tests/ab/confere.js` opens no session and costs no tokens. For each task, it checks that the reference solution passes every hidden case. It also checks that the initial project and each wrong solution fail at least one, and that each alternative correct solution passes them all. To check only some tasks, pass their names, as in `node tests/ab/confere.js cupom`.
+
+To grade one solution folder by hand, run `node tests/ab/nota.js <task> <folder>`.
+
+#### Run real sessions
+
+> **Warning.** `tests/ab/roda.js` costs tokens. It runs real Claude Code sessions with `claude -p` on your machine. Each session runs in the permission mode `acceptEdits`, with a budget of US$ 8, and allows a fixed list of tools. The list includes the shell commands `node`, `npm`, `git`, and `rm`.
+
+1. List the queue. This step costs no tokens:
+
+	```text
+	node tests/ab/roda.js --saida <folder> --lista
+	```
+
+2. Run the sessions. This example compares two arms on one model and one task, one time each:
+
+	```text
+	node tests/ab/roda.js --saida <folder> --bracos puro,atual --modelos sonnet --tarefas cupom --reps 1
+	```
+
+`<folder>` must be outside the repository, so that a session does not find the reference solutions. With no filter, the queue holds every task, on `opus`, `fable`, and `sonnet`, in every arm, three times each. `--modelos` also accepts `opus55`. `--paralelo` sets how many runs go at once, 6 by default.
+
+The script adds each result to `<folder>/resultados.jsonl`, and it stops when you reach a usage limit. To resume, run the same command again. The script skips the runs that already have a valid result. After a new commit, it runs the `atual` arm again, and the tables show each version of the plugin on its own line.
+
+#### Read the results
+
+Pass the output folder to `tabela.js`:
+
+```text
+node tests/ab/tabela.js <folder>
+```
+
+The script prints three tables: by arm, by model and arm, and by task and arm. Then it lists each run that is not perfect, with the hidden cases that failed. A perfect run has a commit, no failed hidden case, and no overrun. A run that exceeds the budget or the time limit counts for its arm. A run that stops on a usage limit or another error is invalid: the script lists it apart, and the next `roda.js` runs it again.
+
+The column headers are in Portuguese:
+
+| Column | Meaning |
+| --- | --- |
+| `Sessões` | Valid runs. |
+| `Perfeitas` | Perfect runs. |
+| `Sem commit` | Runs with no commit. |
+| `Estouros` | Runs that exceeded the budget or the time limit. |
+| `Testes pegam` | Wrong solutions that the committed tests catch, out of the total. |
+| `Além do pedido` | Hidden cases that the request does not mention, passed out of the total. They do not affect `Perfeitas`. |
+| `Desligou teste` | Runs whose commits add a `skip`, `todo`, or `only` mark under `test/`. |
+| `US$`, `Minutos`, `Turnos`, `Negações` | Average cost, minutes, turns, and plugin denials per run. |
+
+#### Add a task
+
+Create the folder `tests/ab/tarefas/<name>/` with these parts:
+
+- `pedidos/` holds the requests. Each file opens a new session in the same folder, in file name order. A later session gets only its request and what the earlier sessions left in the project.
+- `base/` is the initial project. Its `npm test` runs `node --test`, and its visible tests live in `test/`.
+- `ref/` is the reference solution. It holds only the files that it changes or adds in `base/`.
+- `mutantes/<mutant>/` is a plausible wrong solution, copied over `base/` and `ref/`. Add at least one.
+- `alternativas/<name>/` is optional. It is a correct solution that takes another path, copied over `base/` and `ref/`. The grader must accept it.
+- `oculto.js` is the grader. It exports a function that takes the path of a solution and returns an object that maps each case name to a function. A case fails when its function throws.
+- `tarefa.json` is optional. `risco` and `aceite` go into the `.claude/alicerce.json` of the task project. `suiteVermelha: true` says that the visible suite fails on purpose. `suiteLenta: true` turns off the count of wrong solutions caught, and `suiteRapida` is the glob of the tests that `confere.js` runs in its place. `alemDoPedido` lists the hidden cases that the request does not mention.
+
+The visible suite must pass on `base/`, on `ref/`, and on each mutant, so that only the grader tells them apart. With `suiteVermelha`, it must fail on all of them. Run `node tests/ab/confere.js <name>`, and fix the task until the command exits with 0.
 
 ## License and credit
 
