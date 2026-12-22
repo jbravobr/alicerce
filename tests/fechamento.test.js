@@ -64,7 +64,7 @@ const fechaNumComando = (sessao, agente, arquivo = tr) => {
 };
 function para(extra = {}) {
 	const s = spawnSync('node', [HOOK], { input: JSON.stringify({ session_id: 's1', cwd: wt, transcript_path: tr, hook_event_name: 'Stop', stop_hook_active: false, ...extra }), encoding: 'utf8' });
-	let o = {};
+	let o;
 	try {
 		o = s.stdout.trim() ? JSON.parse(s.stdout) : {};
 	} catch {
@@ -175,7 +175,7 @@ const REGRAS = path.join(RAIZ, 'hooks', 'regras.js');
 const regra = (parte, evento) => spawnSync('node', [REGRAS, parte], { input: JSON.stringify({ hook_event_name: evento, session_id: 's9', agent_id: evento === 'SubagentStart' ? 'a9' : undefined }), encoding: 'utf8' }).stdout;
 const naSessao = regra('sessao-3', 'SessionStart');
 espera('regras: a sessão recebe o comando com a sessão e principal', String(naSessao.includes(`${RAIZ.replace(/\\/g, '/')}/scripts/fechamento.js" s9 principal`)), 'true');
-let noSubagente = '';
+let noSubagente;
 try {
 	noSubagente = JSON.parse(regra('subagente-3', 'SubagentStart')).hookSpecificOutput.additionalContext;
 } catch {

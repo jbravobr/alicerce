@@ -5,7 +5,6 @@
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
-const crypto = require('crypto');
 const { spawnSync } = require('child_process');
 
 const CABECALHO = 'ts\tphase\tdecision\twhy\tevidence\tresult\n';
@@ -15,10 +14,6 @@ function pasta(comLog) {
 	const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'alicerce-e2e-'));
 	if (comLog) fs.writeFileSync(path.join(dir, 'decisions.tsv'), CABECALHO + LINHA);
 	return dir;
-}
-
-function hash(arquivo) {
-	return fs.existsSync(arquivo) ? crypto.createHash('sha256').update(fs.readFileSync(arquivo)).digest('hex').slice(0, 16) : 'ausente';
 }
 
 // Cada caso libera só as ferramentas de que precisa; o resto é negado.
@@ -36,7 +31,7 @@ function claude(dir, prompt, ferramentas = '') {
 		encoding: 'utf8',
 		timeout: 600000,
 	});
-	let saida = {};
+	let saida;
 	try {
 		saida = JSON.parse(r.stdout);
 	} catch {

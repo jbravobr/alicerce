@@ -52,7 +52,7 @@ const NOME_DE_LOG = /^(?:decisions\.tsv|\.audit[\\/][^\\/]+\.tsv)$/i;
 function restauraViolados(raiz) {
 	const resultado = { restaurados: [], erros: [], falhou: new Set() };
 	const pasta = pastaDasCopias(raiz);
-	let nomes = [];
+	let nomes;
 	try {
 		nomes = fs.readdirSync(pasta);
 	} catch {
