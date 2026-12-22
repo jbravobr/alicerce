@@ -17,7 +17,7 @@ A prova do projeto está em `.claude/alicerce.json`: `teste` prova tudo, `focado
 
 **Armadilhas:**
 
-- Teste que já falhava sem a sua mudança: não conserte nem desligue. Se o hook negar o commit, deixe o trabalho sem commit e dê ao usuário o comando com `!` na frente.
+- Teste que já falhava sem a sua mudança: não conserte nem desligue. O hook aceita o commit com quatro provas: a suíte rodada sem a mudança, a suíte rodada com ela, o teste focado verde e a linha `suite-vermelha` no log, com o nome do teste que falha na evidência. Rode a suíte em primeiro plano: em segundo plano ou com a saída cortada, ela não serve de prova. O jeito barato é rodar o `teste` antes de editar. Sem as provas, deixe o trabalho sem commit e dê ao usuário o comando com `!` na frente.
 - Escrever arquivo e fazer o commit no mesmo comando: o hook nega. Use dois comandos.
 - Mudança no que o git ignora, como dependências ou banco: o hook não vê. Rode o `teste` de novo.
 

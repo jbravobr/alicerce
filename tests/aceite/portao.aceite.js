@@ -67,9 +67,19 @@ function projeto(config) {
 			usa('Agent', { subagent_type: 'general-purpose', model: 'opus', prompt: 'Papel: revisao\nleia o diff' }, 'nenhum achado');
 			return passos;
 		},
+		noDisco(arquivo, texto) {
+			grava(arquivo, texto);
+			return passos;
+		},
+		suite(passou, saida) {
+			const entrada = { session_id: 's', transcript_path: `${raiz}.jsonl`, cwd: raiz, hook_event_name: 'PreToolUse', tool_name: 'Bash', tool_use_id: `toolu_${ids + 1}`, tool_input: { command: 'npm test' } };
+			spawnSync('node', [PORTAO], { input: JSON.stringify(entrada), encoding: 'utf8' });
+			usa('Bash', { command: 'npm test' }, passou ? saida : `Exit code 1\n${saida}`, !passou);
+			return passos;
+		},
 		suiteVerde: () =>passos.roda('npm test', true),
-		registra(fase, resultado, motivo) {
-			usa('Bash', { command: `node ${LOG_JS} decisions.tsv ${fase} "avaliei" "${motivo}" "-" "${resultado}"` }, '');
+		registra(fase, resultado, motivo, evidencia = '-') {
+			usa('Bash', { command: `node ${LOG_JS} decisions.tsv ${fase} "avaliei" "${motivo}" "${evidencia}" "${resultado}"` }, '');
 			return passos;
 		},
 		avalia: () => passos.registra('propriedade', 'não vale', 'só texto').registra('mutacao', 'não vale', 'só texto'),
@@ -262,6 +272,93 @@ const naRede = projeto(COM_ACEITE).edita('src/a.js', '2\n').editaFora('\\\\192.0
 const inicio = Date.now();
 const decisaoNaRede = semVerde(naRede.publica('git commit -m "chore: x"'));
 cenario('um arquivo num servidor de rede fora do ar não atrasa o portão', `${decisaoNaRede} ${Date.now() - inicio < 10000 ? 'a tempo' : 'tarde'}`, 'negado a tempo');
+
+const FALHA_ALHEIA = 'feriado na sexta cai na segunda';
+const FOCADO = 'npx vitest run src/a.test.js';
+const comVermelha = (p, evidencia = FALHA_ALHEIA) => p.registra('suite-vermelha', 'justificado', 'a falha é de outro módulo', evidencia);
+const vermelhaDesdeAntes = () => projeto(COM_ACEITE).suite(false, `x ${FALHA_ALHEIA}`).edita('src/a.js', '2\n').suite(false, `1 falha: ${FALHA_ALHEIA}`);
+const REFACTOR = 'git commit -m "refactor: x"';
+
+cenario(
+	'com a suíte já vermelha sem a mudança, o commit passa com o teste focado verde e o motivo registrado',
+	comVermelha(vermelhaDesdeAntes().roda(FOCADO, true)).publica(REFACTOR).decisao,
+	'livre',
+);
+
+cenario(
+	'a prova de que a suíte já estava vermelha pode vir depois, com a mudança guardada',
+	comVermelha(projeto(COM_ACEITE)
+		.edita('src/a.js', '2\n').roda(FOCADO, true).suite(false, FALHA_ALHEIA)
+		.noDisco('src/a.js', '1\n').suite(false, FALHA_ALHEIA)
+		.noDisco('src/a.js', '2\n')).publica(REFACTOR).decisao,
+	'livre',
+);
+
+for (const [falta, montado] of [
+	['o motivo registrado', () => vermelhaDesdeAntes().roda(FOCADO, true)],
+	['o teste focado', () => comVermelha(vermelhaDesdeAntes())],
+	['o teste focado verde', () => comVermelha(vermelhaDesdeAntes().roda(FOCADO, true).roda(FOCADO, false))],
+	['a suíte rodada sem a mudança', () => comVermelha(projeto(COM_ACEITE).edita('src/a.js', '2\n').suite(false, FALHA_ALHEIA).roda(FOCADO, true))],
+	['a suíte rodada com a mudança', () => comVermelha(projeto(COM_ACEITE).suite(false, FALHA_ALHEIA).edita('src/a.js', '2\n').roda(FOCADO, true))],
+	['o mesmo teste falhando sem a mudança', () => comVermelha(projeto(COM_ACEITE).suite(false, 'outro teste').edita('src/a.js', '2\n').suite(false, FALHA_ALHEIA).roda(FOCADO, true))],
+	['a suíte vermelha sem a mudança', () => comVermelha(projeto(COM_ACEITE).suite(true, FALHA_ALHEIA).edita('src/a.js', '2\n').suite(false, FALHA_ALHEIA).roda(FOCADO, true))],
+	['o nome do teste que falha', () => comVermelha(vermelhaDesdeAntes().roda(FOCADO, true), '-')],
+]) cenario(`com a suíte vermelha, o commit sem ${falta} é negado`, semVerde(montado().publica(REFACTOR)), 'negado');
+
+const comSaidas = (antes, agora) => comVermelha(projeto(COM_ACEITE).suite(false, antes).edita('src/a.js', '2\n').suite(false, agora).roda(FOCADO, true));
+for (const [executor, antes, agora, nova] of [
+	['node', `✖ ${FALHA_ALHEIA} (1.2ms)\nℹ fail 1`, `✔ mostra failed na tela (2ms)\n✖ ${FALHA_ALHEIA} (30.1ms)\nℹ fail 1`, '✖ soma (1ms)'],
+	['pytest', `FAILED tests/a.py::t1 - ${FALHA_ALHEIA}\n=== 1 failed, 2 passed in 0.02s ===`, `FAILED tests/a.py::t1 - ${FALHA_ALHEIA}\n== 1 failed, 12 passed in 10.31s ==`, 'FAILED tests/a.py::t2 - soma'],
+	['go', `--- FAIL: ${FALHA_ALHEIA} (0.00s)\nFAIL`, `--- FAIL: ${FALHA_ALHEIA} (1.20s)\nFAIL`, '--- FAIL: TestSoma (0.00s)'],
+	['mocha', `  1 failing\n    1) ${FALHA_ALHEIA}`, `  1 failing\n    1) ${FALHA_ALHEIA}`, '    2) soma dois números'],
+	['dotnet em português', `  Com falha ${FALHA_ALHEIA} [10 ms]\nCom falha! – Com falha: 1, Aprovado: 1`, `  Com falha ${FALHA_ALHEIA} [22 ms]\nCom falha! – Com falha: 1, Aprovado: 2`, '  Com falha Soma [1 ms]'],
+	['vitest', ` ❯ a.test.js (1 test | 1 failed) 4ms\n   × ${FALHA_ALHEIA} 3ms\n Tests  1 failed (1)`, ` ❯ a.test.js (2 tests | 1 failed) 9ms\n   × ${FALHA_ALHEIA} 5ms\n Tests  1 failed | 1 passed (2)`, '   × soma 1ms'],
+	['jest', `  ● ${FALHA_ALHEIA}\nTests:       1 failed, 1 total`, `  ● ${FALHA_ALHEIA}\nTests:       1 failed, 1 passed, 2 total`, '  ● soma'],
+	['pytest com um só teste', `FAILED a.py::t1 - assert <Obj object at 0x01A> ${FALHA_ALHEIA}\n=== 1 failed in 0.02s ===`, `FAILED a.py::t1 - assert <Obj object at 0x02B> ${FALHA_ALHEIA}\n=== 1 failed, 1 passed in 0.07s ===`, 'FAILED a.py::t2 - soma'],
+	['cargo sem parar na primeira falha', `test ${FALHA_ALHEIA} ... FAILED\nerror: test failed, to rerun pass \`--lib\`\nerror: 1 target failed:`, `test ${FALHA_ALHEIA} ... FAILED\nerror: test failed, to rerun pass \`--lib\`\nerror: 1 target failed:`, 'test soma ... FAILED'],
+]) {
+	cenario(`com a suíte já vermelha no ${executor}, a mesma falha não impede o commit`, comSaidas(antes, agora).publica(REFACTOR).decisao, 'livre');
+	cenario(`com a suíte já vermelha no ${executor}, uma falha nova impede o commit e aparece no motivo`, negadoPor('falha nova')(comSaidas(antes, `${agora}\n${nova}`).publica(REFACTOR)), 'negado');
+}
+
+cenario(
+	'com a suíte já vermelha, dois testes que só diferem no número são testes diferentes',
+	negadoPor('falha nova')(comVermelha(projeto(COM_ACEITE).suite(false, '✖ parcela 1 (1ms)\n✔ parcela 2 (1ms)').edita('src/a.js', '2\n').suite(false, '✔ parcela 1 (1ms)\n✖ parcela 2 (1ms)').roda(FOCADO, true), 'parcela 1').publica(REFACTOR)),
+	'negado',
+);
+
+cenario(
+	'com a suíte já vermelha, uma segunda falha com a mesma linha é falha nova',
+	negadoPor('falha nova')(comSaidas(`✖ ${FALHA_ALHEIA} (1ms)`, `✖ ${FALHA_ALHEIA} (1ms)\n✖ ${FALHA_ALHEIA} (2ms)`).publica(REFACTOR)),
+	'negado',
+);
+
+for (const [caso, linha, motivo] of [
+	['cortada', '... [500 characters truncated] ...', 'saída cortada'],
+	['que parou na primeira falha', 'error: test failed, to rerun pass `--lib`', 'parou na primeira falha'],
+]) cenario(
+	`uma suíte vermelha ${caso} não prova que a falha é a mesma`,
+	negadoPor(motivo)(comSaidas(`✖ ${FALHA_ALHEIA}\n${linha}`, `✖ ${FALHA_ALHEIA}\n${linha}`).publica(REFACTOR)),
+	'negado',
+);
+
+cenario(
+	'a negação com a suíte vermelha pede a suíte em primeiro plano',
+	negadoPor('primeiro plano')(vermelhaDesdeAntes().publica(REFACTOR)),
+	'negado',
+);
+
+cenario(
+	'a suíte já vermelha não vale como o teste vermelho de uma correção',
+	negadoPor('falta o teste vermelho')(comVermelha(vermelhaDesdeAntes().roda(FOCADO, true)).avalia().publica('git commit -m "fix: x"')),
+	'negado',
+);
+
+cenario(
+	'a negação com a suíte vermelha diz como provar que a falha já existia',
+	negadoPor('suite-vermelha')(vermelhaDesdeAntes().publica(REFACTOR)),
+	'negado',
+);
 
 for (const p of restos) fs.rmSync(p, { recursive: true, force: true });
 process.exit(falhas ? 1 : 0);

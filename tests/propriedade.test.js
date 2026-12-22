@@ -126,6 +126,21 @@ const PROPRIEDADES = {
 		const semLeitura = (r) => (r.falta ?? []).filter((f) => f !== 'leitura').join();
 		return [`${mensagem}: ${nomes.join(' ')}`, !falta(semRevisao, 'leitura') && semLeitura(com) === semLeitura(semRevisao)];
 	},
+	'a suíte já vermelha só dispensa o verde com focado verde depois da mudança, motivo e nenhum commit de subagente': () => {
+		const nomes = [...passos(8, sem('verde')), um(MUDAM), ...passos(4, sem('verde'))];
+		const focados = varios(sorteia(4), () => evento.focado(T(sorteia(nomes.length + 3)) + 30e3, sorteia(3) > 0, undefined, um(['npx x a', 'npx x b'])));
+		const citada = um(['feriado', 'outro', '-']);
+		const linha = sorteia(4) ? [evento.avaliacao(T(1000), 'suite-vermelha', true, citada)] : [];
+		const eventos = [...sequencia(nomes), ...focados, ...linha].sort((a, b) => a.ts - b.ts);
+		const r = decide(eventos, analisa('git commit -m "chore: x"'), { indice: ['src/a.js'], arvore: [], prova: PROVA, vermelhas: ['✖ feriado', '✖ feriado'] });
+		const inicio = nomes.map((n, i) => (n === 'publicacao' && nomes.slice(i + 1).some((m) => MUDAM.includes(m)) ? i : -1)).reduce((a, b) => Math.max(a, b), -1);
+		const mudou = T(nomes.findLastIndex((n) => MUDAM.includes(n)));
+		const ultimo = (comando) => focados.filter((e) => e.comando === comando).reduce((a, e) => (!a || e.ts >= a.ts ? e : a), null);
+		const vale = ['npx x a', 'npx x b'].map(ultimo).some((e) => e?.passou && e.ts > mudou);
+		const empate = focados.some((e, i) => focados.some((g, j) => i !== j && e.ts === g.ts));
+		const dispensa = linha.length > 0 && citada === 'feriado' && vale && !nomes.slice(inicio + 1).includes('commitDeSubagente');
+		return [`${citada} ${focados.map((e) => `${e.comando}:${e.passou}`)}: ${nomes.join(' ')}`, empate || falta(r, 'verde') === !dispensa];
+	},
 	'a janela nunca pede uma segunda leitura': () => {
 		const nomes = [...passos(8), 'risco', ...passos(4, sem('publicacao')), 'leitura', ...passos(10, sem('publicacao'))];
 		return [nomes.join(' '), !falta(julga(nomes), 'leitura')];

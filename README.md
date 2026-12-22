@@ -234,6 +234,19 @@ A subagent can commit, cherry-pick, revert, apply patches with `am`, and merge l
 
 The gate proves that the test ran and passed. It does not judge whether the test is good. It sees a change that a shell command makes, but it does not see what git ignores, such as installed dependencies, `.env`, or a database. A green run can be stale when one of those changed. In a command that commits and then pushes, the gate assumes that the commit succeeds, so join the two with `&&` and not with `;`. The gate does not know whether a red focused run failed for the defect or for another reason, such as a missing test file. To publish without the proof, run the command yourself with `!` in front. The gate checks only the commands that agents call.
 
+#### A suite that was already red
+
+A project can have a failing test that has nothing to do with the change. The gate then accepts a `git commit` without the green run when the session holds all of these:
+
+- A red run of `teste` on the content of `HEAD`, without the change. Run it before the first edit, or put the change aside with `git stash -u`.
+- A red run of `teste` on the content that the commit takes.
+- A green run of a `focado` command after the last change.
+- A `suite-vermelha` line in the log. Its `evidence` is the name of the failing test, and both red runs must print that name.
+
+A green run on the content of `HEAD`, or a commit by a subagent in the window, removes the exception. The other proofs still hold, and the red suite does not count as the red run of a fix. The gate also compares the lines that report a failure in both outputs, without their durations and counts. A failure line that only the second run has denies the commit. It reads the common formats, such as `✖`, `not ok`, and `FAILED`, so a runner with another format can hide a new failure.
+
+The gate needs the complete output of both red runs. It does not accept a run in the background or an output that Claude Code truncated. A suite that stops at the first failure can also hide a new one. The gate detects this for `cargo test` and `pytest -x`, but not for a `teste` such as `lint && tests` or a runner with `--bail`. Use a `teste` that runs everything, such as `cargo test --no-fail-fast`. A line with a word such as `failed` that a passing test prints can deny the commit. The agent must report the failing test in its answer.
+
 #### Log lines that the gate reads
 
 For some of its requirements, the gate accepts a line that the agent writes with `scripts/log.js`:
@@ -244,6 +257,7 @@ For some of its requirements, the gate accepts a line that the agent writes with
 | `mutacao` | Whether to run a mutation test on the changed files. The gate asks for it in a `risco` path. | The same as `propriedade`. |
 | `aceite` | That no acceptance criterion covers a `feat:` change. | `não vale`, with the reason in `why`. |
 | `teste-desligado` | Why the commit disables a test. | `justificado` (justified), with the reason in `why`. |
+| `suite-vermelha` | That the suite already failed without the change. See [A suite that was already red](#a-suite-that-was-already-red). | `justificado`, with the name of the failing test in `evidence` and the reason in `why`. |
 
 The command has this form:
 
