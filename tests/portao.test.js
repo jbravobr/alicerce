@@ -5,7 +5,7 @@ const os = require('os');
 const path = require('path');
 
 const PORTAO = path.join(__dirname, '..', 'hooks', 'portao.js');
-const { analisa, linhaDoTempo, decide, evento, publica, tem } = require(PORTAO);
+const { analisa, decide, evento, publica, tem } = require(PORTAO);
 let falhas = 0;
 function espera(nome, obtido, esperado) {
 	const ok = obtido === esperado;
@@ -553,7 +553,7 @@ for (const [comando, esperado] of [
 espera('ehFocado sem prefixo declarado', tenta(() => ehFocado('npm test', undefined)), false);
 espera('ehOTeste sem o lint declarado', ehOTeste('npm test', 'npm run lint && npm test'), false);
 
-const base = fs.mkdtempSync(path.join(os.tmpdir(), 'alicerce-portao-'));
+const base = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), 'alicerce-portao-')));
 const repo = path.join(base, 'repo');
 fs.mkdirSync(repo);
 const git = (...args) => spawnSync('git', args, { cwd: repo, encoding: 'utf8' });
@@ -1270,9 +1270,11 @@ function repositorioAninhado() {
 	grava('solto [1]/x.js', '2\n');
 }
 const espera1s = () => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 1100);
+// O relógio do Node e o do disco divergem em até 1 ms: a hora do arquivo gravado é fixada, não lida.
+const gravadoEm = (arquivo, ms) => fs.utimesSync(path.join(casa, arquivo), ms / 1000, ms / 1000);
 function suiteDeAgora(durante) {
 	const guardado = relogio;
-	relogio = Date.now() - 1000;
+	relogio = Date.now() - 2000;
 	const [chamada, fim] = testa({ cwd: casa });
 	anota(chamada);
 	chama('npm test', { id: chamada.message.content[0].id });
@@ -1372,8 +1374,8 @@ for (const [nome, prepara, comando, esperado, extra] of [
 	['branch -f e merge no mesmo comando', () => { suite(); naCasa('branch', 'alvo'); novoNoGalho(); commitDoSubagente(); }, 'git branch -f alvo galho && git merge alvo', 'deny'],
 	['worktree aninhada removida depois do verde', () => { naCasa('worktree', 'add', '-q', '--detach', aninhada); editaNaCasa('a.js', '2\n'); suite(); naCasa('worktree', 'remove', '--force', aninhada); }, COMMITA, 'livre'],
 	['repositório aninhado que ganha commit', () => { repositorioAninhado(); editaNaCasa('a.js', '2\n'); suite(); commitaEm(path.join(casa, 'solto [1]'), 'chore: y'); }, 'git add . && git commit -m "feat: x"', 'livre'],
-	['suíte que grava arquivo rastreado', () => { editaNaCasa('a.js', '2\n'); suiteDeAgora(() => grava('.gitignore', 'ignorado\ngerado\n')); }, COMMITA, 'livre'],
-	['arquivo mudado pelo shell depois do fim da suíte', () => { editaNaCasa('a.js', '2\n'); suiteDeAgora(() => {}); espera1s(); grava('.gitignore', 'ignorado\ngerado\n'); }, COMMITA, 'deny'],
+	['suíte que grava arquivo rastreado', () => { editaNaCasa('a.js', '2\n'); const fim = suiteDeAgora(() => grava('.gitignore', 'ignorado\ngerado\n')); gravadoEm('.gitignore', fim - 100); }, COMMITA, 'livre'],
+	['arquivo mudado pelo shell depois do fim da suíte', () => { editaNaCasa('a.js', '2\n'); const fim = suiteDeAgora(() => {}); grava('.gitignore', 'ignorado\ngerado\n'); gravadoEm('.gitignore', fim + 1000); }, COMMITA, 'deny'],
 	['worktree sem a configuração ignorada, suíte lá e merge', () => { grava('.gitignore', '.claude\n'); naCasa('rm', '-q', '-r', '--cached', '.claude'); naCasa('commit', '-qam', 'chore: ignora'); naWorktree(); grava('a.js', '2\n', galho); suite({ cwd: galho }); commitaEm(galho, 'chore: b'); commitDoSubagente(); }, 'git merge galho', 'livre'],
 	['fix com verde registrado aqui e vermelho só depois, na outra', () => { naWorktree(); editaNaCasa('a.js', '2\n'); suite(); suite({ passou: false, cwd: galho }); }, 'git commit -am "fix: x"', 'deny'],
 	['correção durante a suíte, desfeita depois', () => { editaNaCasa('a.js', '2\n'); suite({ durante: () => editaNaCasa('a.js', '3\n') }); editaNaCasa('a.js', '2\n'); }, COMMITA, 'deny'],
