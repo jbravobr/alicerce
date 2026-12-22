@@ -1,6 +1,6 @@
 {
   "name": "alicerce",
-  "version": "6.0.0",
+  "version": "7.0.0",
   "description": "Regras de engenharia, playbooks e guardrails para agentes de código: princípios curtos em toda sessão, playbooks sob demanda e prova por teste antes do commit.",
   "author": { "name": "jbravobr" },
   "license": "MIT",
