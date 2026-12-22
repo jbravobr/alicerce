@@ -1,16 +1,14 @@
 ### Refatoração
 
-**O contrato é seu. A estrutura muda. O comportamento não.** Difere de Feature, que adiciona comportamento, e de Correção de bug, que o corrige.
+**Objetivo:** mudar a estrutura sem mudar o comportamento. Um bug ou uma feature que aparecer no caminho vira outro commit.
 
-Se a limpeza revelar uma feature que falta ou um bug real, separe e entregue primeiro a mudança estrutural contra o contrato fixado. Um redesenho é permitido, mas dê nome a ele e roteie para Feature. Este playbook cobre a mudança de porte focado a médio.
+**Pronto quando:**
 
-1. Fixe primeiro o contrato de comportamento. Rastreie o subsistema afetado para aprender o contrato. Depois escreva um teste de caracterização, snapshot ou arnês de equivalência que capture o comportamento atual antes de qualquer estrutura se mover. Se a área não tem cobertura, escreva a fixação antes de tocar na estrutura. Checagem de tipos e lint não são fixação.
-2. Dê nome à estrutura que falta ao código, conforme o princípio **Modele o domínio**. Código sem graça fica quando o formato já é claro e local. A remodelagem tem de apagar ramos ou estados inválidos, não adicionar indireção.
-3. Dê nome ao formato-alvo. Declare como seriam o layout de módulos, os tipos e o grafo de chamadas se fossem construídos hoje.
-4. Subtraia antes de somar. Apague código morto, colapse wrappers de um só chamador, tire validadores redundantes e remova referências órfãs antes de introduzir o formato novo. Entrega-se a menor mudança que alcança o formato-alvo (princípio **Protocolo da preguiça**). Uma limpeza especulativa que "talvez ajude" é revertida.
-5. Mova em passos pequenos que preservam o comportamento, cada um mantendo a fixação verde. Rode só a fixação a cada passo, e o teste completo uma vez, em **Antes do commit**. Em remodelagem de API, migre todos os chamadores e apague a API antiga na mesma leva. Sem shim de compatibilidade, sem caminho antigo e novo em paralelo. Confira cada renomeação por amostragem contra os arquivos reais. Renomeações deixam passar em silêncio usos em strings, prosa e referências de volta. Delegue as edições mecânicas a um subagente, com escopo específico: caminhos de arquivo, os nomes que se movem, o comportamento a manter.
-6. Prove no artefato real que o comportamento não mudou, não com "compila" (princípio **Prove que funciona**). Para remodelagens maiores, rode uma checagem de equivalência: um script que compara saídas antigas e novas, uma baseline gravada reproduzida contra o código novo, ou uma execução de fumaça na superfície correspondente.
-7. Confirme que a mudança vale ser mantida. A medida de sucesso é carga de leitura menor, isto é, menos trabalho para um leitor entender o código. Se o diff não reduz a carga de leitura em algum lugar, reverta.
-8. Faça rebase em commits pequenos e ordenados. Um commit de subtração, depois a remodelagem, depois qualquer limpeza seguinte. Molde-os com o princípio **Sequencie em unidades verificáveis**, de modo que cada fatia que preserva comportamento fique verde antes da seguinte. Antes de cada commit do agente principal e antes do PR, rode **Antes do commit**. No agente principal, rode **Abrir um PR**. Um subagente dono da fase para no commit e devolve a branch no relatório.
+- Um teste que fica no projeto fixa o comportamento, foi escrito antes da mudança e passou no código antigo. Ele cobre cada ramo e os dois lados de cada limite, com o valor esperado escrito no teste.
+- O código novo e o antigo deram a mesma saída numa comparação ampla, inclusive com entrada inválida. O script da comparação pode ser descartável. O teste não.
+- Todos os chamadores usam a forma nova, e a antiga saiu. Procure o nome também em strings e na documentação.
+- O código ficou mais fácil de ler. Se não ficou, reverta.
 
-**Resposta:** a estrutura que mudou, a fixação contra a qual você a segurou, a prova de equivalência, a variação na carga de leitura, o que foi entregue e o que foi revertido. Nenhum comportamento novo.
+**Armadilhas:** comparar com o antigo e apagar a comparação deixa o projeto sem teste. Um teste que recalcula o esperado com os mesmos dados do código passa mesmo com o dado errado. Uma abstração que não remove ramo nem estado inválido é só indireção.
+
+Faça você mesmo. Um subagente só compensa numa edição mecânica grande. No fim, siga `antes-do-commit`.

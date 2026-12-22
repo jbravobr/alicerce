@@ -1,15 +1,17 @@
 ### Correção de bug
 
-**A tarefa é sua. Planeje, revise, verifique.** Delegue a investigação e a correção a subagentes e continue na liderança.
+**Objetivo:** corrigir a causa, em todo lugar onde ela existe, com a menor mudança que a evidência justifica.
 
-Seja científico. Cada linha entregue tem origem em evidência de execução. Reforço que "talvez ajude" é hipótese, não correção, e não é entregue. Quando a evidência refuta uma hipótese, reverta o que ela motivou. Entrega-se a menor mudança que a evidência justifica, e nada além.
+**Pronto quando:**
 
-1. Reproduza você mesmo, na superfície onde o bug aparece, mesmo quando um protocolo de debug ou de instrumentação manda pedir ao usuário que reproduza. Peça ao usuário só com um motivo declarado e específico de por que você não alcança o alvo, e só depois de ir até onde dá. Se não reproduzir direto, sintetize o gatilho, aperte as condições ou instrumente até disparar.
-2. Faça busca binária da causa. Monte as hipóteses candidatas e elimine até sobrar uma. Parta de um rastreio do subsistema afetado. A cada passada, escolha o corte que elimina a maior parte do espaço restante, colha evidência de execução e descarte. Quando o estado do programa não estiver claro, adicione instrumentação ou log e leia enquanto o código roda. Não adivinhe. Para uma caçada longa ou teimosa, use o comando `/loop` do Claude Code. Confirme o *mecanismo* sobrevivente com evidência de execução antes do passo 4. A investigação delegada usa o papel `diagnostico`.
-3. Escreva o teste que reproduz o defeito e rode só ele, com o prefixo `focado` do `.claude/alicerce.json`. Sem `focado`, rode o comando de teste do projeto. Ele precisa falhar pelo defeito. O hook do commit exige essa execução vermelha antes da verde. Se o defeito quebra uma regra geral, escreva a regra como teste de propriedade, para pegar os casos vizinhos.
-4. Planeje a correção. Delegue a implementação a um subagente, com `Papel: correcao` na primeira linha do prompt. O brief traz o defeito no formato de achado: `### Achado`, `Local`, `Comando`, `Saída`, `Correção`, `Teste` e `Gravidade`. Escreva `Correção: em aberto` quando ela pede uma escolha de desenho.
-5. Rode o mesmo comando de novo e verifique na mesma superfície. O teste completo fica para **Antes do commit**, uma vez. O repro original agora passa. Se o teste falha, a falha é o próximo passo: trate-a, sem abrir rodada de análise. "Inconclusivo" ou superfície errada não é aprovação. Sinalize. Teste unitário mostra comportamento de ramo, não ausência de bug.
-6. Organize os commits para que o repro que falha entre no histórico antes da correção. Faça os dois commits depois do teste verde: eles usam a mesma prova. Este é o caso canônico do princípio **Sequencie em unidades verificáveis**: primeiro o teste que falha, depois a correção por cima. Antes de cada commit do agente principal, rode **Antes do commit**.
-7. No agente principal, rode **Antes do commit** e depois **Abrir um PR**. Um subagente dono da fase para no commit e devolve a branch no relatório.
+- Você reproduziu o defeito onde ele aparece. Peça ao usuário só se não alcança o alvo, e diga por quê.
+- A causa está provada por execução, não por leitura. Corte as hipóteses ao meio até sobrar uma. O que uma hipótese refutada motivou sai do código.
+- Um teste falhou pelo defeito e passa com a correção, com o mesmo comando. Se o defeito quebra uma regra geral, o teste é de propriedade.
+- Todo lugar com a mesma falha foi corrigido, cada um com teste.
+- O caso original funciona na mesma superfície.
 
-**Resposta:** o que estava quebrado, a causa raiz, a correção, como você verificou. Cole literalmente a saída do repro falhando e depois passando.
+**Armadilhas:** guarda, retry, erro engolido e valor limitado à força escondem o defeito em vez de corrigir (princípio **Corrija a causa raiz**). Se duas correções falharam no mesmo teste, a premissa das duas está errada: escreva-a e teste-a antes da terceira (princípio **Ataque a premissa**).
+
+Faça você mesmo. No fim, siga `antes-do-commit`.
+
+**Resposta:** a causa, a correção, os outros lugares e a saída do teste antes e depois.

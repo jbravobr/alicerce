@@ -1,21 +1,16 @@
 ### Pausar com segurança
 
-**Uma parada limpa é sua. Deixe um checkpoint do qual um agente que começa a frio consiga retomar.** Vale quando o usuário pede uma pausa, pergunta se pode digitar `/clear` ou fala em abrir uma sessão nova. Diante de "continue", "vou dormir, continue" ou "não pare", não pause.
+**Objetivo:** deixar o trabalho num ponto do qual uma sessão nova consegue continuar. Vale quando o usuário pede uma pausa, pergunta se pode digitar `/clear` ou fala em abrir uma sessão nova. Diante de "continue" ou "não pare", não pause.
 
-1. Pare em uma fronteira segura. Termine o passo atômico atual ou desfaça-o. Não comece nada novo e cancele os subagentes aninhados. A prova do passo 3 é a única exceção.
-2. Não tome nenhuma ação irreversível para pausar. Sem PR e sem push, a menos que já houvesse um aberto.
-3. Torne o trabalho durável na branch atual, para nada se perder.
-   - Rode o playbook **Antes do commit**. Com a prova completa, faça commit das edições pendentes como um único commit `chore(wip): <assunto>`.
-   - Com o teste vermelho, ou sem tempo para a prova, deixe as edições sem commit: o hook nega o commit. Registre na nota de retomada os arquivos pendentes e o teste que falha. Não corrija o código só para poder pausar. Se o usuário quiser o commit mesmo assim, dê a ele o comando com `!` na frente.
-4. Escreva a nota de retomada fora do contexto, em `.audit/<slug>-resume.md` na raiz do repositório. Fora de um repositório git, a raiz é a pasta de trabalho. O `<slug>` é o nome da branch depois da última `/`. A branch `feat/entrevista-por-chat` dá `entrevista-por-chat`. Troque por hífen cada caractere que não é letra, dígito, ponto, hífen ou sublinhado: a branch `feat/a+b` dá `a-b`. Com o HEAD destacado ou fora de um repositório git, o `<slug>` é `sessao-` seguido dos 8 primeiros caracteres do id da sessão. Use só esse caminho: a `/alicerce:retomar` procura a nota nele. Comece a nota pela linha `Fase atual: <fase>`, que vira `Fase atual: concluído` quando o trabalho termina. Depois dela, a nota tem estas seções:
-   - O objetivo, nas palavras do usuário.
-   - As decisões tomadas e o motivo de cada uma, com as do usuário primeiro.
-   - O plano, com as fases feitas e as que faltam.
-   - As convenções da tarefa.
-   - O estado atual, com o que já está verificado.
-   - As pendências.
-   - O próximo passo.
+**Pronto quando:**
 
-   Depois da nota, o usuário pode digitar `/clear` em vez de compactar. Na sessão nova, ele digita `/alicerce:retomar`, e o agente retoma pela nota.
+- O passo atual terminou ou foi desfeito, e nenhum subagente ficou rodando.
+- Nada irreversível foi feito para pausar: sem push e sem PR novos.
+- As edições estão num commit `chore(wip): <assunto>`, pelo playbook `antes-do-commit`. Com o teste vermelho, elas ficam sem commit, e a nota lista os arquivos e o teste que falha. Se o usuário quiser o commit mesmo assim, dê a ele o comando com `!` na frente.
+- A nota de retomada está em `.audit/<slug>-resume.md`, na raiz do repositório ou, fora do git, na pasta de trabalho.
 
-**Resposta:** onde você está no ciclo, o que está em disco e o que ainda está só na sua cabeça (caminhos, sem despejo de diff), os commits que fez e se a árvore está limpa, e a primeira ação na retomada. Isto é uma pausa, não um relatório final.
+**O slug** é o nome da branch depois da última `/`, com hífen no lugar de cada caractere que não é letra, dígito, ponto, hífen ou sublinhado: `feat/a+b` dá `a-b`. Com o HEAD destacado ou fora do git, é `sessao-` e os 8 primeiros caracteres do id da sessão. A `/alicerce:retomar` procura a nota nesse caminho.
+
+**A nota** começa com `Fase atual: <fase>`, que vira `Fase atual: concluído` no fim do trabalho. Depois traz o objetivo nas palavras do usuário, as decisões e o motivo de cada uma, o que está feito e verificado, as pendências e o próximo passo.
+
+**Resposta:** o que está em disco, o que falta e a primeira ação da retomada. Depois disso, o usuário pode digitar `/clear` e `/alicerce:retomar`.
