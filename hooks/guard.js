@@ -4,7 +4,7 @@
 
 const fs = require('fs');
 const path = require('path');
-const { desembrulha } = require('./portao');
+const { SO_TEXTO, desembrulha } = require('./portao');
 const { le, programa, subcomandoGit } = require('./comando');
 
 function pede(motivo) {
@@ -82,6 +82,48 @@ function escritos(prog, args) {
 	return [];
 }
 
+const NAO_LANCA = new Set([...SO_TEXTO, ...LE_CONTEUDO, ...ALTERA_TODOS, ...ESCREVE_NO_ULTIMO, 'git', 'which', 'where', 'man', 'get-help']);
+
+function textoDoSrt(args) {
+	for (let i = 0; i < args.length; i++) {
+		if (args[i] === '-c') return args[i + 1];
+		if (['-s', '--settings', '--control-fd'].includes(args[i])) i++;
+		else if (!args[i].startsWith('-')) return i === args.length - 1 ? args[i] : undefined;
+	}
+	return undefined;
+}
+
+function motivoDoComando(palavras, dialeto, cwd, profundidade) {
+	const alvo = desembrulha(palavras);
+	if (alvo.bruto !== undefined) return NAO_LIDO;
+	if (alvo.texto !== undefined) return pedeConfirmacao(alvo.texto, alvo.dialeto, cwd, profundidade + 1);
+	const p = alvo.palavras || [];
+	const prog = programa(p[0]);
+	const args = p.slice(1);
+	if (/^(?:srt(?:\.cmd|\.ps1)?|sandbox-runtime(?:@.*)?)$/.test(prog)) {
+		const texto = textoDoSrt(args);
+		if (texto !== undefined) return pedeConfirmacao(texto, dialeto, cwd, profundidade + 1);
+	}
+	if (LE_CONTEUDO.has(prog) && lidos(prog, args).some(EH_SEGREDO)) return PEDE_SEGREDO;
+	if (escritos(prog, args).some((a) => PROVA_NO_SHELL.test(a))) return PEDE_PROVA;
+	const git = prog === 'git' && subcomandoGit(p);
+	const existe = (x) => fs.existsSync(path.resolve(cwd, git.pasta || '', x));
+	if (git && Object.hasOwn(DESCARTA, git.sub) && DESCARTA[git.sub](git.args, existe)) return `git ${git.sub} descarta trabalho que o git não guarda. Confirme antes de seguir.`;
+	return null;
+}
+
+const ehPastaAtual = (palavra) => palavra === '.';
+
+function motivoDoLancador(palavras, dialeto, cwd, profundidade) {
+	const p = desembrulha(palavras).palavras || [];
+	if (!p.length || NAO_LANCA.has(programa(p[0]))) return null;
+	for (let i = 1; i < p.length; i++) {
+		const motivo = !ehPastaAtual(p[i]) && motivoDoComando(p.slice(i), dialeto, cwd, profundidade);
+		if (motivo) return motivo;
+	}
+	return null;
+}
+
 function pedeConfirmacao(comando, dialeto, cwd, profundidade = 0) {
 	if (profundidade > LIMITE_DE_SHELLS) return NAO_LIDO;
 	const lido = le(comando, dialeto);
@@ -92,23 +134,14 @@ function pedeConfirmacao(comando, dialeto, cwd, profundidade = 0) {
 		}
 		if (s.alvos.some((a) => PROVA_NO_SHELL.test(a))) return PEDE_PROVA;
 		if (s.entradas.some(EH_SEGREDO)) return PEDE_SEGREDO;
-		const alvo = desembrulha(s.palavras);
-		if (alvo.bruto !== undefined) return NAO_LIDO;
-		if (alvo.texto !== undefined) {
-			const motivo = pedeConfirmacao(alvo.texto, alvo.dialeto, cwd, profundidade + 1);
-			if (motivo) return motivo;
-			continue;
-		}
-		const p = alvo.palavras || [];
-		const prog = programa(p[0]);
-		if (LE_CONTEUDO.has(prog) && lidos(prog, p.slice(1)).some(EH_SEGREDO)) return PEDE_SEGREDO;
-		if (escritos(prog, p.slice(1)).some((a) => PROVA_NO_SHELL.test(a))) return PEDE_PROVA;
-		const git = prog === 'git' && subcomandoGit(p);
-		const existe = (x) => fs.existsSync(path.resolve(cwd, git.pasta || '', x));
-		if (git && Object.hasOwn(DESCARTA, git.sub) && DESCARTA[git.sub](git.args, existe)) return `git ${git.sub} descarta trabalho que o git não guarda. Confirme antes de seguir.`;
+		const motivo = motivoDoComando(s.palavras, dialeto, cwd, profundidade) || motivoDoLancador(s.palavras, dialeto, cwd, profundidade);
+		if (motivo) return motivo;
 	}
 	return null;
 }
+
+module.exports = { pedeConfirmacao };
+if (require.main !== module) return;
 
 let evento;
 try {

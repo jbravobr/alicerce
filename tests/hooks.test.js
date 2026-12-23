@@ -118,6 +118,10 @@ espera('env: grep com .env no padrão', guard(B('grep -n .env README.md')), 'liv
 espera('env: rg com .env no padrão', guard(B('rg .env hooks')), 'livre');
 espera('env: grep -e padrão e .env arquivo', guard(B('grep -e KEY .env')), 'ask');
 espera('prova: mv da prova', guard(B('mv .claude/alicerce.json x.json')), 'ask');
+for (const c of ['timeout 60 git reset --hard', 'nice -n 5 git clean -fd', 'npx foo git stash drop', 'ls | xargs git checkout --', 'meu-script -- git restore a.js', 'srt git reset --hard', 'srt "git reset --hard"', 'srt -s a.json -c "git reset --hard"', 'npx -y @anthropic-ai/sandbox-runtime@0.0.84 -c "git reset --hard"', 'timeout 5 sh -c "git reset --hard"', 'nice timeout 5 git reset --hard', 'timeout 5 cat .env', 'srt cat .env', 'srt -c "cat .env"', 'srt -c "cat .env" x', 'srt.cmd -c "cat .env"', 'find . -name x -exec cat .env ";"', 'timeout 5 rm .claude/alicerce.json', "timeout 5 sed -i 's/a/b/' .claude/alicerce.json"]) espera(`lançador: ${c}`, guard(B(c)), 'ask');
+for (const c of ['timeout 60 git status', 'timeout 60 npm test', 'srt npm test', 'srt -c "npm test"', 'srt -s a.json', 'npx foo git reset --soft HEAD~1', 'timeout 5 cat .env.example', 'timeout 5 grep .env README.md', 'echo git reset --hard', 'echo cat .env', 'grep git clean README.md', 'which git clean', 'gh pr create --body "git reset --hard"', 'git commit -m "timeout 5 git reset --hard"', 'docker run -v . --env-file .env app', 'ls . .env']) espera(`lançador livre: ${c}`, guard(B(c)), 'livre');
+espera('lançador livre: ps Get-Help', guard(P('Get-Help git clean')), 'livre');
+espera('lançador: ps & git', guard(P('& git reset --hard')), 'ask');
 espera('seg: env -S não lido', guard(B("env -S 'git reset --hard'")), 'ask');
 espera('seg: aninhado demais', guard(B(`sh -c "sh -c 'sh -c \\"sh -c \\\\\\"sh -c \\\\\\\\\\\\\\"echo x\\\\\\\\\\\\\\"\\\\\\"\\"'"`)), 'ask');
 espera('seg: Edit prova com ./', guard(E('/repo/.claude/./alicerce.json')), 'ask');

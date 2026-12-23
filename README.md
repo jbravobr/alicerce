@@ -203,7 +203,7 @@ No hook runs `/compact` or `/clear`. You type both.
 
 #### What `guard.js` does
 
-The hook asks you before an action that cannot be undone. It finds these commands also after `&&`, inside `$(...)`, and in `sh -c` or `pwsh -Command`, up to 4 levels deep. It asks you in five cases:
+The hook asks you before an action that cannot be undone. It finds these commands also after `&&`, inside `$(...)`, in `sh -c` or `pwsh -Command`, up to 4 levels deep, and behind a program that runs another command, such as `timeout`, `xargs`, `npx`, or `srt`. It asks you in five cases:
 
 - A force push.
 - A git command that throws work away: `reset --hard`, `clean` without `-n` or `--dry-run`, `checkout` with `--`, `.`, `-f`, `--force`, or the name of an existing file, `switch` with `-f`, `--force`, or `--discard-changes`, `restore` without `--staged` or with `--worktree`, `stash drop`, and `stash clear`.
@@ -217,6 +217,7 @@ Some examples of what the hook does:
 | --- | --- |
 | `git push --force` | Asks you |
 | `git reset --hard HEAD~1` | Asks you |
+| `timeout 60 git reset --hard` | Asks you |
 | `cat .env` | Asks you |
 | `cat .env.example` | Allowed |
 

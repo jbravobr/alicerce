@@ -1133,4 +1133,4 @@ function principal() {
 
 if (require.main === module) principal();
 
-module.exports = { analisa, desembrulha, linhaDoTempo, decide, evento, publica, tem };
+module.exports = { SO_TEXTO, analisa, desembrulha, linhaDoTempo, decide, evento, publica, tem };
