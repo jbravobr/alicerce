@@ -84,7 +84,6 @@ function escritos(prog, args) {
 
 const NAO_LANCA = new Set([...SO_TEXTO, ...LE_CONTEUDO, ...ALTERA_TODOS, ...ESCREVE_NO_ULTIMO, 'git', 'which', 'where', 'man', 'get-help']);
 
-// O srt roda o texto de -c ou, sem ele, o único argumento.
 function textoDoSrt(args) {
 	for (let i = 0; i < args.length; i++) {
 		if (args[i] === '-c') return args[i + 1];
@@ -113,13 +112,13 @@ function motivoDoComando(palavras, dialeto, cwd, profundidade) {
 	return null;
 }
 
-// Um programa desconhecido pode rodar o comando que recebe, como timeout, npx e
-// xargs. Cada palavra dele pode abrir esse comando, menos o ponto, que também é a pasta atual.
+const ehPastaAtual = (palavra) => palavra === '.';
+
 function motivoDoLancador(palavras, dialeto, cwd, profundidade) {
 	const p = desembrulha(palavras).palavras || [];
 	if (!p.length || NAO_LANCA.has(programa(p[0]))) return null;
 	for (let i = 1; i < p.length; i++) {
-		const motivo = p[i] !== '.' && motivoDoComando(p.slice(i), dialeto, cwd, profundidade);
+		const motivo = !ehPastaAtual(p[i]) && motivoDoComando(p.slice(i), dialeto, cwd, profundidade);
 		if (motivo) return motivo;
 	}
 	return null;
