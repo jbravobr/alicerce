@@ -12,6 +12,11 @@ const varios = (n, cria) => Array.from({ length: n }, (_, i) => cria(i));
 
 const T = (min) => Date.parse('2026-03-01T10:00:00Z') + min * 60e3;
 
+const { pedeConfirmacao } = require(path.join(HOOKS, 'guard.js'));
+const PERIGOSOS = ['reset --hard', 'clean -fd', 'checkout -- a', 'restore a', 'stash drop', 'switch -f x'];
+const SEGUROS = ['status', 'reset --soft x', 'clean -nd', 'restore --staged a', 'stash list', 'switch x'];
+const LANCADORES_COM_PRAZO = ['timeout -k 5 60', 'nice -n 5', 'srt', 'srt -s a.json', 'npx -y @anthropic-ai/sandbox-runtime'];
+
 const PROVA = { teste: 'npm test', risco: ['hooks'], revisao: true };
 const COMUM = { mudanca: 'src/a.js', risco: 'hooks/a.js' };
 const leitura = (ts, i) => evento.revisao(ts, { id: `l${i}`, agente: 'general-purpose', prompt: 'Papel: revisao\nx', model: 'opus', concluido: ts + 1 });
@@ -74,6 +79,12 @@ const PROPRIEDADES = {
 	'todo git solto atrás de um lançador publica': () => {
 		const c = `${um(LANCADORES)} ${um(GITS)} ${um(OPCOES_GIT)}${um(VERBOS)}`;
 		return [c, publicou(c)];
+	},
+	'o guard pede confirmação para o git que descarta trabalho atrás de qualquer lançador, e só para ele': () => {
+		const perigoso = sorteia(2) === 1;
+		const lancadores = varios(1 + sorteia(3), () => um([...LANCADORES, ...LANCADORES_COM_PRAZO])).join(' ');
+		const c = `${lancadores} ${um(GITS.slice(0, 2).concat(GITS.slice(3)))} ${um(OPCOES_GIT)}${um(perigoso ? PERIGOSOS : SEGUROS)}`;
+		return [c, Boolean(pedeConfirmacao(c, 'bash', __dirname)) === perigoso];
 	},
 	'um verbo na entrada de um git solto publica': () => {
 		const v = um(VERBOS);
